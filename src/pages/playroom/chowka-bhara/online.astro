@@ -37,8 +37,16 @@ const COLOURS = [
   </svg>
 
   <div class="lobby-card" id="entry">
-    <label class="field">Your name <input id="name" maxlength="24" autocomplete="nickname" placeholder="Player" /></label>
-    <div class="modes">
+    <div id="invite-head" hidden>
+      <p class="code-label">You're invited to room</p>
+      <p class="room-code" id="invite-code"></p>
+    </div>
+    <label class="field">Your name <input id="name" maxlength="24" autocomplete="nickname" placeholder="Player" enterkeyhint="go" /></label>
+    <div id="invite-join" class="invite-join" hidden>
+      <button class="btn primary big" id="invite-go" type="button">Join the game</button>
+      <button class="btn quiet" id="invite-other" type="button">Not joining? Create or host your own game</button>
+    </div>
+    <div class="modes" id="modes">
       <section class="mode" id="mode-online" aria-labelledby="online-title">
         <div class="mode-head">
           <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3z"/></svg>
@@ -242,6 +250,8 @@ const COLOURS = [
   .mode-icon .fill { fill: var(--accent); stroke: none; }
   .badge { font-size: .75rem; font-weight: 650; padding: .2rem .55rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
   .btn.big { min-height: 3rem; font-size: 1rem; font-weight: 700; }
+  .invite-join { display: flex; flex-direction: column; align-items: stretch; gap: .6rem; margin-top: 1.1rem; max-width: 26rem; }
+  .invite-join .quiet { align-self: flex-start; padding-inline: 0; }
   .btn.primary { border-color: var(--accent); background: var(--accent); color: light-dark(#fff, #10212c); font-weight: 650; }
   .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
   .btn.quiet { border-color: transparent; background: transparent; color: var(--muted); }

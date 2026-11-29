@@ -51,7 +51,7 @@ export type RelayEvents = {
 
 // Reasons the relay sends in an `error` message before it refuses or ends a connection. The
 // socket close that follows is final for these; any other close is a drop and is retried.
-const FINAL = new Set(['notFound', 'taken', 'full', 'declined', 'ended', 'replaced', 'invalid']);
+const FINAL = new Set(['notFound', 'taken', 'full', 'declined', 'ended', 'replaced', 'elsewhere', 'invalid']);
 
 /**
  * One player's connection to one room on the relay. Nothing happens until `start()`. Messages

@@ -2,20 +2,85 @@
 
 How the Chowka Bhara computers play, make deals and learn. The rules
 (boards, throws, moves, hits) are described in the README; this page covers
-everything built on top of them.
+everything built on top of them. What we tried along the way, and what
+failed, is in [chowka-bhara-research.md](chowka-bhara-research.md).
 
 ## The pieces
 
-| Module | What it does |
+Everything lives in `src/games/chowka-bhara/`:
+
+| File | What it does |
 | --- | --- |
-| `src/scripts/chowkaBhara.ts` | Rules: boards, throws, legal moves, hits (`moveHits`, `apply`). |
-| `src/scripts/chowkaBharaSocial.ts` | Deals and memory: what agreements exist, who may propose them, what accepting, leaving and betraying do. |
-| `src/scripts/chowkaBharaDiplomacy.ts` | Decisions about deals: does a player want one, which offer does a computer make. |
-| `src/scripts/chowkaBharaValue.ts` | The value model: each player's chances of every finishing place. |
-| `src/scripts/chowkaBharaAI.ts` | Choosing moves: Easy, and Hard's lookahead search. |
-| `src/scripts/chowkaBharaOpponent.ts` | Reading opponents: a belief over each player's style from the moves they make. |
-| `src/scripts/chowkaBharaWin.ts`, `chowkaBharaModel.ts` | The older win model and move evaluator, still used until the value model replaces them. |
-| `src/scripts/chowkaBharaMatch.ts` | Headless games for training and tests, using the same rules and deal decisions as the page. |
+| `rules.ts` | Rules: boards, throws, legal moves, hits (`moveHits`, `apply`). |
+| `net.ts` | The value network: a player's expected placing from an end-of-turn position. |
+| `plan.ts` | The turn planner: the best way to play out the rest of a turn. |
+| `ai.ts` | The computers: Easy and Hard, personalities, and the deal side of a hit. |
+| `social.ts` | Deals and memory: what agreements exist, who may propose them, what accepting, leaving and betraying do. |
+| `diplomacy.ts` | Decisions about deals: does a player want one, which offer does a computer make. |
+| `outlook.ts` | The win outlook: each player's chance of the next open place. |
+| `opponent.ts` | Reading opponents: a belief over each player's style from the moves they make. |
+| `match.ts` | Headless games for training and tests, with the same rules and deal decisions as the page. |
+| `draw.ts`, `trajectory.ts`, `endgame.ts` | The chalk board, the race replay chart, and the debug endgame jump. |
+| `online-lobby.ts` | Rooms with friends: seats, catch-up, pausing, bot takeover (transport in `src/multiplayer/`). |
+| `data/net-5x5.json`, `data/net-7x7.json` | The trained networks. |
+| `tools/train.ts`, `tools/arena.ts`, `tools/smoke.ts` | Training, engine comparisons, and the smoke test. |
+
+One network per board does all the judging: moves, deals and the outlook.
+
+## The network
+
+It judges **end-of-turn positions** only, from one player's view: how well is
+this player placed, from 1 (certain first) to 0 (certain last)?
+
+The input is the board turned so the player's home is at the bottom, with
+the players listed in turn order from them:
+
+- for every square and player: at least one pawn there, two or more, a
+  committed pair (on/off);
+- per player: pawns waiting, pawns home, has hit, finished, progress, pawns
+  in the inner rings;
+- who moves next;
+- with each other player: a deal in force, truce ally, my truce's target,
+  their truce targets me, grudges both ways, their trust in me;
+- the setup: entry rule, four players.
+
+That is 359 inputs on 5×5 and 647 on 7×7, but only a few dozen are on at
+once, so the first layer only adds up the weight columns of the inputs that
+are on: no move generation, a few thousand multiply-adds per position. One
+hidden layer of 64 ReLU units feeds a sigmoid output.
+
+The files (`data/net-*.json`) store each input's first-layer weights as 16-bit integers with one
+scale per input (66 KB for 5×5, 117 KB for 7×7). Values stay within 0.0001 of
+the trained network's.
+
+## The computers
+
+Every computer plays the same way:
+
+1. **Throw while throws are owed.** Throwing first is never worse: there is no
+   bust rule, and any plan that moves first can be replayed after seeing the
+   extra throws.
+2. **Plan the rest of the turn exactly.** The planner tries every order of
+   spending the held values. A hit earns another throw, which it treats as a
+   chance node over every throw's odds (one level deep; deeper chains are rare
+   and expanding them costs many times more). A turn left with only unusable
+   values rolls back, so it scores the position the turn began from. Each
+   end-of-turn position is scored once by the network.
+3. **Add two small terms**, in the network's unit:
+   - the **deal side of a hit**: breaking a promise costs trust, hitting a
+     truce's target or someone who hurt you earns a little;
+   - a **personality tilt**: aggressive computers like hits more, builders
+     like pairs, racers like progress, cautious ones like safe squares.
+
+**Hard** plays the best plan. **Easy** adds a little random noise to each
+option's value before choosing, so it sometimes takes a slightly worse move
+but rarely a silly one. It beats a simple "go furthest, hit first" player
+(61%) and loses clearly to Hard (38%).
+
+Against the previous Hard computer (a hand-made evaluator with a budgeted
+search), the network's Hard scores 57% on 5×5 and 80% on 7×7 (an even share
+is 50%), at 0.05 ms per decision instead of 4–11 ms. A decision takes well under a millisecond, so the page runs the
+computers directly, without a worker.
 
 ## Deals
 
@@ -41,112 +106,91 @@ shared truce grows warier. **Retribution** is the grudge at work: a computer
 counts it as a reason to hit whoever hurt it. A hit on a truce ally that sets
 up a real shot at the target is a **relay**, not a betrayal.
 
+### Deciding about deals
+
+Every decision asks the network one question: *is my expected placing higher
+with this deal than without it?* The network sees deals and grudges among
+its inputs, so self-play has taught it what a deal is worth in a given
+position.
+
+- **Accept** if the gain clears a small margin. Personalities shift the
+  margin: cautious computers take deals more readily, racers and aggressive
+  ones less.
+- **Propose** the deal that helps you most, weighted by the chance the other
+  side agrees, judged from what you have seen of their style.
+
+The few numbers left are in `SOCIAL` (`diplomacy.ts`): that margin,
+the trust needed to deal at all, and the weights of the deal side of a hit.
+
 On the page, deals happen over the top of the board, where the player is
 already looking: chips for the deals in force, a **Deals** button on your turn
 listing every offer you can make or deal you can leave, an offer card with
 Accept and Decline when someone makes you an offer, and short notices of what
 just happened. Online, guests send their choices to the host like any move.
 
-## Deciding about deals
+## The win outlook
 
-Every decision asks one question: *am I better off with this deal than
-without it?*
-
-- **With a trained value model** the answer is measured: the model's expected
-  placing for the player with the deal in place, minus without it. Accept if
-  the gain beats a margin; propose the deal that helps you most, weighted by
-  the chance the other side agrees (judged from what you have seen of their
-  style). Breaking a promise is weighed in the move search: the cost of lost
-  trust against the gain from the hit.
-- **Until then, rules of thumb**: a truce is worth it when the target is far
-  enough ahead; peace is worth it when the leader can really hurt you
-  (`danger`, the progress it could take next turn) and is not running away
-  with the game.
-
-The numbers that tilt these answers form a `SocialPolicy`
-(`src/data/chowka-bhara-social.json`, `-7x7.json`): the margin a deal must
-clear, the trust needed to deal at all, the cost of breaking a promise, the
-pull of a grudge, and the rule-of-thumb thresholds. Personalities shift them a
-little, so cautious computers take deals and defect sooner, while racers and
-aggressive players bother less.
-
-## The value model
-
-One small neural network judges positions for everything that needs judging:
-the Hard computer's moves, every deal decision, and the win outlook.
-
-Each player gets a feature vector: progress, safety, pairs, mobility, capture
-chances and exposure, the state of the current turn (held throws, owed throws,
-the best option available), where the player stands socially (in a truce,
-allies, targeted, peace deals, grudges against them, trust in them) and the
-setup (entry rule, number of players). A one-hidden-layer network turns each
-vector into a strength, and the **Plackett-Luce** model turns strengths into a
-probability for every finishing order: the strongest is likeliest first, the
-strongest of the rest likeliest second, and so on. That gives each player's
-chance of 1st, 2nd, 3rd and 4th, the outlook's chance of the next open place,
-and an expected placing for decisions.
-
-Each job switches on separately once the trained model has earned it, by
-flags in its file (`src/data/chowka-bhara-value.json`, `-7x7.json`):
-
-- `play` and `deals`: the network's Hard computer must beat the current Hard
-  computer in four-player games with 95% confidence.
-- `outlook`: its first-place predictions must beat the win model's on the same
-  held-out four-player home-start positions.
-
-Until then the older evaluator, the rules of thumb and the win model stay in
-charge, so a weak model can never make the game worse.
+The bar above the board shows each player's chance of taking the next open
+place. The network gives every contender's expected placing; a
+**Plackett-Luce** race (players drawn for first, then second, and so on, in
+proportion to their strengths) turns strengths into the chance of each
+place, and the strengths are chosen so the race's expected placings match
+the network's. Mid-turn, owed throws are averaged over their odds and held
+values are played out the way a computer would play them. Finished players
+leave the bar, and a turn that will roll back is judged from where it began.
 
 ## Training
 
 ```sh
-npm run value:train -- --board=5
-npm run value:train -- --board=7
+npm run chowka:train -- --board=5
+npm run chowka:train -- --board=7
 ```
 
-Training runs in generations (`scripts/chowka-value-train.ts`):
+TD(λ) self-play in rounds (`tools/train.ts`):
 
-1. **Self-play.** Worker threads play thousands of games: four or two players,
-   every entry rule, random personalities, with deals. Generation 0 plays the
-   older evaluator; later ones play the newest network looking one move ahead,
-   with a little randomness so they keep exploring. Positions are sampled with
-   every player's features and labelled with how the game actually finished.
-2. **Fit.** The network learns the finishing orders from the last three
-   generations' positions, stopping when held-out games stop improving.
-3. **Arena.** The candidate plays the best so far (the Hard computer, until a
-   network beats it) in rounds of four-player games, and stops as soon as the
-   95% interval for its placement score is clear of an even share.
+1. **Play.** Worker threads play games exactly as the shipped computers do,
+   with the network being trained, now and then playing a random first move
+   to keep exploring. Mostly four players, every entry rule.
+2. **Targets.** Each game's end-of-turn positions are scored from every
+   player's view with the same network. Working back from the real final
+   placings, each position's target is the λ-return (λ = 0.7): a blend of the
+   network's value one turn later and what actually happened later.
+3. **Fit.** One epoch of minibatch Adam over the last three rounds' positions.
+4. **Check.** Every ten rounds the network plays the network the run started
+   from, on rotated seats; the best one that beats it is saved.
 
-Every stage is checkpointed under `.training/`, so a rerun of the same command
-carries on after a crash; `--fresh` starts over. Useful options: `--generations`,
-`--games` (self-play games per generation), `--arena-games` (most arena games
-per generation), `--budget` (search nodes per arena decision), `--hidden`
-(network width), `--workers`, `--seed`, `--output`.
+A run continues from the shipped network. `--scratch` starts from random
+weights instead, which learns far more slowly: the shipped networks were
+first fitted to the scores of an older hand-made evaluator, then trained by
+self-play (see the research log). Every round is checkpointed under
+`.training/`, so rerunning the same command carries on after a crash;
+`--fresh` starts over. Other options: `--rounds`, `--games` (per round),
+`--lambda`, `--explore`, `--rate`, `--check-every`, `--check-seeds`,
+`--workers`, `--seed`, `--output`.
 
-### Speed
+A 5×5 round of 480 games takes about 6 seconds on 15 cores; 7×7 about 16.
 
-Profiling a generation found three costs, each now cut:
+## Comparing engines
 
-- **Fitting** ran on one core. Positions are now normalised once into shared
-  memory, and each batch's gradient is split across the worker pool with
-  Atomics, so fitting runs on every core: 71,000 positions in about 3 seconds,
-  about 7 times faster.
-- **Arena games** dominated. They now stop as soon as the result is clear,
-  often after one round instead of three, and run at a smaller search budget.
-- **Evaluating a position** made every capture move on a copy of the board to
-  see whom it would hit. `moveHits` reads hits from the occupancy map instead,
-  which also speeds up the Hard computer in the browser.
+```sh
+npm run chowka:arena -- --a=hard --b=easy
+npm run chowka:arena -- --a=net:path/to/candidate.json --b=hard --board=7
+```
 
-The remaining cost is capture features, computed for every player and throw
-at every searched position. A dedicated capture scan that skips building move
-lists is the next big step.
+Four-player games, each dice seed played four times with A in a different
+seat and B in the other three, so seats and dice are shared. A's placement
+score (1 first, 2/3, 1/3, 0 last; an even share is 50%) feeds a sequential
+test that stops as soon as the answer is clear. Engines: `hard`, `easy`
+(optionally `/style`), `net:<file>`, `nodeal` (Hard, never dealing),
+`greedy` and `random`. It also reports deals per game and time per decision.
 
 ## Testing
 
-`npm run selfplay:smoke` checks both boards' rules, turn sequencing, opponent
-learning, deals (three-against-one truces, peace splitting a truce, betrayal,
-loading saves from before deals existed), that `moveHits` agrees with `apply`
-on thousands of moves, and the win outlook. The page's deals layer can be
-tried without playing up to it: open `/playroom/chowka-bhara/?debug`, start a
-four-player game, and run `chowkaDemo('truce-offer')` in the console (also
-`invite`, `peace-offer`, `menu`, `betrayal`).
+`npm run chowka:smoke` checks the rules on both boards, seeded games,
+`moveHits` against `apply` on thousands of moves, both networks and their
+packing, Hard's capture-first choice, opponent reading, deals (three against
+one, peace splitting a truce, betrayal, loading saves from before deals
+existed) and the outlook. The page's deals layer can be tried without
+playing up to it: open `/playroom/chowka-bhara/?debug`, start a four-player
+game, and run `chowkaDemo('truce-offer')` in the console (also `invite`,
+`peace-offer`, `menu`, `betrayal`).

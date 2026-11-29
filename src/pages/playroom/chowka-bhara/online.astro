@@ -1,7 +1,7 @@
 ---
 import Base from '../../../layouts/Base.astro';
-import '../../../styles/chowka-setup.css';
-import { miniBoard } from '../../../scripts/chowkaBharaBoard';
+import '../../../games/chowka-bhara/setup.css';
+import { miniBoard } from '../../../games/chowka-bhara/draw';
 
 const COLOURS = [
   { id: 'blue', light: '#b4d5ff', mid: '#3277cf', dark: '#123d80' },
@@ -218,7 +218,7 @@ const COLOURS = [
 </Base>
 
 <script>
-  import '../../../scripts/chowkaOnlineLobby';
+  import '../../../games/chowka-bhara/online-lobby';
 </script>
 
 <style>

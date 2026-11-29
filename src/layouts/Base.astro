@@ -77,7 +77,7 @@ const path = Astro.url.pathname;
     {
       import.meta.env.PROD && (
         <script>
-          import { registerServiceWorker } from '../scripts/pwa';
+          import { registerServiceWorker } from '../shared/pwa';
           registerServiceWorker();
         </script>
       )

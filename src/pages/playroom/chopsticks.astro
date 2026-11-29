@@ -76,8 +76,8 @@ const sides = [
 </Base>
 
 <script>
-  import { apply, bestMove, isDead, key, legalMoves, type Hands, type Move } from '../../scripts/chopsticks';
-  import { recordResult, renderRecord } from '../../scripts/scores';
+  import { apply, bestMove, isDead, key, legalMoves, type Hands, type Move } from '../../games/chopsticks/game';
+  import { recordResult, renderRecord } from '../../shared/scores';
 
   type Player = 0 | 1;
   type Side = 0 | 1;

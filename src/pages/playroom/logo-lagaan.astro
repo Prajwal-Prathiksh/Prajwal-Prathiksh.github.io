@@ -1,6 +1,6 @@
 ---
 import Base from '../../layouts/Base.astro';
-import '../../styles/diwali-party.css';
+import '../../games/diwali-party/style.css';
 ---
 <Base wide title="Logo Lagaan" description="Spot the real logo. A Diwali party game with Indian favourites and familiar international brands, with three choices per round.">
   <p class="back"><a href="/playroom/">← Playroom</a></p>
@@ -77,7 +77,7 @@ import '../../styles/diwali-party.css';
   <details class="credits"><summary>Artwork & sources</summary><p>14 Indian references and six international favourites. Original comparison artwork is reused where available; custom variations are recreated from cited reference designs. Choose the version that matches that reference. <a href="/logos/logo-lagaan/SOURCES.txt">Sources and artwork credits</a>. Trademarks belong to their owners.</p></details>
 </Base>
 <script>
-  import '../../scripts/logoLagaan';
-  import { setupZen } from '../../scripts/zen';
+  import '../../games/logo-lagaan/game';
+  import { setupZen } from '../../shared/zen';
   setupZen();
 </script>

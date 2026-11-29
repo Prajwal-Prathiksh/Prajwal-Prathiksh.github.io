@@ -13,12 +13,12 @@
     "preview": "astro preview",
     "signal:dev": "wrangler dev --ip 127.0.0.1 --port 8787 --var SITE_ORIGIN:http://127.0.0.1:4324",
     "check": "astro check",
-    "test:gift-exchange": "node --test scripts/gift-exchange-count.test.mjs",
+    "test:gift-exchange": "node --test src/tools/gift-exchange/counts.test.mjs",
     "signal:check": "tsc -p worker/tsconfig.json",
-    "chowka:smoke": "node scripts/run-ts-tool.mjs scripts/chowka-smoke.ts",
-    "arena": "node scripts/run-ts-tool.mjs scripts/chowka-arena.ts",
-    "td:train": "node scripts/run-ts-tool.mjs scripts/chowka-td.ts",
-    "fourinarow:book": "node scripts/run-ts-tool.mjs scripts/four-in-a-row-book.ts",
+    "chowka:smoke": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/smoke.ts",
+    "chowka:arena": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/arena.ts",
+    "chowka:train": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/train.ts",
+    "four-in-a-row:book": "node scripts/run-ts-tool.mjs src/games/four-in-a-row/tools/book.ts",
     "astro": "astro"
   },
   "allowScripts": {

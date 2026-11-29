@@ -26,3 +26,6 @@ pnpm-debug.log*
 
 # resumable training checkpoints
 .training/
+
+# one-off scripts, experiment outputs and tool bundles (see AGENTS.md)
+scratch/

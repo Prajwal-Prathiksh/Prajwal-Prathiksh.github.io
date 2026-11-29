@@ -31,7 +31,7 @@ import { BOARD_SIZES, moveHitCount, type Action, type BoardSize, type EntryMode,
 import { playMatch, possibleActions, seededRandom, type MatchPolicy } from '../src/scripts/chowkaBharaMatch';
 import { chooseAction } from '../src/scripts/chowkaBharaAI';
 import type { Judge } from '../src/scripts/chowkaBharaDiplomacy';
-import { NET_FILES, encode, forward, inputCount, netValue, newEncoded, randomNet, validNet, type NetModel } from '../src/scripts/chowkaBharaNet';
+import { NET_FILES, encode, forward, inputCount, netValue, newEncoded, packNet, randomNet, unpackNet, type NetModel } from '../src/scripts/chowkaBharaNet';
 import type { SocialState } from '../src/scripts/chowkaBharaSocial';
 import { CHECKPOINT_ROOT, fingerprint, readJson, removeCheckpoint, writeJsonAtomic } from './training-checkpoint';
 
@@ -175,9 +175,9 @@ async function main() {
   interface Check { round: number; score: number; margin: number; seeds: number }
   interface Run { round: number; model: NetModel; reference: NetModel | null; best: NetModel | null; bestCheck: Check | null; history: Record<string, unknown>[]; adam: { m: number[]; v: number[]; step: number } }
   const runPath = resolve(dir, 'run.json');
-  const shipped = await readFile(destination, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
-  if (!scratch && !validNet(shipped)) throw new Error(`No trained network in ${destination} to continue from. Use --scratch to start from random weights.`);
-  const start = scratch ? randomNet(size, hidden, seededRandom(seed)) : { ...(shipped as NetModel), metrics: undefined };
+  const shipped = await readFile(destination, 'utf8').then((text) => unpackNet(JSON.parse(text)), () => null);
+  if (!scratch && !shipped) throw new Error(`No trained network in ${destination} to continue from. Use --scratch to start from random weights.`);
+  const start = scratch || !shipped ? randomNet(size, hidden, seededRandom(seed)) : { ...shipped, metrics: undefined };
   const P = inputCount(size) * start.hidden + 2 * start.hidden + 1;
   const run: Run = (await readJson<Run>(runPath)) ?? {
     round: 0, model: start, reference: scratch ? null : start, best: null, bestCheck: null, history: [],
@@ -312,7 +312,7 @@ async function main() {
         if (c.score > 0.5 && (!run.bestCheck || c.score > run.bestCheck.score)) {
           run.best = run.model;
           run.bestCheck = c;
-          await writeJsonAtomic(destination, { ...run.model, metrics: { check: { ...c, against } } });
+          await writeJsonAtomic(destination, packNet({ ...run.model, metrics: { check: { ...c, against } } }));
         }
         note = ` Check vs ${against}: ${(c.score * 100).toFixed(1)}% ± ${(c.margin * 100).toFixed(1)} over ${c.seeds * 4} games.`;
       }

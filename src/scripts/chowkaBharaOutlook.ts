@@ -103,6 +103,8 @@ function matchPlacings(target: number[]): number[][] {
  * placed or finished). `current` is mid-turn with `turn`, begun at `turnStart`.
  */
 export function outlook(s: State, social: SocialState, current: number, turn: Turn, turnStart: State, placed: number[] = []): number[] {
+  // A turn left with only unusable values rolls back: judge where it began.
+  if (stranded(s, current, turn)) return outlook(turnStart, social, current, { bank: [], owed: 0 }, turnStart, placed);
   const n = s.players.length;
   const contenders = s.players.map((_, i) => i).filter((i) => !placed.includes(i) && !finished(s, i));
   const next = s.players.map(() => 0);

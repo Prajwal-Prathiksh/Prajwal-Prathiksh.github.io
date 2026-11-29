@@ -21,7 +21,7 @@ import { moveHitCount, type Action, type BoardSize } from '../src/scripts/chowka
 import { playMatch, possibleActions, type MatchPolicy } from '../src/scripts/chowkaBharaMatch';
 import { chooseAction, type Level, type Style } from '../src/scripts/chowkaBharaAI';
 import { netJudge, type Judge } from '../src/scripts/chowkaBharaDiplomacy';
-import { netValue, validNet, type NetModel } from '../src/scripts/chowkaBharaNet';
+import { netValue, unpackNet } from '../src/scripts/chowkaBharaNet';
 import type { SocialState } from '../src/scripts/chowkaBharaSocial';
 import { chooseAction as oldHard } from '../src/scripts/chowkaBharaHard'; // TEMPORARY
 
@@ -40,8 +40,8 @@ function engine(spec: string): Engine {
     };
   }
   if (name === 'net') {
-    const model = JSON.parse(readFileSync(arg, 'utf8')) as NetModel;
-    if (!validNet(model)) throw new Error(`${arg} is not a trained network.`);
+    const model = unpackNet(JSON.parse(readFileSync(arg, 'utf8')));
+    if (!model) throw new Error(`${arg} is not a trained network.`);
     return {
       policy: (ctx) => chooseAction(ctx.state, ctx.player, ctx.turn, 'hard', 'balanced', ctx.turnStart, ctx.nextPlayer, ctx.social,
         { model, random: ctx.random }).action,

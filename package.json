@@ -15,6 +15,7 @@
     "check": "astro check",
     "test:gift-exchange": "node --test scripts/gift-exchange-count.test.mjs",
     "signal:check": "tsc -p worker/tsconfig.json",
+    "chowka:smoke": "node scripts/run-ts-tool.mjs scripts/chowka-smoke.ts",
     "arena": "node scripts/run-ts-tool.mjs scripts/chowka-arena.ts",
     "td:train": "node scripts/run-ts-tool.mjs scripts/chowka-td.ts",
     "fourinarow:book": "node scripts/run-ts-tool.mjs scripts/four-in-a-row-book.ts",

@@ -1893,15 +1893,9 @@ const COLOURS = [
   // A hint is what a Hard, Balanced computer would do in the person's place,
   // with its reason. A suggested move opens its pawn's picker with the move
   // marked and its target square ringed.
-  hintEl.addEventListener('click', async () => {
+  hintEl.addEventListener('click', () => {
     if (phase !== 'act' || seated[current].level !== null || historyIndex !== null || (onlineMode && current !== onlineSeat)) return;
-    const id = gameId;
-    hintEl.disabled = true;
-    hintEl.textContent = 'Thinking…';
     const { action, reason } = decide('hard', 'balanced');
-    hintEl.disabled = false;
-    hintEl.textContent = 'Hint';
-    if (id !== gameId || phase !== 'act') return;
     hintTextEl.textContent = reason;
     if (action?.kind === 'move') {
       selectedPawn = action.move.pawns[0];

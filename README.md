@@ -37,77 +37,40 @@ Push to `main` and the [Deploy workflow](.github/workflows/deploy.yml) builds an
 
 ## Adding a game
 
-1. Create `src/games/<name>/` with the page as a component (`<Name>.astro`), using `src/games/tic-tac-toe/TicTacToe.astro` as a template. A small game can keep its logic in the component's `<script>` tag; a bigger one adds modules beside it (rules, computer player, data, tools).
-2. Add a route, `src/pages/playroom/<name>.astro`, that only renders that component (see `src/pages/playroom/tic-tac-toe.astro`).
+1. Create `src/games/<name>/` with the page as a component (`<Name>.astro`), using `src/games/tic-tac-toe/TicTacToe.astro` as a template. A small game keeps its logic in the component's `<script>`; a bigger one adds modules beside it (rules, computer player, data, tools).
+2. Add a route, `src/pages/playroom/<name>.astro`, that only renders the component.
 3. Add an entry to `src/games/catalog.ts`.
-4. Save high scores with `loadScores` and `saveScores` from `src/shared/scores.ts`.
+4. Keep scores with `loadScores` and `saveScores` from `src/shared/scores.ts`. They stay in the visitor's `localStorage` under `pp-games:` keys; the site uses no cookies or analytics, and `/playroom/` has a button that clears them.
 
-Scores stay in the visitor's `localStorage` under keys prefixed `pp-games:`. They never leave the device, and the site uses no cookies or analytics. `/playroom/` has a button that clears them. The optional Chowka Bhara online lobby uses a small signaling relay; see below.
+GitHub Pages serves only static files: anything that runs in the browser works, server code and shared leaderboards do not.
 
-### Training Chowka Bhara
+## Chowka Bhara
 
-The game has two boards: the classic 5×5 with four pawns and four cowries each (throws 1–3, chowka 4, bhara 8), and the 7×7 with six pawns, six cowries (throws 1–5, chowka 6, bhara 12) and three rings. On the 7×7 board a pawn steps diagonally from the outer ring onto the middle ring's crossed corner, and both inner rings run clockwise. Chowka and bhara earn another throw on either board; there is no limit on how many in a row. One geometry module (`boardFor` in `src/games/chowka-bhara/rules.ts`) defines each board's paths, rings, safe squares, pawn count and cowrie throws. The rules, bots, models, page, online lobby, thumbnail and training tools all read it, so neither board has separate code. Hand-tuned heuristics measure progress on the 5×5 scale (`classicSteps`), and model features are divided by pawn count and path length, so the same weights work on both boards.
-
-Every Chowka Bhara computer plays with one small neural network per board (`src/games/chowka-bhara/data/`). It judges end-of-turn positions from the board itself, and a planner tries every way of playing out the rest of a turn. Hard plays the best plan; Easy adds a little noise. Personalities tilt the network's judgement slightly. The network was first fitted to an older hand-made evaluator, then trained by self-play. Against that evaluator's Hard bot it scores 57% on 5×5 and 80% on 7×7 (50% is an even share), and it decides in well under a millisecond.
-
-Players can make deals: truces against the leader (three against one with four players), and peace offers with which the leader splits a truce. Trust, grudges, cooldowns and betrayals are kept per relationship, and a computer goes after whoever hurt it. Every kind of deal is an entry in one table, and every decision about a deal asks the network whether the player is better off with it than without. During a match, each player also maintains a probability distribution over every opponent's playing style from the moves they make. [docs/chowka-bhara-ai.md](docs/chowka-bhara-ai.md) describes the network, the computers, deals, training and testing; [docs/chowka-bhara-research.md](docs/chowka-bhara-research.md) records the experiments behind them.
-
-The simulator imports the same TypeScript rules as the browser game. Worker threads run training locally without Python or a GPU.
+The cowrie-shell race game, on the classic 5×5 board or a 7×7 one, for two or four players: on one device, online, or nearby without internet. Its computers play with a small neural network per board, trained by self-play, which also judges deals (truces against the leader, peace offers that split them) and shows each player's chances during the game.
 
 ```sh
-npm run chowka:smoke
-npm run chowka:train -- --board=5
-npm run chowka:arena -- --a=hard --b=easy
+npm run chowka:smoke                          # rules, computers, deals and outlook on both boards
+npm run chowka:train -- --board=5             # continue training the 5×5 network
+npm run chowka:arena -- --a=hard --b=easy     # compare two computers
 ```
 
-Training continues from the shipped network, resumes from checkpoints in `.training/` after a crash, and `--fresh` starts over. Every command takes `--board=5` (the default) or `--board=7`; the smoke test checks both boards either way.
-
-The win outlook appears in games with two to four players. After someone finishes, it switches to the next open place and removes finished players from the probability bar. It comes from the same network: each contender's expected placing, turned into a chance of each place by a Plackett-Luce race matched to those placings. Mid-turn it averages over owed throws and plays out held values the way a computer would.
-
-The page samples the outlook at every board-history step. When the first place is decided, a race replay charts how each player's chances moved, one band per place, with the lead changes and the biggest single swing. It opens again when a watched game finishes, and the Race replay button reopens it. To check it without playing a whole match, open `/playroom/chowka-bhara/?debug` and choose an ending under Testing. The page plays a quick headless game with Easy computers (`src/games/chowka-bhara/endgame.ts`), keeps its real history and outlook, and resumes one finishing move before you take 1st, 2nd or 3rd, or before a computer's move leaves you last. These test games are not added to the saved record.
-
-A game built with another tool (plain JS, a canvas engine, WebAssembly) can also go in `public/playroom/<name>/` as static files. Astro copies that folder into the site unchanged.
-
-GitHub Pages only serves static files. Anything that runs in the browser works. Server code, databases, and online leaderboards do not. The limits are 1 GB per site and 100 MB per file.
-
-### Chowka Bhara with friends
-
-`/playroom/chowka-bhara/online/` offers two ways to play on separate phones, and the game page links to both. In each, the host's browser runs the rules, cowrie throws, bots and social play; guests send commands for their own seat, and the host checks each one and sends snapshots after rolls and moves. Each person sees their own home square at the bottom, with the win outlook and board history. While a player is away the match pauses; the host can wait, continue with a bot in that seat, or restart with a bot. The session layer (`src/games/chowka-bhara/online-lobby.ts`) does not care how messages travel: an online link and a nearby link report the same events.
-
-**Online.** The host creates a room with a six-character code (no 0/O or 1/I/L) and shares it with the Share button, a link, or a QR code. Up to three friends ask to join and the host lets them in. Every message travels over one WebSocket per phone to the Cloudflare Worker in `worker/chowka-signal.ts`, one Durable Object per room, so there are no direct connections to fail on mobile networks. Phones drop connections when they switch apps, so a drop never means leaving. Every player, the host included, keeps a private seat key in local storage, and reconnecting with it returns the same seat. `src/multiplayer/relay.ts` reconnects with back-off, again at once when the page becomes visible or the network returns, and pings every 15 seconds; the Worker treats a socket silent for 45 seconds as dropped. A room waits 30 minutes for an absent host and queues join requests meanwhile. The host also saves the room and the latest game snapshot on the device, so a host tab that iOS reloads in the background resumes the same match. The Worker keeps only the room's seats and keys, deletes them when the room ends, and stores no game state.
-
-**Nearby.** Phones on the same Wi-Fi or hotspot connect directly over WebRTC data channels with no internet. `src/multiplayer/nearby.ts` swaps the one-time connection offer and answer as QR codes: the host shows an invite link, a guest scans it with the phone's Camera, and the host scans the guest's reply in the page (`src/multiplayer/qr.ts`; jsQR where the browser has no BarcodeDetector, as in Safari). Each code reduces the connection description to its ICE credentials, DTLS fingerprint, role and addresses, about 180 characters, and the receiver rebuilds a standard description. No ICE servers are used. The service worker keeps the pages on the device, so everyone needs to have opened the site once while online. A player who drops scans a fresh code; a phone the host does not recognise takes over an away seat.
-
-To test locally:
-
-```sh
-npm run build
-npm run preview -- --host 127.0.0.1 --port 4324
-# In another terminal:
-npm run signal:dev
-```
-
-Open `http://127.0.0.1:4324/playroom/chowka-bhara/online/` and create a room. Open the invite link in a private window, enter a different name, and join. Let them in from the host tab, then start the game. Both should show the same throws, moves and history. Refresh either tab: it should rejoin the running match. For Nearby, use "Host a nearby game", open the "Copy the link" invite in a private window, and paste its reply code back. Phones need HTTPS for the camera and share sheet, so test them through an HTTPS tunnel to the preview and relay.
-
-For public rooms, deploy `wrangler.jsonc` to a Cloudflare account and set the GitHub repository variable `PUBLIC_CHOWKA_SIGNAL_URL` to its `wss://` address. The deploy workflow passes that variable into the static build. Until the Worker is deployed and the variable is set, the public page explains that online rooms are unavailable; Nearby still works. The Worker allows WebSocket connections only from `https://prajwal-prathiksh.github.io`; change `SITE_ORIGIN` if the site moves. Room codes travel in URL fragments, which are not sent in ordinary HTTP requests, though the relay sees the code in its WebSocket path. Players in a nearby game can see one another's local network addresses.
+- [docs/chowka-bhara-ai.md](docs/chowka-bhara-ai.md): the boards, the network, the computers, deals, training and testing.
+- [docs/chowka-bhara-online.md](docs/chowka-bhara-online.md): online rooms and nearby play, testing them locally, deploying the relay.
+- [docs/chowka-bhara-research.md](docs/chowka-bhara-research.md) and [docs/chowka-bhara-literature.md](docs/chowka-bhara-literature.md): the experiments behind the computers and the literature review that guided them.
 
 ## Tools
 
-`/tools/gift-exchange/` makes a random gift exchange draw from a list of names and optional mutual exclusions. The organizer can set an event name for the copied messages. It finds a complete valid assignment or explains that the exclusions make one impossible. The organizer sees all pairings and can copy an individual message for each participant. Names, exclusions, and results stay in the current browser tab and disappear on refresh; the tool uses no account, room link, or backend for the draw.
+`/tools/gift-exchange/` draws a random gift exchange from a list of names and optional mutual exclusions, or explains why the exclusions make one impossible. Names and results stay in the browser tab and disappear on refresh.
 
 ## Offline and installing
 
-The site is a Progressive Web App. `npm run build` runs `astro build`, then `scripts/build-sw.mjs`, which uses Workbox to write `dist/sw.js`. That service worker saves the pages, scripts and images on the device, so the site and all the games work offline after one visit. The CV and resume PDFs aren't saved; they open from the network as usual. People can install it: "Install app" in Chrome or Edge, or Share → Add to Home Screen on iPhone and iPad. When a new version is deployed, open pages show a "A new version is ready" notice with a Refresh button.
+The site is a Progressive Web App. `npm run build` also runs `scripts/build-sw.mjs`, which writes a Workbox service worker that saves the pages, scripts and images (not the PDFs), so the site and every game work offline after one visit and can be installed ("Install app" in Chrome or Edge, Share → Add to Home Screen on iOS). Open pages offer a Refresh when a new version is deployed. The service worker runs only in the built site (`npm run build && npm run preview`).
 
-The app details live in `public/manifest.webmanifest`. The icons are drawn in `scripts/icons/*.svg`; after changing them, run `sh scripts/make-icons.sh` (needs `rsvg-convert`) to redraw `public/icons/`.
-
-The service worker only runs in the built site. To try it locally, use `npm run build && npm run preview`, not `npm run dev`.
+App details are in `public/manifest.webmanifest`. The icons are drawn in `scripts/icons/*.svg`; `sh scripts/make-icons.sh` (needs `rsvg-convert`) redraws `public/icons/`.
 
 ## Updates
 
-Dependabot opens a monthly pull request for npm packages and one for GitHub Actions. If the build passes, merge it.
-
-The old Jekyll source is preserved at the `archive/jekyll-src` tag.
+Dependabot opens a monthly pull request for npm packages and one for GitHub Actions; merge it if the build passes. The old Jekyll source is kept at the `archive/jekyll-src` tag.
 
 ## License
 

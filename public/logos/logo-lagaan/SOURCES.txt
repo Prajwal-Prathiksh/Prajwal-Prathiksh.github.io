@@ -10,7 +10,7 @@ Indian rounds: reference-based recreations using the links below.
 International Monopoly, KitKat, Skechers and Oreo pairs: Good Housekeeping /
 Hearst, from the article below. Their third alternatives were generated from
 the correct panel. These images are not covered by the study license.
-Generated artwork prompts: docs/logo-lagaan-artwork.json.
+Generated artwork prompts: src/games/logo-lagaan/provenance/artwork.json.
 
 Amul girl: https://en.wikipedia.org/wiki/Amul_girl
 Parle-G girl: https://www.parleproducts.com/brands/parle-g
@@ -44,6 +44,6 @@ six Pikachu and Bugs Bunny PNGs in options/.
 
 Inspiration: https://www.today.com/life/mandela-effect-examples-rcna81130
 
-Game options are individual PNGs in options/. See docs/logo-lagaan-pngs.json
+Game options are individual PNGs in options/. See src/games/logo-lagaan/provenance/pngs.json
 for conversion provenance. Only the 60 PNGs used by the game are retained.
 Unused comparison sheets and intermediate WebP files have been removed.

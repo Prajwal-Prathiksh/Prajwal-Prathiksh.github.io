@@ -1,9 +1,7 @@
 [
   {
-    "slug": "amul",
     "name": "Amul girl",
     "prompt": "A buttery memory",
-    "region": "India",
     "source": "https://en.wikipedia.org/wiki/Amul_girl",
     "generated": true,
     "options": [
@@ -45,10 +43,8 @@
     ]
   },
   {
-    "slug": "parleg",
     "name": "Parle-G girl",
     "prompt": "Biscuit break",
-    "region": "India",
     "source": "https://www.parleproducts.com/brands/parle-g",
     "generated": true,
     "options": [
@@ -90,10 +86,8 @@
     ]
   },
   {
-    "slug": "nirma",
     "name": "Nirma girl",
     "prompt": "Washing powder days",
-    "region": "India",
     "source": "https://nirma.co.in/",
     "generated": true,
     "options": [
@@ -135,10 +129,8 @@
     ]
   },
   {
-    "slug": "maharaja",
     "name": "Air India Maharaja",
     "prompt": "Welcome aboard",
-    "region": "India",
     "source": "https://www.airindia.com/content/air-india/in/en/newsroom/articles/air-india-maharaja-legacy.html",
     "generated": true,
     "options": [
@@ -180,10 +172,8 @@
     ]
   },
   {
-    "slug": "gattu",
     "name": "Asian Paints Gattu",
     "prompt": "The little painter",
-    "region": "India",
     "source": "https://dsource.in/dcontent/design-india/collection/collection-details2.php?id=615",
     "generated": true,
     "options": [
@@ -225,10 +215,8 @@
     ]
   },
   {
-    "slug": "mdh",
     "name": "MDH",
     "prompt": "Spice cupboard",
-    "region": "India",
     "source": "https://mdhspices.com/",
     "generated": true,
     "options": [
@@ -270,10 +258,8 @@
     ]
   },
   {
-    "slug": "thums-up",
     "name": "Thums Up",
     "prompt": "Cola break",
-    "region": "India",
     "source": "https://www.coca-cola.com/in/en/brands/thums-up",
     "generated": true,
     "options": [
@@ -315,10 +301,8 @@
     ]
   },
   {
-    "slug": "aashirvaad",
     "name": "Aashirvaad",
     "prompt": "The atta bag",
-    "region": "India",
     "source": "https://aashirvaad.com/our-products",
     "generated": true,
     "options": [
@@ -360,10 +344,8 @@
     ]
   },
   {
-    "slug": "goodknight",
     "name": "Goodknight",
     "prompt": "Mosquito season",
-    "region": "India",
     "source": "https://www.goodknight.in/",
     "generated": true,
     "options": [
@@ -405,10 +387,8 @@
     ]
   },
   {
-    "slug": "kissan",
     "name": "Kissan",
     "prompt": "The jam jar",
-    "region": "India",
     "source": "https://www.nepalipasal.com.au/products/kissan-mixed-jam-200g",
     "generated": true,
     "options": [
@@ -450,10 +430,8 @@
     ]
   },
   {
-    "slug": "haldirams",
     "name": "Haldiram’s",
     "prompt": "The mithai box",
-    "region": "India",
     "source": "https://www.haldirams.com/",
     "generated": true,
     "options": [
@@ -495,10 +473,8 @@
     ]
   },
   {
-    "slug": "bournvita",
     "name": "Bournvita",
     "prompt": "Chocolate malt mornings",
-    "region": "India",
     "source": "https://en.wikipedia.org/wiki/Bournvita",
     "generated": true,
     "options": [
@@ -540,10 +516,8 @@
     ]
   },
   {
-    "slug": "britannia",
     "name": "Britannia",
     "prompt": "The biscuit tin",
-    "region": "India",
     "source": "https://www.britannia.co.in/",
     "generated": true,
     "options": [
@@ -585,10 +559,8 @@
     ]
   },
   {
-    "slug": "frooti",
     "name": "Frooti",
     "prompt": "Mango break",
-    "region": "India",
     "source": "https://en.wikipedia.org/wiki/Frooti",
     "generated": true,
     "options": [
@@ -630,10 +602,8 @@
     ]
   },
   {
-    "slug": "monopoly",
     "name": "Monopoly man",
     "prompt": "Property tycoon",
-    "region": "World",
     "source": "https://www.goodhousekeeping.com/entertainment/g28438966/mandela-effect-examples/",
     "generated": true,
     "options": [
@@ -675,10 +645,8 @@
     ]
   },
   {
-    "slug": "kitkat",
     "name": "KitKat",
     "prompt": "Chocolate break",
-    "region": "World",
     "source": "https://www.goodhousekeeping.com/entertainment/g28438966/mandela-effect-examples/",
     "generated": true,
     "options": [
@@ -714,10 +682,8 @@
     ]
   },
   {
-    "slug": "skechers",
     "name": "Skechers",
     "prompt": "Sneaker check",
-    "region": "World",
     "source": "https://www.goodhousekeeping.com/entertainment/g28438966/mandela-effect-examples/",
     "generated": true,
     "options": [
@@ -759,10 +725,8 @@
     ]
   },
   {
-    "slug": "oreo",
     "name": "Oreo Double Stuf",
     "prompt": "Cookie break",
-    "region": "World",
     "source": "https://www.goodhousekeeping.com/entertainment/g28438966/mandela-effect-examples/",
     "generated": true,
     "options": [
@@ -804,10 +768,8 @@
     ]
   },
   {
-    "slug": "pikachu",
     "name": "Pikachu",
     "prompt": "Electric memory",
-    "region": "World",
     "source": "https://osf.io/7cmwf/",
     "generated": false,
     "options": [
@@ -843,10 +805,8 @@
     ]
   },
   {
-    "slug": "bugs-bunny",
     "name": "Bugs Bunny",
     "prompt": "What’s up, doc?",
-    "region": "World",
     "source": "https://osf.io/7cmwf/",
     "generated": false,
     "options": [

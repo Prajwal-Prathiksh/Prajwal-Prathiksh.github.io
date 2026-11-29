@@ -626,8 +626,7 @@ function resetToEntry(message = '', error = false) {
   roomView.hidden = true;
   entry.hidden = false;
   linkStateEl.hidden = true;
-  document.querySelector('h1')!.textContent = 'Play with friends';
-  document.querySelector('.intro')?.removeAttribute('hidden');
+  showInvite(null);
   history.replaceState(null, '', location.pathname);
   say(message, error, entryStatus);
 }
@@ -1077,6 +1076,28 @@ function restoreHost(m: Mode, roomCode: string) {
   return true;
 }
 
+// An invite link (or the room's QR code) opens a short join screen: the room,
+// your name and one button. The full page, for creating or hosting a game,
+// is one tap away.
+let invitedCode: string | null = null;
+function showInvite(roomCode: string | null) {
+  invitedCode = roomCode;
+  $('invite-head').hidden = $('invite-join').hidden = !roomCode;
+  $('modes').hidden = !!roomCode;
+  if (roomCode) $('invite-code').textContent = prettyCode(roomCode);
+  document.querySelector('h1')!.textContent = roomCode ? 'Join a game' : 'Play with friends';
+  document.querySelector('.intro')?.toggleAttribute('hidden', !!roomCode);
+}
+$('invite-go').onclick = () => { if (invitedCode) joinOnline(invitedCode); };
+nameInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && invitedCode) { event.preventDefault(); joinOnline(invitedCode); }
+});
+$('invite-other').onclick = () => {
+  showInvite(null);
+  say('', false, entryStatus);
+  history.replaceState(null, '', location.pathname);
+};
+
 const params = new URLSearchParams(location.hash.slice(1));
 const invitedRoom = params.get('room');
 const hostRoom = params.get('host');
@@ -1096,8 +1117,7 @@ if (hostRoom && validCode(hostRoom)) {
     // A returning guest (refresh, or iOS reloading the tab) goes straight back in.
     if (store.get(`chowka-online:${typed}:guest`)) joinOnline(typed);
     else {
-      say(`You're invited to room ${prettyCode(typed)}. Enter your name, then tap Join.`, false, entryStatus);
-      $('mode-online').classList.add('highlight');
+      showInvite(typed);
       nameInput.focus();
     }
   } else say('This invite link is from an older version of the game. Ask your friend for a new link.', true, entryStatus);

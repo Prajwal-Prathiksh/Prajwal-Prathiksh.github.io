@@ -1,4 +1,6 @@
-// Chowka Bhara diplomacy: the deals players can make and what they remember.
+// Chowka Bhara deals: the agreements players can make and what they remember.
+// Owns SocialState, which the page, online rooms and match.ts keep beside the
+// board; the functions that change it say so.
 //
 // Every agreement is a Deal: a set of members who promise not to hit one
 // another until a given turn, sometimes against a common target. What kinds
@@ -14,24 +16,29 @@
 //
 // Memory is kept per relationship: trust (will they keep their word?),
 // grudges (who hit me lately?) and cooldowns (who refused or betrayed me?).
-// Breaking a promise by hitting someone is a betrayal: the betrayer leaves the
-// deal, the victim's trust collapses and a grudge remains. Retribution is the
-// grudge at work: a computer weighs hitting the people who hurt it.
+// Breaking a promise by hitting someone is a betrayal: the betrayer leaves
+// every deal with the victim, the victim's trust collapses and a grudge
+// remains. Retribution is the grudge at work: a computer weighs hitting the
+// people who hurt it.
 //
 // This file states what is possible. Whether a player wants a deal is decided
-// in chowkaBharaDiplomacy.ts.
+// in diplomacy.ts.
 
 import { WAITING, apply, boardOf, classicSteps, finished, legalMoves, throwOdds, type State } from './rules';
 
+/** The kinds of agreement; each has its rules in {@link DEAL_RULES}. */
 export type DealKind = 'truce' | 'peace';
 
+/** An agreement in force: its members promise not to hit one another. */
 export interface Deal {
+  /** Unique within one SocialState, counting up from 1. */
   id: number;
   kind: DealKind;
+  /** Player numbers; a truce can grow, and a deal left with fewer than two members ends. */
   members: number[];
   /** Whom the members agreed to slow down, if anyone. */
   target: number | null;
-  /** The deal lapses when the social clock reaches this turn. */
+  /** The deal lapses when the social clock (`SocialState.turn`) reaches this turn. */
   until: number;
 }
 
@@ -40,27 +47,41 @@ export interface Proposal {
   kind: DealKind;
   from: number;
   to: number;
+  /** The player the deal is against; null for a peace deal. */
   target: number | null;
 }
 
+/**
+ * What the players have agreed and remember of one another. Plain JSON (it is saved and sent to
+ * guests), indexed by player number; every grid is `[observer][other]`.
+ */
 export interface SocialState {
+  /** The social clock: one tick per player turn, advanced by {@link advanceSocial}. */
   turn: number;
+  /** The id the next new deal gets; `nextId - 1` deals have been made so far. */
   nextId: number;
   deals: Deal[];
-  trust: number[][]; // trust[observer][other]
-  grudge: number[][]; // recent hits remembered by the victim
-  cooldown: number[][]; // earliest turn an observer will deal with the other again
-  // behaviour[observer][player] is an online probability distribution over
-  // balanced, aggressive, cautious, builder, and racer play.
+  /** `trust[observer][other]`, 0 to 1, starting at 0.6: will `other` keep their word? */
+  trust: number[][];
+  /** `grudge[victim][hitter]`, 0 to 3: recent hits remembered by the victim, fading each turn. */
+  grudge: number[][];
+  /** `cooldown[observer][other]`: the first turn on which the observer will deal with the other again. */
+  cooldown: number[][];
+  /**
+   * `behaviour[observer][player]`: the observer's belief about the player's style, a probability
+   * distribution in {@link BEHAVIOUR_STYLES} order, updated move by move (opponent.ts).
+   */
   behaviour: number[][][];
 }
 
+/** The styles an observer can believe a player has, in the order of `SocialState.behaviour`. */
 export const BEHAVIOUR_STYLES = ['balanced', 'aggressive', 'cautious', 'builder', 'racer'] as const;
 export type BehaviourStyle = typeof BEHAVIOUR_STYLES[number];
 const STYLE_PRIOR = [0.4, 0.15, 0.15, 0.15, 0.15];
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
+/** No deals, neutral trust, no grudges or cooldowns, and the default belief about every player's style. */
 export function newSocial(players: number): SocialState {
   const grid = (value: number) => Array.from({ length: players }, () => Array(players).fill(value));
   return {
@@ -74,16 +95,22 @@ export function newSocial(players: number): SocialState {
   };
 }
 
+/**
+ * What `observer` believes about `player`'s style, in {@link BEHAVIOUR_STYLES} order. The live row
+ * (or the shared prior when the state has none), so do not modify it.
+ */
 export function styleBelief(social: SocialState, observer: number, player: number): number[] {
   return social.behaviour?.[observer]?.[player] ?? STYLE_PRIOR;
 }
 
 // ---- Who is bound to whom ----
 
+/** Every deal `player` is a member of. */
 export const dealsOf = (social: SocialState, player: number) => social.deals.filter((d) => d.members.includes(player));
+/** The truce `player` belongs to; a player is in at most one. */
 export const truceOf = (social: SocialState, player: number) =>
   social.deals.find((d) => d.kind === 'truce' && d.members.includes(player));
-/** Deals that bind both players. */
+/** Deals that bind both players; empty when `a === b`. */
 export const dealsBetween = (social: SocialState, a: number, b: number) =>
   a === b ? [] : social.deals.filter((d) => d.members.includes(a) && d.members.includes(b));
 /** Have these two promised not to hit each other? */
@@ -100,9 +127,12 @@ export const trucesAgainst = (social: SocialState, player: number) =>
 
 // ---- How far ahead a player is ----
 
-// Count pawns home and near the centre, but discount progress at the outer gate
-// until that player has earned access to the inner ring with a hit. Scores
-// use the 5x5 scale on every board, so thresholds mean the same thing.
+/**
+ * How far ahead a player is, as a hand-set score: pawns home and in the inner rings count most,
+ * and outer-ring progress counts less until the player has unlocked the inner rings with a hit.
+ * The scale is the same on every board (0 at the start, 117 with every pawn home), so the
+ * thresholds used with it (35 to be worth ganging up on, 55 for a relay) mean the same thing.
+ */
 export function threat(s: State, player: number): number {
   const b = boardOf(s);
   const p = s.players[player];
@@ -118,10 +148,11 @@ export function threat(s: State, player: number): number {
   return score;
 }
 
-/** The leader is worth ganging up on when clearly ahead of everyone in the group. */
+/** Whether `target` is worth ganging up on: a threat of at least 35, and at least 6 more than anyone in `group`. */
 export const leadsGroup = (s: State, target: number, group: number[]) =>
   threat(s, target) >= 35 && threat(s, target) >= Math.max(...group.map((i) => threat(s, i))) + 6;
 
+/** The strongest active player outside `group` if it {@link leadsGroup}, otherwise null. */
 export function leadingTarget(s: State, group: number[], active: number[]): number | null {
   const others = active.filter((i) => !group.includes(i));
   if (!others.length) return null;
@@ -135,8 +166,11 @@ export function coalition(social: SocialState, from: number, to: number): number
   return [...new Set([...(truce?.members ?? []), from, to])];
 }
 
-// Expected progress `attacker` could take from `victim` with its best hit on
-// each throw: how much the victim stands to lose next turn.
+/**
+ * How much `victim`'s {@link threat} `attacker` is expected to knock off with one throw, taking
+ * its best hit on each value (0 for a value with no hit on the victim). Ignores held values and
+ * bonus throws; 0 when either player has finished.
+ */
 export function danger(s: State, attacker: number, victim: number): number {
   if (finished(s, victim) || finished(s, attacker)) return 0;
   const before = threat(s, victim);
@@ -152,15 +186,22 @@ export function danger(s: State, attacker: number, victim: number): number {
   return expected;
 }
 
-// Value of the bonus throw after hitting a truce ally. It counts only legal
-// immediate captures of the agreed target, weighted by actual cowrie odds.
+/**
+ * Value of the bonus throw after hitting a truce ally, in threat points: the {@link danger}
+ * `actor` poses to the target on that throw, scaled up the further the target is past 55.
+ * `s` is the position after the hit.
+ */
 export function relayValue(s: State, actor: number, target: number): number {
   if (finished(s, target)) return 0;
   const urgency = 1 + Math.max(0, threat(s, target) - 55) / 35;
   return danger(s, actor, target) * urgency;
 }
 
-/** A hit on a truce ally that sets up a real chance at the shared target is a relay, not a betrayal. */
+/**
+ * A hit on a truce ally that sets up a real chance at the shared target is a relay, not a
+ * betrayal: the target's threat is at least 55 and the relay value at least 12. `s` is the
+ * position after the hit.
+ */
 export function relayAllowed(s: State, social: SocialState, actor: number, victim: number): boolean {
   const truce = truceOf(social, actor);
   return !!truce && truce.target !== null && truce.members.includes(victim) && victim !== actor
@@ -174,7 +215,7 @@ interface DealRule {
   propose(social: SocialState, s: State, from: number, to: number, active: number[]): number | null | false;
   /** Make the deal real: create it, or grow an existing one. */
   accept(social: SocialState, proposal: Proposal): Deal;
-  /** How long the deal lasts, in rounds of turns. */
+  /** How long the deal lasts, in rounds: one round is one turn per player in the game. */
   rounds: number;
 }
 
@@ -184,6 +225,7 @@ function newDeal(social: SocialState, kind: DealKind, members: number[], target:
   return deal;
 }
 
+/** Who may propose each kind of deal, against whom, what accepting does, and how long it lasts. */
 export const DEAL_RULES: Record<DealKind, DealRule> = {
   truce: {
     rounds: 3,
@@ -221,11 +263,15 @@ export const DEAL_RULES: Record<DealKind, DealRule> = {
   },
 };
 
+/** Every kind of deal, in {@link DEAL_RULES} order. */
 export const DEAL_KINDS = Object.keys(DEAL_RULES) as DealKind[];
 
 // ---- Proposing, accepting, leaving ----
 
-/** Is this proposal allowed right now? Returns it with its target filled in, or null. */
+/**
+ * Is this proposal allowed right now? Returns it with its target filled in, or null: both players
+ * must be active and neither cooling off from the other, and the kind's own rule must allow it.
+ */
 export function proposal(social: SocialState, s: State, kind: DealKind, from: number, to: number, active: number[]): Proposal | null {
   if (from === to || !active.includes(from) || !active.includes(to)) return null;
   if (social.cooldown[to][from] > social.turn || social.cooldown[from][to] > social.turn) return null;
@@ -233,7 +279,7 @@ export function proposal(social: SocialState, s: State, kind: DealKind, from: nu
   return target === false ? null : { kind, from, to, target };
 }
 
-/** Every proposal `from` could make now. */
+/** Every proposal `from` could make now, to any active player. */
 export function proposalsFrom(social: SocialState, s: State, from: number, active: number[]): Proposal[] {
   return DEAL_KINDS.flatMap((kind) => active.map((to) => proposal(social, s, kind, from, to, active)))
     .filter((p): p is Proposal => p !== null);
@@ -243,15 +289,19 @@ export function proposalsFrom(social: SocialState, s: State, from: number, activ
 export const stillValid = (social: SocialState, s: State, p: Proposal, active: number[]) =>
   proposal(social, s, p.kind, p.from, p.to, active)?.target === p.target;
 
+/** Makes the deal (mutates `social`) and returns it: a new deal, or the truce the proposal joined. */
 export const acceptProposal = (social: SocialState, p: Proposal): Deal => DEAL_RULES[p.kind].accept(social, p);
 
+/** Records a refusal (mutates `social`): no proposal passes between the two for a round. */
 export function declineProposal(social: SocialState, p: Proposal): void {
   social.cooldown[p.to][p.from] = social.turn + social.trust.length;
 }
 
 /**
- * `player` leaves a deal. Walking out early costs trust with the others and
- * a cooldown before they deal again. A deal left with one member ends.
+ * `player` leaves a deal (mutates `social` and `deal`). Walking out `early`
+ * costs trust with the others and a round's cooldown before they deal again;
+ * leaving because of a betrayal or a finish passes `false`, as those are
+ * handled elsewhere. A deal left with one member ends.
  */
 export function leaveDeal(social: SocialState, deal: Deal, player: number, early: boolean): void {
   if (early) {
@@ -274,10 +324,11 @@ function completeDeal(social: SocialState, deal: Deal): void {
 }
 
 /**
- * A hit. Between sworn players it is a betrayal: the betrayer leaves every
- * deal with the victim, the victim stops trusting them and holds a grudge,
- * and the rest of a shared truce grows warier. A relay hit, which sets up a
- * shot at the shared target, is not a betrayal.
+ * Records a hit (mutates `social`). Between sworn players it is a betrayal:
+ * the betrayer leaves every deal with the victim, the victim stops trusting
+ * them and holds a grudge, and the rest of a shared truce grows warier. A
+ * relay hit on a truce ally (`relay`, from {@link relayAllowed}) is not a
+ * betrayal. Any other hit adds to the victim's grudge.
  */
 export function recordHit(social: SocialState, actor: number, victim: number, relay: boolean): 'betrayal' | 'relay' | 'hit' {
   const broken = dealsBetween(social, actor, victim);
@@ -302,9 +353,11 @@ export function recordHit(social: SocialState, actor: number, victim: number, re
 }
 
 /**
- * Moves the social clock on one turn: grudges fade, finished players drop out
- * of their deals, and deals that ran out or lost their purpose end. Returns
- * the deals that ended, for the page to announce.
+ * Moves the social clock on one turn (mutates `social`): grudges fade,
+ * finished or inactive players drop out of their deals, and deals that ran
+ * out or lost their purpose end (the target finished, or trails a member by
+ * more than 5 threat points). Returns the deals that ended, for the page to
+ * announce. Call it at the start of every player turn.
  */
 export function advanceSocial(social: SocialState, s: State, active: number[]): Deal[] {
   social.turn++;

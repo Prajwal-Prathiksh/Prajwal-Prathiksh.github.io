@@ -1,4 +1,7 @@
 ---
+// Tic-tac-toe page: a 3x3 board against the computer (easy or a perfect minimax player) or
+// between two people on one device. The client script below holds the whole game; results
+// against the computer are kept per level in localStorage.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 ---
@@ -39,6 +42,7 @@ import ZenToggle from '../../components/ZenToggle.astro';
 <script>
   import { recordResult, renderRecord } from '../../shared/scores';
 
+  /** X always moves first; against the computer the person is X and the computer O. */
   type Mark = 'X' | 'O' | null;
   type Mode = 'easy' | 'hard' | 'pvp';
 
@@ -53,10 +57,12 @@ import ZenToggle from '../../components/ZenToggle.astro';
   const statsEl = document.getElementById('stats')!;
   const modeEl = document.getElementById('mode') as HTMLSelectElement;
 
+  /** The squares in row-major order, 0 at the top left. */
   let board: Mark[] = Array(9).fill(null);
   let turn: 'X' | 'O' = 'X';
   let over = false;
 
+  /** The winning mark and its line; `mark: null` with no line for a full board without a winner; undefined while play goes on. */
   const winner = (b: Mark[]) => {
     for (const line of LINES) {
       const [a, c, d] = line;
@@ -65,7 +71,11 @@ import ZenToggle from '../../components/ZenToggle.astro';
     return b.every(Boolean) ? { mark: null, line: [] as number[] } : undefined;
   };
 
-  // Minimax with depth, so the computer prefers faster wins and slower losses.
+  /**
+   * The value of `b` with `player` to move, from O's (the computer's) side: 10 minus the plies to an
+   * O win, minus that for an X win, 0 for a draw, so the computer prefers faster wins and slower
+   * losses. It fills squares of `b` while searching and clears them again before returning.
+   */
   const minimax = (b: Mark[], player: 'X' | 'O', depth: number): number => {
     const result = winner(b);
     if (result) return result.mark === 'O' ? 10 - depth : result.mark === 'X' ? depth - 10 : 0;
@@ -79,6 +89,7 @@ import ZenToggle from '../../components/ZenToggle.astro';
     return player === 'O' ? Math.max(...scores) : Math.min(...scores);
   };
 
+  /** The square O plays: on easy a random open square 60% of the time, otherwise the minimax choice (the first square among equals). */
   const computerMove = (mode: Mode) => {
     const open = board.flatMap((m, i) => (m ? [] : [i]));
     if (mode === 'easy' && Math.random() < 0.6) return open[Math.floor(Math.random() * open.length)];
@@ -122,6 +133,7 @@ import ZenToggle from '../../components/ZenToggle.astro';
     renderRecord(statsEl, recordKey());
   };
 
+  /** Places the current mark at `i`, records a finished game, and against the computer plays its reply straight away. */
   const play = (i: number) => {
     if (over || board[i]) return;
     board[i] = turn;

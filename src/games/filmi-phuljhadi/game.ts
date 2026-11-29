@@ -1,3 +1,8 @@
+// Filmi Phuljhadi page script: guess the movie from an emoji clue. Imported for its side effects
+// by src/pages/playroom/filmi-phuljhadi.astro and drives that page's markup by id. There are no
+// typed answers: the host (or the solo player) marks who got it first, for 3 points, or 1 once
+// the hint has been shown. Points count towards the scores only when the answer is revealed.
+
 import movies from './data/movies.json';
 import { shuffle } from '../logo-lagaan/logos';
 import { teamIcon } from '../diwali-party/teams';
@@ -6,8 +11,11 @@ import { renderTeamRace, setupTeamNames, teamColors } from '../diwali-party/race
 type Movie = (typeof movies)[number];
 type Round = {
   movie: Movie;
+  /** Index of the team the host marked as first correct (0 is the player in solo mode), or null for nobody. */
   winner: number | null;
+  /** Points the winner gets for this round: 3, 1 if the hint was shown first, 0 with no winner. */
   award: number;
+  /** Set when the hint is opened before the reveal. */
   hintUsed: boolean;
 };
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
@@ -31,6 +39,10 @@ mode.addEventListener('change', () => {
 function renderScoreboard() {
   renderTeamRace(el('scoreboard'), teams, scores, rounds.length);
 }
+/**
+ * Toggles `team` as the round's winner. Allowed after the reveal too, so the host can correct a
+ * mistake: the previous winner's points are taken back before the new award is added.
+ */
 function selectWinner(team: number) {
   if (game.hidden) return;
   const round = rounds[index];

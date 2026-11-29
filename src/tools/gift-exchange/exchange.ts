@@ -1,5 +1,11 @@
+// Gift exchange draw: a random giver-to-recipient assignment that respects exclusions. Used by
+// src/pages/tools/gift-exchange/index.astro; participants are identified by index.
+
+/** Two participant indices that must not be paired, in either direction. */
 export type Exclusion = readonly [number, number];
 
+// Uniform in [0, upperBound) from the crypto RNG; values in the uneven top slice of the 32-bit
+// range are redrawn so that no index is favoured.
 function randomIndex(upperBound: number): number {
   const limit = 0x100000000 - (0x100000000 % upperBound);
   const values = new Uint32Array(1);
@@ -18,8 +24,14 @@ function shuffled(values: number[]): number[] {
   return copy;
 }
 
-// A randomized augmenting-path matching finds a complete draw when one exists.
-// Every participant gives once and receives once; exclusions apply both ways.
+/**
+ * A random draw in which every participant gives once and receives once, never to themselves or
+ * across an exclusion (which applies both ways). It is a bipartite matching built by augmenting
+ * paths over shuffled candidates, so it finds a draw whenever one exists; the draws it returns
+ * are random but not exactly uniform over all valid draws.
+ * @returns `result[giver]` is the index of the giver's recipient; null when `count` is below 2,
+ * an exclusion names an index outside `0..count-1`, or no valid draw exists.
+ */
 export function drawGiftExchange(count: number, exclusions: readonly Exclusion[]): number[] | null {
   if (!Number.isInteger(count) || count < 2) return null;
 

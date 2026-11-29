@@ -1,43 +1,68 @@
 // The end-of-game race replay: how each player's outlook for the next open
 // place moved from the first throw to the last finish. The page samples the
 // live outlook once per history step; this module turns those samples into
-// one race per place and draws them as a scrubbable chalk chart.
+// one race per place and draws them as a scrubbable chalk chart. Browser
+// only (mountTrajectory touches the DOM); used by the game page's end screen.
 
+/** The outlook at one point of the game. */
 export interface OutlookSample {
-  step: number; // index into the board history
-  place: number; // 0-based place being contested
-  chances: number[]; // per player; placed players are 0
+  /** Index into the board history. */
+  step: number;
+  /** 0-based place being contested. */
+  place: number;
+  /** Per player, summing to 1; placed players are 0. */
+  chances: number[];
 }
 
+/** The contest for one place, from its first sample to the step it was taken. */
 export interface Race {
+  /** 0-based place. */
   place: number;
-  winner: number | null; // null if the game stopped before anyone took it
-  points: OutlookSample[]; // ends with a one-hot point at the finish when decided
+  /** The player who took it; null if the game stopped before anyone did. */
+  winner: number | null;
+  /** The race's samples, ending with a one-hot point at the finish when decided. */
+  points: OutlookSample[];
+  /** First and last history step of the race. */
   start: number;
   end: number;
 }
 
+/** How one player is drawn in the chart. */
 export interface TrajectoryPlayer {
   name: string;
-  colour: string; // pawn symbol id, e.g. 'blue'
-  ink: string; // chalk colour for the line
+  /** Colour name: picks the pawn symbol `#pawn-<colour>` and the CSS variable `--tj-<colour>`. */
+  colour: string;
+  /** CSS colour of the player's chalk line. */
+  ink: string;
+  /** The person viewing; their line is drawn last and highlighted. */
   you: boolean;
 }
 
+/** Everything the chart needs from the finished game; players are indexed by player number. */
 export interface TrajectoryData {
+  /** Outlook samples in history order. */
   trail: OutlookSample[];
+  /** Player numbers in finishing order: `placings[k]` took place k. */
   placings: number[];
+  /** The final history step. */
   lastStep: number;
   players: TrajectoryPlayer[];
+  /** What happened at each history step, by step index. */
   descriptions: string[];
 }
 
+/** `1st`, `2nd`, `3rd`, `4th`: correct for the places a game has, not for 11 and up. */
 export const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n] ?? 'th'}`;
 const percent = (p: number) => (p > 0 && p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`);
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char]!);
 
+/**
+ * One race per place that has samples, in place order. A decided race runs until the next
+ * race's first sample (or the last step) and ends with a one-hot point for its winner; an
+ * undecided race with fewer than two samples is dropped.
+ */
 export function buildRaces({ trail, placings, lastStep }: Pick<TrajectoryData, 'trail' | 'placings' | 'lastStep'>): Race[] {
   const races: Race[] = [];
   const places = [...new Set(trail.map((sample) => sample.place))].sort((a, b) => a - b);
@@ -55,13 +80,22 @@ export function buildRaces({ trail, placings, lastStep }: Pick<TrajectoryData, '
   return races;
 }
 
+/** A headline figure under the chart, such as the biggest swing. */
 export interface Moment {
+  /** The figure itself, already formatted. */
   value: string;
   label: string;
+  /** The history step's description, when the moment belongs to one step. */
   detail?: string;
+  /** The player's colour name (see {@link TrajectoryPlayer.colour}) to tint it with. */
   colour?: string;
 }
 
+/**
+ * Headline figures for the end screen: the winner's lowest chance of first (or, if it never fell
+ * below 30%, the best chance any rival had), how often the lead for first changed hands, and the
+ * biggest single swing of at least five points. Empty when nothing qualifies.
+ */
 export function moments(races: Race[], data: TrajectoryData): Moment[] {
   const found: Moment[] = [];
   const name = (i: number) => data.players[i].name;
@@ -187,8 +221,12 @@ function chartSvg(races: Race[], data: TrajectoryData, g: Geometry, animate: boo
   return `<svg class="tj-svg" viewBox="0 0 ${g.width} ${g.height}" width="${g.width}" height="${g.height}" role="img" aria-label="Line chart of each player's chance of taking each place, step by step">${parts.join('')}</svg>`;
 }
 
-// Renders into a container holding [data-tj=chart|readout|moments] elements.
-// Returns a cleanup function for the resize observer.
+/**
+ * Renders the chart, readout and moments into `root`, which must hold `[data-tj=chart]`,
+ * `[data-tj=readout]` and `[data-tj=moments]` elements, and wires pointer and arrow-key
+ * scrubbing on the chart (the chart element should be focusable for the keys to work). Redraws
+ * on resize. Returns a cleanup function that removes the listeners and the resize observer.
+ */
 export function mountTrajectory(root: HTMLElement, data: TrajectoryData): () => void {
   const chartEl = root.querySelector<HTMLElement>('[data-tj=chart]')!;
   const readoutEl = root.querySelector<HTMLElement>('[data-tj=readout]')!;

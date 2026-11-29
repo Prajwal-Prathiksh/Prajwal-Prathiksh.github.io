@@ -1,4 +1,8 @@
+// Team play shared by the Diwali party games (Filmi Phuljhadi and Logo Lagaan): the team name
+// fields on the setup screen and the mascot race scoreboard. Both expect the page markup those
+// games share (`#team-count`, `#team-name-fields`) and the styles in diwali-party/style.css.
 import { teamIcon } from './teams';
+/** Accent colour for each team slot, indexed like {@link teamMascots}; set as `--team-color` on that team's rows. */
 export const teamColors = [
   '#b94b65',
   '#bc8229',
@@ -7,6 +11,12 @@ export const teamColors = [
   '#39878a',
   '#ba643e',
 ];
+/**
+ * Draws or updates the race scoreboard in `holder`: one lane per team whose mascot runs along a
+ * track scaled to the most points possible, 3 per round. Lanes are built only when `holder` is
+ * empty, so empty it at the start of each match; later calls move the runners, mark the leaders
+ * (`data-leading`) and flag runners that just gained points (`data-moving`) for animation.
+ */
 export function renderTeamRace(
   holder: HTMLElement,
   teams: readonly string[],
@@ -63,6 +73,12 @@ export function renderTeamRace(
   });
 }
 
+/**
+ * Builds one name field per team in `#team-name-fields`, rebuilding them when `#team-count`
+ * changes; names typed so far survive changes to the count. Call once per page.
+ * @returns a function giving the current team names, with each blank one replaced by its slot's
+ * default (Team Ladoo, Team Jalebi, ...).
+ */
 export function setupTeamNames(): () => string[] {
   const teamDefaults = [
     'Team Ladoo',

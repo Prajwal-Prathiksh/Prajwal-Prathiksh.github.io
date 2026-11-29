@@ -1,32 +1,53 @@
-// Chowka Bhara with friends: the lobby and match session.
+// Chowka Bhara with friends: the lobby and match session, the page script of
+// /playroom/chowka-bhara/online/ (src/pages/playroom/chowka-bhara/online.astro).
+// It has no exports; it wires up that page's markup by element id.
 //
-// The host's browser runs the real game (in the iframe) and every other phone
-// mirrors it. This file is the session layer between them. It does not care
-// how messages travel; a "link" carries them:
+// Every phone runs the game page in an iframe (?online=1). The host's frame
+// runs the real game: rules, throws, bots and social play. Guests' frames
+// mirror the host's snapshots and send their own seat's commands to the host,
+// whose frame checks them. This file is the session layer between the frames
+// and the network, and it does not care how messages travel; a "link" carries
+// them:
 //   - online: RelayLink, a WebSocket to the Cloudflare room relay
 //   - nearby: NearbyHost / NearbyGuest, direct WebRTC on the local network
 // Both links report the same things (who is here, who dropped, messages), so
 // seats, the lobby, catch-up, pausing and bot takeover work the same way.
 //
-// The host also saves the room and the latest game snapshot on the device, so
-// a host tab that iOS reloads in the background picks up where it left off.
+// Messages between phones are JSON objects with a `type`. Host to guests:
+// lobby, start, restart, players, snapshot, pause, resume, end. Guests to
+// host: name, colour (in the lobby) and command (during the match).
+//
+// The URL fragment says what this tab is doing, so a reload resumes it:
+// #host=<code> and #nearby-host=<id> for a host, #room=<code> for an online
+// invite, #join=<packed offer> for a nearby invite. Local storage keeps the
+// player's name (chowka-name), each online guest's seat key
+// (chowka-online:<code>:guest), each nearby guest's id (chowka-nearby:<id>),
+// and the host's room with the latest game snapshot (chowka-host:<mode>:<code>),
+// so a host tab that iOS reloads in the background picks up where it left off.
 import { RelayLink, type MemberInfo, type LinkState } from '../../multiplayer/relay';
 import { NearbyHost, NearbyGuest, HOST_ID, randomId, unpack, isReply } from '../../multiplayer/nearby';
 import { qrSvg, QrScanner } from '../../multiplayer/qr';
 
 type Colour = 'blue' | 'red' | 'yellow' | 'green';
+/** A person in the room. `id` is their link's id for them (relay seat id, or nearby id); `ready` means connected right now. */
 type Seat = { id: string; name: string; colour: Colour; ready: boolean };
 type Board = 5 | 7;
 type Level = 'easy' | 'hard';
 type Style = 'balanced' | 'aggressive' | 'cautious' | 'builder' | 'racer';
 type Entry = 'home' | 'all' | 'each';
 type Computer = { level: Level; style: Style };
-// A colour with a person is theirs; a colour with no person may hold a computer.
+/**
+ * The room's setup, owned by the host and sent to guests whole after every change. A colour with
+ * a person is theirs; a colour with no person may hold a computer.
+ */
 type Lobby = { type: 'lobby'; seats: Seat[]; computers: Partial<Record<Colour, Computer>>; board: Board; entry: Entry; hostName?: string };
+/** A player as the game frame sees it: a person has a seat id and `level` null; a computer has an empty id. */
 type GamePlayer = { id: string; name: string; colour: Colour; level: Level | null; style: Style };
 type GameConfig = { players: GamePlayer[]; board: Board; entry: Entry };
+/** The host frame's game state, opaque here except for its history fields (historyOffset, historyStates, historyLabels). */
 type Snapshot = Record<string, unknown>;
 type Mode = 'online' | 'nearby';
+/** What the host keeps in local storage to resume after a reload; `config` and `snapshot` are null before the match starts. `time` is when it was saved (ms since the epoch). */
 type SavedHost = { mode: Mode; code: string; key: string; self: string; name: string; lobby: Lobby; config: GameConfig | null; snapshot: Snapshot | null; time: number };
 type Data = Record<string, unknown>;
 
@@ -76,16 +97,23 @@ const normaliseCode = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g,
 const validCode = (code: string) => /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(code);
 const prettyCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 const pageBase = `${location.origin}/playroom/chowka-bhara/online/`;
+/**
+ * A host's saved room older than this (ms) is not resumed. An online room usually ends sooner,
+ * once the relay has waited 30 minutes for its host; this limit mostly bounds nearby games.
+ */
 const HOST_TTL = 3 * 60 * 60_000;
 
 const evenTable = (players: number) => players === 2 || players === 4;
-// A new room: the host takes the first colour, computers fill the next `computers` seats.
+/** A new room's setup: computers (easy, balanced) on the `computers` colours after the first, which the host takes. */
 const newLobby = (computers: number): Lobby => ({
   type: 'lobby', seats: [], board: 5, entry: 'home',
   computers: Object.fromEntries(colours.slice(1, 1 + computers).map((c) => [c, { level: 'easy', style: 'balanced' }])),
 });
-// Lobbies from the host, or saved before computers had their own settings
-// (when the room only kept a count of hard computers).
+/**
+ * A well-formed Lobby from untrusted input (a host's message or a saved room): unknown colours
+ * and computers on a person's colour are dropped. A lobby given as a `bots` count instead of
+ * per-colour computers gets that many hard computers on the free colours.
+ */
 function lobbyOf(value: unknown): Lobby {
   const raw = value as Partial<Lobby> & { bots?: number };
   const seats = Array.isArray(raw.seats) ? raw.seats.filter((s) => colours.includes(s.colour)) : [];
@@ -99,6 +127,10 @@ function lobbyOf(value: unknown): Lobby {
 }
 const computerCount = () => Object.keys(lobby.computers).length;
 
+/**
+ * The relay's WebSocket origin: PUBLIC_CHOWKA_SIGNAL_URL from the build, or a local relay on port
+ * 8787 when the page is served from localhost; empty when online rooms are unavailable.
+ */
 const relayBase = (() => {
   const local = ['localhost', '127.0.0.1'].includes(location.hostname);
   const raw = import.meta.env.PUBLIC_CHOWKA_SIGNAL_URL || (local ? `ws://${location.hostname}:8787` : '');
@@ -114,7 +146,7 @@ let mode: Mode | null = null;
 let hosting = false;
 let self = '';
 let code = ''; // online room code, or the nearby game's id
-let hostKey = '';
+let hostKey = ''; // the host's relay seat key; empty in nearby games
 let hostName = 'The host';
 let relay: RelayLink | null = null;
 let nearbyHost: NearbyHost | null = null;
@@ -126,16 +158,24 @@ let gameStarted = false;
 let gameReady = false;
 let gameConfig: GameConfig | null = null;
 let restoreSnapshot: Snapshot | null = null;
+/** Messages for the game frame, held until it reports ready. */
 const frameQueue: Data[] = [];
+/** Host: seat ids of players in the match who are away; the match is paused while any are. */
 const offline = new Set<string>();
+/**
+ * Host: the frame's latest snapshot, with the whole history reassembled from its chunks, for
+ * catching up a returning guest and for the saved room.
+ */
 let latestSnapshot: Snapshot | null = null;
 let fullHistoryStates: unknown[] = [];
 let fullHistoryLabels: string[] = [];
+/** Host: the visible join request rows, by seat id. */
 const requests = new Map<string, HTMLElement>();
 
 function cleanName() { return nameInput.value.trim().replace(/\s+/g, ' ').slice(0, 24) || 'Player'; }
 nameInput.value = store.get<string>('chowka-name') ?? '';
 
+/** Shows a status line, on the entry screen or in the room, whichever is visible; errors are announced as alerts. */
 function say(message: string, error = false, el: HTMLElement = roomView.hidden ? entryStatus : status) {
   el.textContent = message;
   el.classList.toggle('error', error);
@@ -150,6 +190,7 @@ function showLinkState(state: LinkState | 'direct' | 'lost') {
 }
 
 // ---- Sending, whichever link is active ----
+/** Sends over whichever link exists (at most one does). `to` is a seat id or `'*'` for every guest; a guest's link delivers to the host whatever `to` says. */
 function sendTo(to: string, data: Data) {
   relay?.send(to, data);
   nearbyHost?.send(to, data);
@@ -158,6 +199,7 @@ function sendTo(to: string, data: Data) {
 const toHost = (data: Data) => sendTo(relay?.hostId || HOST_ID, data);
 const tellGuests = (data: Data) => sendTo('*', data);
 
+/** Posts a message to this phone's game frame, or queues it until the frame reports ready. */
 function postFrame(message: Data) {
   if (gameReady && frame.contentWindow) frame.contentWindow.postMessage({ source: 'chowka-online', ...message }, location.origin);
   else frameQueue.push(message);
@@ -166,6 +208,7 @@ function postFrame(message: Data) {
 // ---- Host: saving the room on this device ----
 let saveTimer = 0;
 const savedKey = (m: Mode, c: string) => `chowka-host:${m}:${c}`;
+/** Host: writes the room, and the match once it has started, to local storage. */
 function saveHostNow() {
   window.clearTimeout(saveTimer);
   saveTimer = 0;
@@ -177,9 +220,15 @@ function saveHostNow() {
     store.set(savedKey(mode, code), { ...saved, snapshot: null });
   }
 }
+/**
+ * Host: saves the room within 1.5 s, batching the snapshots that arrive after every roll and
+ * move. Hiding or leaving the page saves at once, since iOS may discard a background tab
+ * without warning.
+ */
 function saveHost() { if (!saveTimer) saveTimer = window.setTimeout(saveHostNow, 1500); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveHostNow(); });
 window.addEventListener('pagehide', saveHostNow);
+/** Deletes this room's saved host state, and any saved host, guest key or nearby id older than a day. */
 function forgetHost() {
   if (mode && code) store.del(savedKey(mode, code));
   // Clear out rooms older than a day while we are here.
@@ -205,6 +254,7 @@ const KIND_NAMES = { computer: 'Computer', off: 'Open for a friend' };
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const styleName = (style: Style) => STYLES.find((s) => s.id === style)!.name;
 
+/** One seat's tile as HTML; the host's tiles carry the controls for empty seats, and `mine` adds a "Sit here" button to free ones before the match. */
 function seatTile(colour: Colour, mine: Seat | undefined) {
   const person = lobby.seats.find((s) => s.colour === colour);
   const computer = lobby.computers[colour];
@@ -240,6 +290,7 @@ function seatTile(colour: Colour, mine: Seat | undefined) {
   </div>`;
 }
 
+/** Redraws the lobby from `lobby` and the local role; it sends nothing (see `broadcast`). */
 function render() {
   const mine = lobby.seats.find((s) => s.id === self);
   // Keep a host's open personality menu from being rebuilt under their finger.
@@ -280,6 +331,7 @@ function render() {
   }
 }
 
+/** Redraws, and on the host also sends the whole lobby to every guest and saves the room. Call after any lobby change. */
 function broadcast() {
   render();
   if (hosting) {
@@ -288,7 +340,7 @@ function broadcast() {
   }
 }
 
-// A person moving onto a computer's colour swaps seats with it.
+/** Moves a person to `colour` if no other person has it; a computer on that colour swaps to the person's old colour. */
 function setColour(id: string, colour: Colour) {
   if (!colours.includes(colour) || lobby.seats.some((s) => s.id !== id && s.colour === colour)) return;
   const seat = lobby.seats.find((s) => s.id === id);
@@ -301,6 +353,10 @@ function setColour(id: string, colour: Colour) {
 }
 
 // ---- Host: people arriving and leaving ----
+/**
+ * The seat for `id`, creating one before the match if needed (and updating the name when given);
+ * null when the match has started without them, or every colour has a person.
+ */
 function seatFor(id: string, name?: string) {
   let seat = lobby.seats.find((s) => s.id === id);
   if (!seat && !gameStarted) {
@@ -316,8 +372,11 @@ function seatFor(id: string, name?: string) {
   return seat ?? null;
 }
 
-// Mid-match, a phone the host does not know (private browsing, or a friend
-// taking over) steps into the first seat whose player is away.
+/**
+ * Nearby games only: mid-match, a phone the host does not know (a lost device id after private
+ * browsing, or a friend taking over) steps into the first seat whose player is away. Online
+ * players keep their seat through their relay key instead.
+ */
 function takeOverAwaySeat(id: string, name?: string) {
   if (!gameStarted || !gameConfig || mode !== 'nearby' || !offline.size) return;
   const old = [...offline][0];
@@ -332,6 +391,10 @@ function takeOverAwaySeat(id: string, name?: string) {
   tellGuests({ type: 'players', players: gameConfig.players });
 }
 
+/**
+ * A player's link came up. Mid-match, the host sends them the match, its catch-up snapshots and
+ * the pause state, and resumes once nobody is away. False when there is no seat for them.
+ */
 function peerUp(id: string, name?: string) {
   if (!lobby.seats.some((s) => s.id === id)) takeOverAwaySeat(id, name);
   const seat = seatFor(id, name);
@@ -349,6 +412,7 @@ function peerUp(id: string, name?: string) {
   return true;
 }
 
+/** A player's link dropped: their seat is kept, and mid-match the game pauses for them. */
 function peerDown(id: string, name?: string) {
   const seat = seatFor(id, name);
   if (!seat) return;
@@ -357,12 +421,14 @@ function peerDown(id: string, name?: string) {
   broadcast();
 }
 
+/** The relay forgot a player. Before the match their seat is freed; mid-match it is kept and counted as away, so the host can wait or hand it to a bot. */
 function removeSeat(id: string) {
   if (gameStarted) { markOffline(id); return; }
   lobby.seats = lobby.seats.filter((s) => s.id !== id);
   broadcast();
 }
 
+/** Online host: shows or updates a guest's join request with Let in / Decline buttons. */
 function showRequest(member: MemberInfo) {
   let row = requests.get(member.id);
   if (!row) {
@@ -386,6 +452,10 @@ function showRequest(member: MemberInfo) {
 }
 function clearRequest(id: string) { requests.get(id)?.remove(); requests.delete(id); }
 
+/**
+ * Host: a message from a guest. During the match only commands pass, to the host's frame, which
+ * checks them; in the lobby, seated guests can rename themselves and pick a colour.
+ */
 function onHostData(from: string, data: Data) {
   if (gameStarted) {
     if (data.type === 'command' && JSON.stringify(data).length < 2048) postFrame({ type: 'command', from, command: data.command });
@@ -403,6 +473,7 @@ function onHostData(from: string, data: Data) {
 }
 
 // ---- Host: catch-up, pausing, bots ----
+/** Host: sends a returning guest the latest snapshot with the whole history, as chunks with ascending `historyOffset`. */
 function sendCatchup(to: string) {
   if (!latestSnapshot) return;
   // Long histories go in small ordered chunks so no single message is huge.
@@ -417,6 +488,7 @@ function offlineNames() {
   return [...offline].map((id) => lobby.seats.find((seat) => seat.id === id)?.name ?? 'A player').join(', ');
 }
 
+/** Shows the match banner; `which` picks its recovery buttons (host: bot options; nearby: those and a reconnect code; guest: rescan). */
 function showAlert(text: string, which: 'host' | 'guest' | 'nearby' | null) {
   matchAlert.hidden = false;
   matchAlertText.textContent = text;
@@ -426,6 +498,7 @@ function showAlert(text: string, which: 'host' | 'guest' | 'nearby' | null) {
 }
 function clearAlert() { matchAlert.hidden = true; }
 
+/** Host: marks a match player away and pauses the match on every phone. */
 function markOffline(id: string) {
   if (!gameStarted || !gameConfig?.players.some((p) => p.id === id) || offline.has(id)) return;
   offline.add(id);
@@ -436,6 +509,7 @@ function markOffline(id: string) {
   tellGuests({ type: 'pause', name: offlineNames() });
 }
 
+/** Host: resumes the match on every phone, if nobody is away. */
 function resumeMatch() {
   if (!gameStarted || offline.size) return;
   clearAlert();
@@ -443,6 +517,10 @@ function resumeMatch() {
   tellGuests({ type: 'resume' });
 }
 
+/**
+ * Host: gives every away player's colour to a hard computer and removes them from the room (on
+ * the relay too, so their key no longer returns the seat). The caller tells the frames.
+ */
 function replaceMissingWithBots() {
   if (!hosting || !gameConfig || !offline.size) return false;
   const missing = new Set(offline);
@@ -472,6 +550,7 @@ $<HTMLButtonElement>('restart-bot').onclick = () => {
 };
 
 // ---- The game frame ----
+/** Ends the match on this phone (from the host, on every phone, and forgets the saved room) and leaves `message` above the frame. */
 function endMatch(message: string) {
   if (!gameStarted) return;
   matchNote.textContent = message;
@@ -483,6 +562,10 @@ function endMatch(message: string) {
   if (hosting) forgetHost();
 }
 
+/**
+ * Shows the match and loads the game frame with `config`. `restart` reloads a running match;
+ * `restore` (host) resumes from a saved snapshot instead of a new game.
+ */
 function openGame(config: GameConfig, opts: { restart?: boolean; restore?: Snapshot | null } = {}) {
   if (gameStarted && !opts.restart) return;
   gameStarted = true;
@@ -521,6 +604,8 @@ startButton.onclick = () => {
   openGame(config);
 };
 
+// Messages from this phone's game frame: `ready` (send it `init` and anything queued), `snapshot`
+// (host: keep it, forward it, save), `command` (guest: forward to the host) and `height`.
 window.addEventListener('message', (event) => {
   if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.source !== 'chowka-game') return;
   if (event.data.type === 'ready' && gameStarted && gameConfig) {
@@ -551,6 +636,7 @@ window.addEventListener('message', (event) => {
 });
 
 // ---- Guest: messages from the host ----
+/** Guest: a message from the host; match messages go on to this phone's frame. */
 function onGuestData(data: Data) {
   if (typeof data.hostName === 'string') hostName = data.hostName.slice(0, 24);
   if (data.type === 'start' && Array.isArray(data.players)) {
@@ -578,6 +664,7 @@ function onGuestData(data: Data) {
   }
 }
 
+/** Guest: shows that the host came back or went away. An online room waits for its host; a nearby guest must scan a fresh code from the host. */
 function hostPresence(online: boolean) {
   const was = hostOnline;
   hostOnline = online;
@@ -613,6 +700,7 @@ function showRoom(kind: 'online-host' | 'online-guest' | 'nearby-host' | 'nearby
   render();
 }
 
+/** Stops every link and the scanner, clears the session and the URL fragment, and returns to the entry screen with `message`. Saved state is left alone. */
 function resetToEntry(message = '', error = false) {
   relay?.stop(); relay = null;
   nearbyHost?.stop(); nearbyHost = null;
@@ -632,6 +720,7 @@ function resetToEntry(message = '', error = false) {
 }
 
 // ---- Online: host ----
+/** The player-facing text for a relay's final close reason; anything else reads as the relay being unreachable. */
 function relayReasonText(reason: string | undefined, role: 'host' | 'guest') {
   switch (reason) {
     case 'notFound': return role === 'host' ? 'That room has closed. Create a new one.' : 'No room with that code. It may have closed, or the code has a typo.';
@@ -643,6 +732,10 @@ function relayReasonText(reason: string | undefined, role: 'host' | 'guest') {
   }
 }
 
+/**
+ * Hosts an online room: `create` makes a new room, otherwise it resumes one (after a reload) with
+ * the saved host key. Sets the URL fragment to `#host=<code>` so a reload comes back here.
+ */
 function hostOnlineRoom(roomCode: string, key: string, create: boolean) {
   if (!relayBase) { say('Online rooms are not set up on this copy of the site.', true); return; }
   mode = 'online'; hosting = true; code = roomCode; hostKey = key;
@@ -691,6 +784,7 @@ function hostOnlineRoom(roomCode: string, key: string, create: boolean) {
     state(state, reason) {
       showLinkState(state);
       if (state === 'closed') {
+        // A new code that is already in use: try another.
         if (reason === 'taken' && !welcomed && create) { relay = null; hostOnlineRoom(newCode(), key, true); return; }
         forgetHost();
         if (gameStarted) { endMatch(relayReasonText(reason, 'host')); return; }
@@ -733,6 +827,7 @@ async function copyText(text: string, button: HTMLButtonElement) {
 }
 
 // ---- Online: guest ----
+/** The online guest's private seat key for this room from local storage, or a new one; a key unused for a day is replaced. */
 function guestKeyFor(roomCode: string) {
   const saved = store.get<{ key: string; time: number }>(`chowka-online:${roomCode}:guest`);
   if (saved && /^[a-f0-9]{32}$/.test(saved.key) && Date.now() - saved.time < 86_400_000) {
@@ -744,6 +839,7 @@ function guestKeyFor(roomCode: string) {
   return key;
 }
 
+/** Joins an online room as a guest (or rejoins it with the saved key); sets the URL fragment to `#room=<code>`. */
 function joinOnline(roomCode: string) {
   if (!relayBase) { say('Online rooms are not set up on this copy of the site.', true); return; }
   store.set('chowka-name', cleanName());
@@ -790,7 +886,13 @@ $<HTMLFormElement>('join-form').onsubmit = (event) => {
 };
 
 // ---- Nearby: host ----
+/** The invite being made, if any; a reply is connected only after it finishes. */
 let inviting: Promise<void> | null = null;
+/**
+ * Host: replaces the shown invite with a fresh one for the next player (in `target`, the lobby's
+ * QR box by default), or says the seats are full. Each invite connects one phone, so this runs
+ * after every reply.
+ */
 async function refreshInvite(target: HTMLElement = $('offer-qr')) {
   if (!nearbyHost) return;
   if (lobby.seats.length >= 4 && !offline.size) {
@@ -811,6 +913,7 @@ async function refreshInvite(target: HTMLElement = $('offer-qr')) {
   await job;
 }
 
+/** Hosts a nearby game with id `room`; `restored` after a reload, when every guest must scan a new code. Sets the fragment to `#nearby-host=<id>`. */
 async function hostNearby(room: string, restored = false) {
   mode = 'nearby'; hosting = true; code = room; self = HOST_ID; hostKey = '';
   history.replaceState(null, '', `#nearby-host=${code}`);
@@ -848,6 +951,7 @@ $<HTMLButtonElement>('nearby-host').onclick = () => {
   hostNearby(randomId(4));
 };
 
+/** Host: connects a guest from their reply code, reports the outcome, and shows a fresh invite either way. */
 async function acceptReply(text: string, after?: () => void) {
   if (!nearbyHost) return;
   if (inviting) await inviting;
@@ -893,6 +997,7 @@ $<HTMLButtonElement>('match-invite').onclick = async () => {
 $<HTMLButtonElement>('reconnect-close').onclick = () => reconnectDialog.close();
 
 // ---- Nearby: guest ----
+/** This phone's id in nearby game `room`, kept in local storage so that rejoining with a fresh code returns the same seat. */
 function nearbyGuestId(room: string) {
   const key = `chowka-nearby:${room}`;
   const saved = store.get<{ id: string; time: number }>(key);
@@ -901,6 +1006,10 @@ function nearbyGuestId(room: string) {
   return id;
 }
 
+/**
+ * Guest: reads a nearby invite and shows the reply code for the host to scan. From inside a
+ * running match of the same game it reconnects, showing the reply over the match.
+ */
 async function joinNearby(payload: string) {
   const offer = await unpack<{ v: 1; r: string; o: string; n: string; s: string }>(payload);
   if (!offer?.r) { resetToEntry('That code could not be read. Ask the host to show a new one.', true); return; }
@@ -950,6 +1059,7 @@ $<HTMLButtonElement>('copy-reply').onclick = () => copyText($<HTMLInputElement>(
 // ---- The scanner ----
 let scanner: QrScanner | null = null;
 function stopScanner() { scanner?.stop(); scanner = null; if (scannerDialog.open) scannerDialog.close(); }
+/** Opens the camera dialog; `onCode` returns true to accept a code and close it, false to keep scanning. */
 function openScanner(heading: string, onCode: (text: string) => boolean) {
   $('scanner-title').textContent = heading;
   scannerStatus.textContent = 'Starting the camera…';
@@ -965,10 +1075,10 @@ function openScanner(heading: string, onCode: (text: string) => boolean) {
 $<HTMLButtonElement>('scanner-close').onclick = stopScanner;
 scannerDialog.addEventListener('close', () => { scanner?.stop(); scanner = null; });
 
-// Scanning from the entry screen accepts any of our codes.
-// Invite payloads are read raw: URLSearchParams would turn + into a space.
+/** The raw nearby invite payload from a URL fragment. Read without URLSearchParams, which would turn `+` into a space. */
 const joinPayloadIn = (hash: string) => hash.match(/(?:^|[#&])join=([^&]*)/)?.[1] ?? '';
 
+/** Handles a scanned host code: a nearby invite link joins that game, an online invite link joins that room; anything else keeps the scanner open. */
 function scannedInvite(text: string) {
   const hash = text.includes('#') ? text.slice(text.indexOf('#') + 1) : '';
   const params = new URLSearchParams(hash);
@@ -994,7 +1104,7 @@ $<HTMLButtonElement>('leave').onclick = () => {
 };
 
 // ---- Lobby controls ----
-// New computers start with the difficulty and personality the host picked last.
+/** The difficulty and personality the host picked last; new computers start with them. */
 let lastComputer: Computer = { level: 'easy', style: 'balanced' };
 seatGrid.addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
@@ -1023,7 +1133,7 @@ $('entry-rule').addEventListener('change', (event) => {
 $('board').addEventListener('change', (event) => {
   if (hosting) { lobby.board = boardOf(Number((event.target as HTMLInputElement).value)); broadcast(); }
 });
-// The reply screen has its own name box, for guests who arrive from the Camera.
+/** The reply screen's own name box, for guests who arrive from the Camera; it mirrors the main one. */
 const replyName = $<HTMLInputElement>('reply-name');
 replyName.addEventListener('input', () => { nameInput.value = replyName.value; });
 replyName.addEventListener('change', () => nameInput.dispatchEvent(new Event('change')));
@@ -1039,6 +1149,7 @@ nameInput.onchange = () => {
 window.addEventListener('beforeunload', saveHostNow);
 
 // ---- Offline readiness ----
+/** Shows whether the service worker has cached this page and the game page, which nearby play without internet needs; while they are not, rechecks every few seconds once the service worker is active. */
 async function checkOffline() {
   const el = $('offline-ready');
   if (!('serviceWorker' in navigator) || !('caches' in window)) return;
@@ -1058,6 +1169,10 @@ async function checkOffline() {
 checkOffline();
 
 // ---- Arriving at the page ----
+/**
+ * Resumes hosting from the saved room after a reload, with the match and its last snapshot if
+ * one was running. False when nothing recent is saved for this room.
+ */
 function restoreHost(m: Mode, roomCode: string) {
   const saved = store.get<SavedHost>(savedKey(m, roomCode));
   if (!saved || Date.now() - saved.time > HOST_TTL) return false;
@@ -1076,10 +1191,12 @@ function restoreHost(m: Mode, roomCode: string) {
   return true;
 }
 
-// An invite link (or the room's QR code) opens a short join screen: the room,
-// your name and one button. The full page, for creating or hosting a game,
-// is one tap away.
 let invitedCode: string | null = null;
+/**
+ * An online invite link (or the room's QR code) opens a short join screen: the room, the
+ * player's name and one button. The full page, for creating or hosting a game, is one tap away.
+ * Null shows the full page again.
+ */
 function showInvite(roomCode: string | null) {
   invitedCode = roomCode;
   $('invite-head').hidden = $('invite-join').hidden = !roomCode;

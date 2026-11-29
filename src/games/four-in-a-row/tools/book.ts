@@ -1,11 +1,19 @@
-// Builds ../data/book.json: a proven winning reply for every
-// position the Hard computer can face as first player, up to --plies moves
-// in. Run with `npm run fourinarow:book -- --plies=8 --workers=12`.
+// Builds ../data/book.json, the opening book that ai.ts's bookMove reads: a
+// proven winning reply for every position the Hard computer can face as
+// first player, with up to --plies coins on the board (default 8). Run from
+// the repository root with
+// `npm run four-in-a-row:book -- --plies=8 --workers=12`; --workers defaults
+// to two fewer than the CPU count, at most 12.
 //
-// The computer opens in the centre, which wins with perfect play. Its later
-// book moves are proven by the solver: each one leaves the opponent lost
-// whatever they play. Mirror-image positions are stored once; the browser
-// looks up the mirror when a sequence is missing.
+// The book maps a move sequence written as column digits ('' for the empty
+// board, '3031' and so on) to the column to play. The computer opens in the
+// centre, which wins with perfect play. Its later book moves are proven by
+// the solver: each one leaves the opponent lost whatever they play.
+// Mirror-image positions are stored once; the browser looks up the mirror
+// when a sequence is missing.
+//
+// The same file is the worker script: the main thread splits the book into
+// tasks and a pool of worker threads, each with its own Solver, solves them.
 
 import { availableParallelism } from 'node:os';
 import { writeFile } from 'node:fs/promises';
@@ -20,8 +28,11 @@ const mirror = (seq: string) => [...seq].map((c) => WIDTH - 1 - Number(c)).join(
 // One of a sequence and its mirror image stands for both.
 const canonical = (seq: string) => seq <= mirror(seq);
 
-// A move for the player to move that keeps the game won, or null if the
-// player can win at once (the browser finds those itself).
+/**
+ * A move for the player to move that keeps the game won, centre first, or null if the player
+ * can win at once (the browser finds those itself).
+ * @throws Error when the position is not a win for the player to move.
+ */
 function winningMove(solver: Solver, seq: string): number | null {
   const p = Position.from([...seq].map(Number));
   if (p.canWinNext()) return null;
@@ -34,13 +45,13 @@ function winningMove(solver: Solver, seq: string): number | null {
   throw new Error(`No winning move after ${seq || 'the empty board'}`);
 }
 
-// Every reply the opponent can make, skipping mirror duplicates.
+/** Every reply the opponent can make, skipping mirror duplicates. */
 function replies(seq: string): string[] {
   const p = Position.from([...seq].map(Number));
   return ORDER.filter((c) => p.canPlay(c)).map((c) => seq + c).filter(canonical);
 }
 
-// The book below one position, computer to move.
+/** Adds to `book` the computer's move at `seq` and, while within `plies`, at every position its move leads to. */
 function subtree(solver: Solver, seq: string, plies: number, book: Record<string, number>) {
   const move = winningMove(solver, seq);
   if (move === null) return;
@@ -49,6 +60,7 @@ function subtree(solver: Solver, seq: string, plies: number, book: Record<string
   for (const next of replies(seq + move)) subtree(solver, next, plies, book);
 }
 
+/** One job for a worker thread: the move at `seq` alone, or with `deep` its whole subtree up to `plies`. */
 type Task = { seq: string; plies: number; deep: boolean };
 
 if (!isMainThread) {

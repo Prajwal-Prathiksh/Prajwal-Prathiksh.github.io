@@ -1,8 +1,14 @@
 ---
+// /playroom/chowka-bhara/online/: Chowka Bhara with friends on separate phones, online through
+// a room relay or nearby over direct WebRTC. This file is the static markup only: the entry
+// screen, the room (invites, join requests, seats, board and entry rule), the match frame and
+// the scanner dialogs. All behaviour lives in src/games/chowka-bhara/online-lobby.ts, which finds
+// these elements by id, so ids here are its contract.
 import Base from '../../../layouts/Base.astro';
 import '../../../games/chowka-bhara/setup.css';
 import { miniBoard } from '../../../games/chowka-bhara/draw';
 
+/** Pebble gradients for the pawn sprite; seat tiles draw `#pawn-<colour>` from it. */
 const COLOURS = [
   { id: 'blue', light: '#b4d5ff', mid: '#3277cf', dark: '#123d80' },
   { id: 'red', light: '#ffb098', mid: '#e54e38', dark: '#8e2518' },

@@ -1,4 +1,6 @@
 ---
+// The About page (/): photo, bio, contact links, and the experience, education and publication
+// lists from src/data/site.ts.
 import { Picture } from 'astro:assets';
 import Base from '../layouts/Base.astro';
 import photo from '../assets/prajwal.jpg';
@@ -97,6 +99,7 @@ import { person, links, experience, education, publications } from '../data/site
 </Base>
 
 <script>
+  // Copy buttons put their data-copy text on the clipboard and briefly confirm on the button.
   document.querySelectorAll<HTMLButtonElement>('button[data-copy]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       try {

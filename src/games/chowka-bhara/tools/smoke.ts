@@ -1,5 +1,6 @@
-// Chowka Bhara smoke test: rules on both boards, turn sequencing, the
-// computers, deals, opponent reading and the win outlook.
+// Chowka Bhara smoke test: rules on both boards, turn sequencing, both
+// networks and their packing, the computers, deals, opponent reading and the
+// win outlook. Throws on the first failure; prints one line when all pass.
 //
 //   npm run chowka:smoke
 
@@ -19,7 +20,8 @@ const easy: MatchPolicy = (ctx) => chooseAction(ctx.state, ctx.player, ctx.turn,
 
 // ---- Boards ----
 
-// The 5x5 path must stay exactly as it was before boards became sizeable.
+// The 5x5 path is pinned square by square: the shipped 5x5 network was trained
+// on positions keyed to these squares.
 const classic = [
   [4, 2], [4, 3], [4, 4], [3, 4], [2, 4], [1, 4], [0, 4], [0, 3], [0, 2], [0, 1], [0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [4, 1],
   [3, 1], [2, 1], [1, 1], [1, 2], [1, 3], [2, 3], [3, 3], [3, 2], [2, 2],

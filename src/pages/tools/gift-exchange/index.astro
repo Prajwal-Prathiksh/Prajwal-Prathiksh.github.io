@@ -1,4 +1,7 @@
 ---
+// Gift exchange draw: enter names and pairs who must not give to each other, then draw who gives
+// to whom. Everything runs in the browser and nothing is saved. The draw is in
+// src/tools/gift-exchange/exchange.ts and the counts in the "maths" panel in counts.ts.
 import Base from '../../../layouts/Base.astro';
 ---
 
@@ -110,6 +113,9 @@ import Base from '../../../layouts/Base.astro';
 </Base>
 
 <script>
+  // State lives in the DOM and the `exclusions` set; every edit to names or exclusions clears the
+  // previous draw. In order: element lookups, the counts panel, the exclusion list, name syncing,
+  // then the draw itself on submit (validation, then one result row with a copy button per giver).
   import { drawGiftExchange, type Exclusion } from '../../../tools/gift-exchange/exchange';
   import { countDerangements, countGiftExchangeDraws } from '../../../tools/gift-exchange/counts';
 
@@ -124,6 +130,7 @@ import Base from '../../../layouts/Base.astro';
   const results = document.getElementById('results') as HTMLOListElement;
   const emptyResults = document.getElementById('empty-results') as HTMLDivElement;
   const resultNote = document.getElementById('result-note') as HTMLParagraphElement;
+  /** Excluded pairs, each stored as `pairKey` of two name keys; pairs naming someone no longer in the list are dropped on the next render. */
   const exclusions = new Set<string>();
   const maths = document.getElementById('draw-maths') as HTMLDetailsElement;
   const peopleCount = document.getElementById('people-count') as HTMLElement;
@@ -133,7 +140,9 @@ import Base from '../../../layouts/Base.astro';
   const countNote = document.getElementById('count-note') as HTMLElement;
   let countTimer = 0;
 
+  // Names are matched case-insensitively, so "Asha" and "asha" count as the same person.
   const keyFor = (name: string) => name.trim().toLocaleLowerCase();
+  // Order-free key for an exclusion, joined with NUL: a separator that cannot be typed into a name.
   const pairKey = (a: string, b: string) => [a, b].sort().join('\u0000');
   const names = () => namesInput.value.split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
 
@@ -149,6 +158,11 @@ import Base from '../../../layouts/Base.astro';
     emptyResults.hidden = false;
   }
 
+  /**
+   * Fills the "maths" panel: the number of draws with no exclusions and with the current ones.
+   * When the exact count is too slow (see countGiftExchangeDraws), a draw is attempted instead
+   * to tell "no valid draw" apart from "too many to count".
+   */
   function updateCounts() {
     const people = names();
     const count = people.length;
@@ -186,6 +200,8 @@ import Base from '../../../layouts/Base.astro';
     }
   }
 
+  // Counting can take a noticeable moment, so it runs only while the panel is open and waits
+  // for a pause in typing.
   function scheduleCount() {
     if (!maths.open) return;
     window.clearTimeout(countTimer);
@@ -223,6 +239,7 @@ import Base from '../../../layouts/Base.astro';
     }
   }
 
+  /** Rebuilds the exclusion pickers from the name list, keeping their selections where the names remain, and discards any earlier draw. */
   function syncPeople() {
     const people = names();
     const previousA = selectA.value;

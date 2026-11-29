@@ -1,13 +1,17 @@
 ---
 // A small illustration of each game for the Playroom cards, drawn to match the
 // game's own board. The Ali Guli Mane and Chowka Bhara pictures use the cowrie
-// shells from <CowrieSprite />, which the page includes once.
+// shells from <CowrieSprite />, which the page includes once. An unknown slug
+// renders an empty SVG.
 import { boardFor } from '../games/chowka-bhara/rules';
 
 interface Props {
+  /** A game's slug from src/data/games.ts; it picks the picture. */
   slug: string;
 }
 const { slug } = Astro.props;
+// Gradient ids are document-wide, and every card's SVG sits on the same page, so each is
+// prefixed with the slug to keep one picture's gradients from replacing another's.
 const id = (name: string) => `${slug}-${name}`;
 const pebbles = [
   ['#f39a7e', '#c23b2a', '#6e170e'],
@@ -28,7 +32,8 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
     .map(([r, c]) => { const [cx, cy] = at(r, c); return `M${cx - k} ${cy - k}l${2 * k} ${2 * k}M${cx + k} ${cy - k}l${-2 * k} ${2 * k}`; })
     .join('');
   const [cx, cy] = at(board.centre[0], board.centre[1]);
-  // A few pawns along each player's route: two on the outer ring, one further in.
+  // A few pawns along each seat's route: two on the outer ring, plus one past the pair square
+  // for seats 0 and 2.
   const pawns = ([0, 1, 2, 3] as const).flatMap((seat) => [3, board.lastOuter - 4, board.pairSquare + 3]
     .slice(0, seat % 2 ? 2 : 3)
     .map((step) => { const [r, c] = board.square(seat, step); const [px, py] = at(r, c); return { x: px, y: py, colour: seat }; }));

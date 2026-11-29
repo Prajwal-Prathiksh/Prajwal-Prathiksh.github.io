@@ -1,3 +1,6 @@
+// Checks the exact draw counts in counts.ts against the derangement sequence and against brute
+// enumeration of every exclusion set for up to five people. Run with npm run test:gift-exchange;
+// the TypeScript is bundled with esbuild in memory and imported from a data: URL.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { build } from 'esbuild';
@@ -13,6 +16,7 @@ const { countDerangements, countGiftExchangeDraws } = await import(
   `data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].contents).toString('base64')}`
 );
 
+// Reference count: enumerates every valid draw one giver at a time.
 function bruteForce(count, exclusions) {
   const used = new Set();
   function visit(giver) {

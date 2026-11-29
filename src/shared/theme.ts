@@ -1,7 +1,18 @@
+// The colour theme menu in the site header (`ThemeToggle.astro`). The saved choice is applied
+// before first paint by an inline script in `Base.astro`, which reads the same storage key and
+// must stay in step with this module.
+
+/** `auto` follows the operating system's light or dark setting. */
 type Theme = 'auto' | 'light' | 'dark';
+/** localStorage key for an explicit choice; absent means `auto`. Also read by `Base.astro`. */
 const STORAGE_KEY = 'site-theme';
 const asTheme = (value: string | null): Theme => value === 'light' || value === 'dark' ? value : 'auto';
 
+/**
+ * Wires the `#theme-control` menu: sets or removes `data-theme` on `<html>`, updates the
+ * `theme-color` meta tag, and saves the choice in localStorage. Also follows system theme changes
+ * while on `auto`, and choices made in other tabs through the `storage` event.
+ */
 export function setupTheme(): void {
   const root = document.documentElement;
   const control = document.querySelector<HTMLDetailsElement>('#theme-control');

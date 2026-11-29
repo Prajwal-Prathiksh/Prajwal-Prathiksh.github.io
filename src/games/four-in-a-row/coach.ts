@@ -1,16 +1,28 @@
-// Four in a Row coach: the board reading a strong human does, in plain terms.
+// Four in a Row coach: the board reading a strong human does, in plain terms,
+// on a simple grid rather than bitboards. Used by the page's coach panel:
+// threat rings, warning crosses, open-line counts, the rule-of-thumb pick and
+// the notes on each move. Proofs come from coach.worker.ts instead.
 //
+// Players are numbered by move order, 0 the first player and 1 the second.
 // Rows are counted 1-6 from the bottom in everything shown to the player
 // (r + 1 here, where r = 0 is the bottom row). Late in a game the first player
 // ends up with the odd rows and the second player with the even rows, so a
-// threat is "on a good row" when its row suits its owner.
+// threat is "on a good row" when its row suits its owner. A "trapdoor" is a
+// threat on its owner's good row that cannot be filled yet: the floor under it
+// is still open.
 
+/** Columns on the board. */
 export const W = 7;
+/** Rows on the board. */
 export const H = 6;
 
 /** grid[c][r]: -1 empty, 0 the first player, 1 the second. r = 0 is the bottom. */
 export type Grid = number[][];
 
+/**
+ * The grid and each column's coin count after the moves in `seq` (columns 0-6, first move
+ * first). Assumes the moves are legal; a full column is not detected.
+ */
 export function gridOf(seq: readonly number[]): { grid: Grid; heights: number[] } {
   const grid = Array.from({ length: W }, () => Array<number>(H).fill(-1));
   const heights = Array<number>(W).fill(0);
@@ -41,9 +53,12 @@ export function completesFour(grid: Grid, c: number, r: number, player: number):
 /** Odd rows (1, 3, 5) suit the first player, even rows (2, 4, 6) the second. */
 export const goodRow = (player: number, r: number) => (r % 2 === 0) === (player === 0);
 
+/** An empty square that would complete four for one player. */
 export interface Threat {
   c: number;
+  /** Row, 0 at the bottom (shown to the player as r + 1). */
   r: number;
+  /** Whose four it would be: 0 the first player, 1 the second. */
   player: number;
   /** The square can be filled right now: it is the lowest empty square of its column. */
   playable: boolean;
@@ -51,7 +66,7 @@ export interface Threat {
   good: boolean;
 }
 
-/** Every empty square that would complete four, for either player. */
+/** Every empty square that would complete four, for either player; a square both need appears twice. */
 export function threats(grid: Grid, heights: readonly number[]): Threat[] {
   const out: Threat[] = [];
   for (let c = 0; c < W; c++) {
@@ -66,14 +81,19 @@ export function threats(grid: Grid, heights: readonly number[]): Threat[] {
   return out;
 }
 
+/** A playable square that hurts the player who fills it. */
 export interface Warning {
   c: number;
+  /** Row of the square itself, 0 at the bottom; the threat it exposes is at r + 1. */
   r: number;
   /** 'gives': the opponent wins on top of it. 'wastes': it lets the opponent block your own threat above. */
   kind: 'gives' | 'wastes';
 }
 
-/** Playable squares the player to move should think twice about. */
+/**
+ * Playable squares the player to move (`mover`, 0 or 1) should think twice about, at most one per
+ * column; 'gives' wins over 'wastes' when both apply.
+ */
 export function warnings(grid: Grid, heights: readonly number[], mover: number): Warning[] {
   const out: Warning[] = [];
   for (let c = 0; c < W; c++) {
@@ -86,12 +106,16 @@ export function warnings(grid: Grid, heights: readonly number[], mover: number):
 }
 
 const COL = 'abcdefg';
+/** Column letter as shown to the player: 0 is 'a'. */
 export const colName = (c: number) => COL[c];
+/** Square name as shown to the player, such as 'd1' for (3, 0): column letter, then row counted from 1. */
 export const square = (c: number, r: number) => `${COL[c]}${r + 1}`;
 
 /**
- * Plain-language notes on the move `col` played after `before`. `names` are
- * the two players' names as shown on the page, first player first.
+ * Plain-language notes on the move `col` played after `before`: a win, a missed win or block, a
+ * coin under a threat, new threats and stacked threats. Empty when the move did none of these.
+ * `names` are the two players' names as shown on the page, first player first; the name 'You'
+ * switches the wording to the second person.
  */
 export function review(before: readonly number[], col: number, names: readonly [string, string]): string[] {
   const mover = before.length % 2;
@@ -149,7 +173,11 @@ export function review(before: readonly number[], col: number, names: readonly [
 // do, nobody can finish it. Counting only open lines keeps the classic
 // picture honest as the board fills.
 
-/** Open lines of four through (c, r): those not already holding coins of both players. */
+/**
+ * Lines of four through (c, r) that are still open, i.e. do not already hold coins of both
+ * players; `mine` and `theirs` count the open lines free of the other side's coins, from
+ * `mover`'s view (0 or 1). A line with no coins at all counts in both.
+ */
 export function openLines(grid: Grid, c: number, r: number, mover: number): { open: number; mine: number; theirs: number } {
   let open = 0;
   let mine = 0;
@@ -178,27 +206,36 @@ export function openLines(grid: Grid, c: number, r: number, mover: number): { op
   return { open, mine, theirs };
 }
 
+/** The rule of thumb's choice, with what the page needs to explain it. */
 export interface ThumbPick {
   col: number;
+  /** Row the coin lands on, 0 at the bottom. */
   r: number;
+  /** Which rule decided: an immediate win, a forced block, or the open-line count. */
   why: 'win' | 'block' | 'count';
+  /** Open lines of four through the chosen square (see openLines). */
   open: number;
-  /** New trapdoors on the mover's own floors that this coin makes. */
+  /** Trapdoors on the mover's own good rows that this coin adds. */
   trapdoors: number;
-  /** Columns skipped because they would open a trapdoor for the other side. */
+  /**
+   * Columns skipped because the next coin there would let the other side win on top; empty when
+   * every column is like that and the count chose among them anyway.
+   */
   avoided: number[];
 }
 
-// Worth this many open lines: one trapdoor on your own floor. In test games
-// against the Medium computer, going first, this took the rule from 5 wins in
-// 20 to 13.
+// One trapdoor on your own good rows is worth this many open lines (a hole
+// lies on 3 to 13). Tested going first against the Medium computer over 20
+// games: the rule wins 13 with this bonus and 5 without it.
 const FLOOR_BONUS = 6;
 
 /**
- * The rule of thumb in order: win if you can, block if you must, never fill the
- * hole under a threat (theirs or your own), then take the hole on the most
- * open lines, counting each new trapdoor on your own floor as six more lines
- * and each of theirs left standing as six fewer.
+ * The rule of thumb in order: win if you can, block if you must, never fill the hole under the
+ * other side's threat (unless every column does), then take the hole on the most open lines,
+ * counting each trapdoor of yours as six more lines, each of theirs left standing as six fewer,
+ * and filling the hole under your own threat as six fewer. Ties go to the more central column.
+ * Null when the board is full. `grid` is written to during the call and restored before it
+ * returns.
  */
 export function ruleOfThumb(grid: Grid, heights: readonly number[], mover: number): ThumbPick | null {
   const cols = [3, 2, 4, 1, 5, 0, 6].filter((c) => heights[c] < H);

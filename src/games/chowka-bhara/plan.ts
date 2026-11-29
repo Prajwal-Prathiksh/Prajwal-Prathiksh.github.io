@@ -7,14 +7,16 @@
 // throws), so the planner throws first and then searches every order of
 // spending, remembering positions it has already scored. A hit that earns a
 // throw is a chance node. Only end-of-turn positions are scored, by a leaf
-// function supplied by the caller (the Hard evaluator, or a learned value);
-// a turn left with only unusable values rolls back, scoring the start.
+// function supplied by the caller (the computers pass the value network plus
+// their personality tilt); a turn left with only unusable values rolls back,
+// scoring the start. Used by ai.ts to choose moves and by outlook.ts to play
+// out held values.
 
 import { apply, distinctMoves, recordSpend, recordThrow, stranded, throwOdds, boardOf, type Move, type State } from './rules';
 
-/** Score of an end-of-turn position for the player who just moved. */
+/** Score of an end-of-turn position for the player whose turn is planned; higher is better. */
 export type Leaf = (end: State) => number;
-/** Extra value of a move itself (deal effects of its hits), added along the way. */
+/** Extra value of a move itself (deal effects of its hits), in the leaf's unit, added along the way. */
 export type MoveBonus = (before: State, after: State, hits: ReturnType<typeof apply>['hits']) => number;
 
 // A position's identity as one number: two 32-bit FNV-style hashes of every
@@ -36,7 +38,9 @@ function boardKey(s: State): number {
 }
 const bankKey = (held: readonly number[]) => { let k = 0; for (const v of held) k = k * 16 + v; return k; };
 
+/** {@link planTurn}'s answer; `leaves` counts the distinct end-of-turn positions the leaf function scored. */
 export interface PlanResult { value: number; move: Move | null; leaves: number }
+/** A first move and the best expected value (in the leaf's unit, move bonuses included) of the turn after it. */
 export interface PlanOption { move: Move; value: number }
 
 /**
@@ -45,7 +49,9 @@ export interface PlanOption { move: Move; value: number }
  * `start` is where the turn began. `maxThrows` caps nested bonus throws
  * (deeper chains are rare and scored as if the turn ended there). With a
  * throw owed there is no move to choose yet: the list is empty and `value`
- * is the expected value of throwing.
+ * is the expected value of throwing. With nothing usable the list is empty
+ * and `value` scores the position as it stands. Moves are de-duplicated with
+ * `distinctMoves`, and each end position is scored once per call.
  */
 export function planOptions(s: State, player: number, bank: readonly number[], owed: number, start: State,
   leaf: Leaf, bonus: MoveBonus | null = null, maxThrows = 3): { options: PlanOption[]; value: number; leaves: number } {
@@ -109,7 +115,7 @@ export function planOptions(s: State, player: number, bank: readonly number[], o
   return { options, value: options.length ? Math.max(...options.map((o) => o.value)) : score(s), leaves };
 }
 
-/** The best move to play now (null when a throw is owed or nothing can move), and the turn's expected value. */
+/** The best move to play now (null when a throw is owed or nothing can move), and the turn's expected value; see {@link planOptions}. */
 export function planTurn(s: State, player: number, bank: readonly number[], owed: number, start: State,
   leaf: Leaf, bonus: MoveBonus | null = null, maxThrows = 3): PlanResult {
   const { options, value, leaves } = planOptions(s, player, bank, owed, start, leaf, bonus, maxThrows);

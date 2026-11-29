@@ -1,7 +1,7 @@
-// After `astro build`, write dist/sw.js: a Workbox service worker that saves
-// the pages, scripts, styles and images on the device, so the site and all the
-// games work offline once visited or installed. The CV and resume PDFs are left
-// out; they load from the network as usual.
+// Second step of `npm run build`, after `astro build`: writes dist/sw.js, a Workbox service
+// worker that precaches every page, script, style and image in dist/, so the site and all the
+// games work offline once visited or installed. PDFs (the CV and resume) are not precached; they
+// load from the network as usual. The page side lives in src/shared/pwa.ts.
 import { generateSW } from 'workbox-build';
 
 const { count, size, warnings } = await generateSW({
@@ -11,9 +11,10 @@ const { count, size, warnings } = await generateSW({
   swDest: 'dist/sw.js',
   // Pages are served as /path/ -> /path/index.html.
   directoryIndex: 'index.html',
-  // ?debug and similar switches shouldn't miss the saved copy.
+  // Query strings such as ?debug must still match the precached page.
   ignoreURLParametersMatching: [/.*/],
-  // Wait for the page to ask before switching to a new version (see Base.astro).
+  // A new worker waits until the page posts SKIP_WAITING (src/shared/pwa.ts), so a game in
+  // progress is never swapped to new code under the player.
   skipWaiting: false,
   clientsClaim: false,
   cleanupOutdatedCaches: true,

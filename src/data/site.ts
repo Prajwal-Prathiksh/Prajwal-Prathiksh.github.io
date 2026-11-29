@@ -1,3 +1,6 @@
+// Personal details for the About page (`src/pages/index.astro`) and the site-wide layout.
+
+/** Name and role also make the layout's page titles and default meta description; `photoCredit` captions the About photo. */
 export const person = {
   name: 'Prajwal Prathiksh',
   role: 'Scientific computing and ML · MS CSEM at UT Austin',
@@ -5,6 +8,7 @@ export const person = {
   photoCredit: 'Vibha Kurpad',
 };
 
+/** Contact and profile links on the About page, in display order; the email link is added separately. */
 export const links = [
   { label: 'GitHub', href: 'https://github.com/Prajwal-Prathiksh' },
   { label: 'LinkedIn', href: 'https://www.linkedin.com/in/prajwal-prathiksh' },
@@ -13,6 +17,7 @@ export const links = [
   { label: 'Resume', href: '/documents/prajwal-resume.pdf' },
 ];
 
+/** Positions on the About page, newest first; `when` is display text, not a parsed date. */
 export const experience = [
   {
     title: 'Software Engineer Intern, Scientific AI & Computer Vision',
@@ -36,6 +41,7 @@ export const experience = [
   },
 ];
 
+/** Degrees on the About page, newest first. */
 export const education = [
   {
     title: 'MS, Computational Science, Engineering, and Mathematics',
@@ -49,6 +55,7 @@ export const education = [
   },
 ];
 
+/** Publications on the About page, newest first; `href` is optional and makes the title a link. */
 export const publications = [
   {
     title: 'Autonomous star identification algorithm for tracking mode of star tracker',

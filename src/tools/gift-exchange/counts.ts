@@ -1,9 +1,17 @@
+// Exact counts of the possible gift exchange draws, for the "How many draws are possible?" panel
+// of src/pages/tools/gift-exchange/index.astro. Counts are bigints: they pass 2^53 at 19 people.
 import type { Exclusion } from './exchange';
 
-// Counting matchings takes exponential time in a connected group of exclusions.
-// Keep the page responsive when someone enters a dense, large group.
+// Counting a group of n people linked by exclusions takes time proportional to 2^n times the
+// group's forbidden cells, so each extra person doubles it. A densely linked group of 18 already
+// takes most of a second on a laptop, and the count reruns as the user types.
 const MAX_COMPONENT_SIZE = 18;
 
+/**
+ * The number of derangements of `count` items (permutations with no fixed point): the number of
+ * draws with no exclusions. 1 for 0 people, 0 for 1.
+ * @throws RangeError when `count` is not a nonnegative integer.
+ */
 export function countDerangements(count: number): bigint {
   if (!Number.isInteger(count) || count < 0) throw new RangeError('Count must be a nonnegative integer.');
   if (count === 0) return 1n;
@@ -17,6 +25,10 @@ export function countDerangements(count: number): bigint {
   return oneBack;
 }
 
+// Rook polynomial of the forbidden cells within one group of linked people (self-gifts and their
+// exclusions): rooks[k] is the number of ways to place k non-attacking rooks on those cells, that
+// is, to choose k givers who each get a forbidden recipient, all distinct. Dynamic programming
+// over givers, with the set of recipients used so far as a bitmask; members.length must be < 31.
 function forbiddenComponentRooks(members: number[], exclusions: readonly Exclusion[]): bigint[] {
   const size = members.length;
   const local = new Map(members.map((member, index) => [member, index]));
@@ -33,7 +45,7 @@ function forbiddenComponentRooks(members: number[], exclusions: readonly Exclusi
   let ways = Array<bigint>(states).fill(0n);
   ways[0] = 1n;
   for (const choices of forbidden) {
-    const next = [...ways]; // Skip this giver's forbidden cells.
+    const next = [...ways]; // Placements that leave this giver without a rook.
     for (let used = 0; used < states; used++) {
       const count = ways[used];
       if (count === 0n) continue;
@@ -59,8 +71,14 @@ function forbiddenComponentRooks(members: number[], exclusions: readonly Exclusi
   return rooks;
 }
 
-// Inclusion-exclusion over forbidden giver/recipient cells. A null result means
-// the exact count would take too long; it says nothing about whether a draw exists.
+/**
+ * The exact number of valid draws for `count` people with these exclusions, by inclusion-exclusion
+ * over forbidden giver/recipient cells. People not linked by exclusions are counted separately and
+ * their rook polynomials multiplied, so many small exclusion groups stay cheap.
+ * @returns null when `count` is not a nonnegative integer, an exclusion names an index outside
+ * `0..count-1`, or a group linked by exclusions has more than `MAX_COMPONENT_SIZE` (18) people
+ * and the exact count would take too long. Null says nothing about whether a draw exists.
+ */
 export function countGiftExchangeDraws(count: number, exclusions: readonly Exclusion[]): bigint | null {
   if (!Number.isInteger(count) || count < 0) return null;
   if (exclusions.length === 0) return countDerangements(count);

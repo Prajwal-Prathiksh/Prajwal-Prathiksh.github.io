@@ -1,4 +1,7 @@
 ---
+// Chopsticks page: two pairs of hands, you against the computer, which plays from the exact
+// solution in src/games/chopsticks/game.ts (with random moves mixed in on Easy). The client
+// script owns turns, tap and drag input, the repetition draw and the per-mode record.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 import Hand from '../../components/Hand.astro';
@@ -76,6 +79,8 @@ const sides = [
 </Base>
 
 <script>
+  // Game flow in this order: state, rendering the hands and split buttons, playing a move,
+  // then tap and drag input and reset. Positions are counted in `seen` for the repetition draw.
   import { apply, bestMove, isDead, key, legalMoves, type Hands, type Move } from '../../games/chopsticks/game';
   import { recordResult, renderRecord } from '../../shared/scores';
 
@@ -84,7 +89,9 @@ const sides = [
 
   const YOU: Player = 0;
   const COMPUTER: Player = 1;
+  /** Pause before the computer moves, in ms. */
   const DELAY_MS = 800;
+  /** Pointer travel in px before a press on your hand counts as a drag rather than a tap. */
   const DRAG_THRESHOLD = 8;
 
   const modeEl = document.getElementById('mode') as HTMLSelectElement;
@@ -95,11 +102,15 @@ const sides = [
   const handEl = (p: Player, i: Side) =>
     document.querySelector<HTMLButtonElement>(`.hand[data-player="${p}"][data-i="${i}"]`)!;
 
+  /** Indexed by Player: `hands[YOU]` and `hands[COMPUTER]`, each in screen order. */
   let hands: [Hands, Hands];
   let turn: Player;
+  /** Your hand chosen to attack with, waiting for a target. */
   let selected: Side | null;
   let over: boolean;
+  /** How often each position has occurred, keyed by the player to move and the position; a third occurrence is a draw. */
   let seen: Map<string, number>;
+  /** Bumped by every new game so a pending computer move from the last one is dropped. */
   let gameId = 0;
 
   const recordKey = () => `chopsticks-${modeEl.value}`;
@@ -169,6 +180,10 @@ const sides = [
     recordResult(recordKey(), result);
   };
 
+  /**
+   * Plays `move` for the player whose turn it is, then checks for a win or a threefold repetition,
+   * records a finished game in localStorage and schedules the computer's reply.
+   */
   function play(move: Move) {
     const opponent = (1 - turn) as Player;
     if (move.kind === 'attack') {

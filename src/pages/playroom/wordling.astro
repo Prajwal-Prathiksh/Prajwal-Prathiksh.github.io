@@ -1,7 +1,11 @@
 ---
+// Wordling page: the guess grid, an on-screen keyboard and the client script that runs rounds,
+// with a separate win record per mode in localStorage. Rules and word lists live in
+// src/games/wordling/game.ts.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 
+/** On-screen keyboard rows; `+` stands for Enter and `-` for Delete. */
 const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
 ---
 
@@ -75,10 +79,15 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
 </Base>
 
 <script>
+  // Round flow: typing into the current row, submitting a guess (validation, tile flip, key
+  // colours, win or loss), and starting a new word. Input from the on-screen keys and a physical
+  // keyboard both go through `press`.
   import { LENGTH, TRIES, evaluate, hardModeError, isValid, randomAnswer, type Mark } from '../../games/wordling/game';
   import { loadRecord, recordResult } from '../../shared/scores';
 
+  /** Flip delay between neighbouring tiles; it must match the 250ms step in the `.flip` CSS. */
   const REVEAL_MS = 250;
+  /** Key colours only ever upgrade: a key once shown `correct` stays so after later guesses. */
   const RANK: Record<Mark, number> = { absent: 0, present: 1, correct: 2 };
 
   const modeEl = document.getElementById('mode') as HTMLSelectElement;
@@ -90,11 +99,14 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
   );
 
   let answer = '';
+  /** The letters typed into the current row. */
   let current = '';
   let history: { word: string; marks: Mark[] }[] = [];
   let over = false;
+  /** True while a submitted row is still flipping; input is ignored until it finishes. */
   let busy = false;
   let toastTimer = 0;
+  /** Answers already used this visit, avoided for new words; cleared once it passes 200. */
   const recent = new Set<string>();
 
   const recordKey = () => `wordling-${modeEl.value}`;
@@ -156,6 +168,7 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     absent: 'not in word',
   };
 
+  /** Checks the typed word, reveals its marks and, once the flip ends, records a win or loss in localStorage. */
   const submit = () => {
     if (current.length < LENGTH) return (shake(), toast('Not enough letters'));
     if (!isValid(current)) return (shake(), toast('Not in word list'));

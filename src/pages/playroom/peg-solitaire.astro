@@ -1,4 +1,7 @@
 ---
+// Peg solitaire page: both boards drawn as SVG, with pegs and holes as buttons laid over them.
+// The client script below owns play, undo, starting-gap choice, hints from the solver workers
+// and the per-board records kept in localStorage.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 
@@ -155,13 +158,20 @@ const rosettes = [
 </Base>
 
 <script>
+  // Client state and DOM for one game, in this order: state, building the board and rendering,
+  // jumping and undo, hints (two solver workers racing, one per search order), then peg input by
+  // tap or drag and the page controls. Holes and pegs are buttons positioned over the SVG board;
+  // a taken peg stays in the DOM, hidden and tagged with its cell, so undo can bring it back.
   import { CENTRE, DEFAULT_GAP, allJumps, holes, jumpsFrom, type Cell, type Jump, type Kind } from '../../games/peg-solitaire/game';
   import { loadScores, saveScores } from '../../shared/scores';
   import type { Order, SolveResult } from '../../games/peg-solitaire/solver';
 
+  /** The saved results for one board, under `peg-solitaire-<kind>` in localStorage. */
   interface Record {
-    best: number | null; // fewest pegs left at the end
-    perfect: number; // finishes with one peg in the centre
+    /** Fewest pegs left at the end of any finished game; null before the first. */
+    best: number | null;
+    /** Finishes with one peg, in the centre. */
+    perfect: number;
     finished: number;
   }
   const EMPTY: Record = { best: null, perfect: 0, finished: 0 };
@@ -190,15 +200,21 @@ const rosettes = [
   let pegs = new Set<Cell>();
   let history: Jump[] = [];
   let selected: Cell | null = null;
-  let picking = false; // choosing the starting gap
+  /** True while the player is choosing the starting gap: the next peg tapped comes off. */
+  let picking = false;
   let over = false;
-  let hint: Jump | null = null; // the jump currently suggested
-  let plan: [Cell, Cell][] = []; // the rest of the last solution found, to reuse while followed
+  /** The jump the last hint suggested, shown until the next move. */
+  let hint: Jump | null = null;
+  /** The rest of the last solution found, as [from, to] pairs; reused for hints while the player follows it. */
+  let plan: [Cell, Cell][] = [];
   let hintsUsed = 0;
   const ORDERS: Order[] = ['grid', 'outward'];
+  /** One solver worker per entry of ORDERS, created on the first hint and terminated when a search is abandoned. */
   let solvers: Worker[] = [];
+  /** The id of the hint search in progress; 0 when none is. */
   let request = 0;
-  const pegAt = new Map<Cell, HTMLButtonElement>(); // live pegs by the cell they sit in
+  /** Pegs still on the board, by the cell they sit in. */
+  const pegAt = new Map<Cell, HTMLButtonElement>();
   const holeEls = new Map<Cell, HTMLButtonElement>();
 
   const pos = (cell: Cell) => [((cell % 7) + 1.5) / 9, (Math.floor(cell / 7) + 1.5) / 9];
@@ -210,6 +226,7 @@ const rosettes = [
   const recordKey = () => `peg-solitaire-${kind}`;
   const label = (cell: Cell) => `row ${Math.floor(cell / 7) + 1}, column ${(cell % 7) + 1}`;
 
+  /** Creates a hole and a peg button for every hole of the current board, replacing the last board's. */
   function build() {
     holesEl.innerHTML = '';
     pegsEl.innerHTML = '';
@@ -240,6 +257,7 @@ const rosettes = [
     }
   }
 
+  /** Starts a full board with `gap` emptied, or, with null, asks the player to tap the peg to take out first. */
   function newGame(gap: Cell | null) {
     over = false;
     history = [];
@@ -255,6 +273,7 @@ const rosettes = [
     render();
   }
 
+  /** Takes the peg at `cell` off the board; its element stays, hidden and tagged with the cell, for undo. */
   function removePeg(cell: Cell, animate: boolean) {
     pegs.delete(cell);
     const el = pegAt.get(cell);
@@ -315,6 +334,7 @@ const rosettes = [
       .join('');
   }
 
+  /** Ends the game when no jump is left and adds it to this board's record in localStorage. */
   function checkEnd() {
     if (allJumps(kind, pegs).length) return;
     over = true;
@@ -373,6 +393,7 @@ const rosettes = [
 
   // ---- Hints ----
 
+  /** Drops the shown hint and abandons a search in progress, terminating its workers. */
   function clearHint() {
     hint = null;
     if (request) {
@@ -393,6 +414,11 @@ const rosettes = [
     render();
   }
 
+  /**
+   * Shows the next jump of the saved plan, or asks both solver workers for a way through from
+   * here. The first `found` answer wins; otherwise the page waits for both, and reports a proof
+   * that one peg is impossible only if a solver returned `none`.
+   */
   function askHint() {
     if (over || picking || request) return;
     if (plan.length) return showHint(plan[0][0], plan[0][1], `Jump the glowing peg to the ringed hole.`);
@@ -461,7 +487,7 @@ const rosettes = [
     if (j) jump(j);
   }
 
-  // Tap, or drag a peg onto a glowing hole.
+  /** Wires a peg for both inputs: tap it and then a glowing hole, or drag it onto the hole. */
   function attachPeg(el: HTMLButtonElement) {
     let start: { x: number; y: number; id: number; cell: Cell } | null = null;
     let dragging = false;
@@ -521,7 +547,7 @@ const rosettes = [
     el.addEventListener('pointercancel', (e) => end(e, false));
   }
 
-  // The valid landing hole nearest the pointer, if the pointer is close enough.
+  /** The legal landing hole nearest the pointer, or null when none is within three quarters of a hole spacing. */
   function targetUnder(x: number, y: number, from: Cell): Cell | null {
     const rect = stage.getBoundingClientRect();
     const unit = rect.width / 9;

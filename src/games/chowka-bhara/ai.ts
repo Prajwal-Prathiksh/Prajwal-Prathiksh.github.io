@@ -1,14 +1,17 @@
-// Chowka Bhara computer players.
+// Chowka Bhara computer players: choosing each throw or move, and the reason
+// shown for it. Used by the game page (which also runs bot seats in rooms)
+// and by the training and comparison tools.
 //
 // Every computer plays the same way: throw while throws are owed, then plan
-// the rest of the turn exactly (chowkaBharaPlan.ts: every order of spending
-// the held values, bonus throws after a hit as chance), judging each
-// end-of-turn position by the trained network (chowkaBharaNet.ts) from its own
-// view. Two small terms are added along the way, in the same unit as the
-// network's output (expected placing, 1 first to 0 last):
+// the rest of the turn exactly (plan.ts: every order of spending the held
+// values, bonus throws after a hit as chance), judging each end-of-turn
+// position by the trained network (net.ts) from its own view. Two small terms
+// are added along the way, in the same unit as the network's output (expected
+// placing, 1 first to 0 last):
 //
-// - the deal side of a hit: breaking a promise costs trust, hitting a truce's
-//   target or someone who hurt you earns a little (chowkaBharaDiplomacy.ts);
+// - the deal side of a hit (socialGain): breaking a promise costs trust,
+//   hitting a truce's target or someone who hurt you earns a little, with
+//   weights from SOCIAL in diplomacy.ts;
 // - a personality tilt: aggressive computers like hits more, builders like
 //   pairs, racers like progress, cautious ones like safe squares.
 //
@@ -34,13 +37,15 @@ import { planOptions } from './plan';
 import { dealsBetween, relayValue, sworn, threat, truceOf, type SocialState } from './social';
 import { SOCIAL } from './diplomacy';
 
+/** A computer's personality: a small tilt on how it judges positions, and how readily it takes deals. */
 export type Style = 'balanced' | 'aggressive' | 'cautious' | 'builder' | 'racer';
+/** `'hard'` plays the best plan; `'easy'` adds noise to each option's value before choosing. */
 export type Level = 'easy' | 'hard';
 
 // ---- Personality ----
 
-// Hand-set position preferences. Only the difference from 'balanced' is used,
-// as a small tilt on the network's judgement.
+// Hand-set position preferences, in points on the classic 5x5 scale. Only the
+// difference from 'balanced' is used, as a small tilt on the network's judgement.
 const WEIGHTS: Record<Style, { progress: number; centre: number; safe: number; pair: number; hit: number }> = {
   balanced: { progress: 2.5, centre: 62, safe: 5, pair: 12, hit: 18 },
   aggressive: { progress: 2.3, centre: 58, safe: 2, pair: 7, hit: 28 },
@@ -48,7 +53,8 @@ const WEIGHTS: Record<Style, { progress: number; centre: number; safe: number; p
   builder: { progress: 2.3, centre: 60, safe: 5, pair: 27, hit: 17 },
   racer: { progress: 3.2, centre: 78, safe: 2, pair: 4, hit: 12 },
 };
-// Points of those preferences per unit of expected placing.
+// Expected placing per preference point: a 400-point difference from
+// 'balanced' tilts a position by 0.55 of the network's unit.
 const TILT_SCALE = 0.55 / 400;
 
 // Progress counts on the classic 5x5 scale, so the weights carry over to 7x7.
@@ -73,14 +79,20 @@ const tilt = (s: State, player: number, style: Style) =>
 
 // ---- Deals ----
 
-/** The deal side of a move's hits, in expected placing, and whether it breaks a promise. */
+/**
+ * The deal side of a move's hits for `actor`, in expected placing, and whether it breaks a
+ * promise. `s` is the position before the move and `after` the one it produces; `social` is read,
+ * not changed. A hit on a truce ally counts as a relay (a small gain) instead of a betrayal when
+ * the target is far enough ahead and the bonus throw has a real shot at it.
+ */
 export function socialGain(s: State, after: State, actor: number, hits: Hit[], social: SocialState) {
   const truce = truceOf(social, actor);
   let gain = 0;
   let broke = false;
   for (const victim of new Set(hits.map((h) => h.player))) {
     if (dealsBetween(social, actor, victim).length) {
-      // An ally's hit that sets up a shot at the leader is allowed (a relay).
+      // Hitting a truce ally is a relay, not a betrayal, when it sets up a real
+      // shot at a target that is well ahead: the same test as relayAllowed.
       const relay = truce?.members.includes(victim) && truce.target !== null && threat(s, truce.target) >= 55
         ? relayValue(after, actor, truce.target) : 0;
       if (relay >= 12) gain += relay * 0.3 / 400;
@@ -129,15 +141,25 @@ function actionReason(s: State, action: Action, social: SocialState, nextPlayer:
 
 // ---- Choosing ----
 
-// Easy adds noise of this size (in expected placing) to each option's value.
+// Standard deviation of the Gaussian noise Easy adds to each option's value, in
+// expected placing: large enough to swap near-equal moves, too small to make a
+// clearly bad one look best.
 const EASY_NOISE = 0.008;
 
 const gaussian = (random: () => number) =>
   Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
 
+/**
+ * The computer's next action in the turn and a one-line reason for the page. `action` is a throw
+ * while one is owed, otherwise the chosen move; null when nothing can move. `turnStart` is where
+ * the turn began (a stranded turn rolls back to it) and `nextPlayer` who moves after this turn.
+ * Reads `social` without changing it.
+ * @param options - `model`: the network to play with (default: the shipped one for the board;
+ *   training passes the one being trained). `random`: the noise source for Easy (default
+ *   `Math.random`; pass a seeded one for reproducible games).
+ */
 export function chooseAction(
   s: State, player: number, t: Turn, level: Level, style: Style, turnStart: State, nextPlayer: number, social: SocialState,
-  // model: the network to play with (training passes the one being trained).
   options: { model?: NetModel; random?: () => number } = {},
 ): { action: Action | null; reason: string } {
   const action = decide(s, player, t, level, style, turnStart, nextPlayer, social, options.model ?? netFor(s), options.random ?? Math.random);
@@ -146,7 +168,8 @@ export function chooseAction(
 
 function decide(s: State, player: number, t: Turn, level: Level, style: Style, turnStart: State, nextPlayer: number,
   social: SocialState, model: NetModel, random: () => number): Action | null {
-  // Throwing every owed throw first is never worse (see chowkaBharaPlan.ts).
+  // Throwing every owed throw first is never worse: there is no bust rule, and
+  // any plan that moves first can be replayed after seeing the extra throws.
   if (t.owed > 0) return { kind: 'throw' };
   // One level of bonus throws after a hit is planned: deeper chains are rare,
   // and expanding them scores many times more positions.

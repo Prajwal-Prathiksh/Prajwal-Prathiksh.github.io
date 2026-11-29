@@ -1,16 +1,34 @@
-// Rules and exact solution for Chopsticks (hands 0-4, sums wrap mod 5).
-// A position is [mover's hands, opponent's hands]. Hand order does not matter.
+// Rules, exact solution and computer player for Chopsticks, used by the Chopsticks page.
+// A hand shows 0-4 fingers, 0 being out; sums wrap mod 5, so a hand reaching exactly 5 is out.
+// A position is [mover's hands, opponent's hands]. Hand order does not matter to the rules, so
+// the solution table is keyed on sorted hands; moves still name hands by their index.
+// The whole game is solved by retrograde analysis when this module loads.
 
+/** One player's two hands as finger counts 0-4; the page shows index 0 on the left of the screen. */
 export type Hands = [number, number];
+/**
+ * `attack` adds the mover's hand `from` to the opponent's hand `to`, mod 5. `split` redistributes
+ * the mover's fingers into `into`; the total may also drop by 5, and a dead hand can be revived.
+ */
 export type Move =
   | { kind: 'attack'; from: 0 | 1; to: 0 | 1 }
   | { kind: 'split'; into: Hands };
+/**
+ * The game-theoretic value of a position for the player to move. `plies` counts moves by both
+ * players: for W the fewest until the forced win, for L the most the loser can hold out, 0 for D.
+ */
 export type Outcome = { result: 'W' | 'L' | 'D'; plies: number };
 
 const sorted = ([a, b]: Hands): Hands => (a <= b ? [a, b] : [b, a]);
 export const isDead = (h: Hands) => h[0] === 0 && h[1] === 0;
+/** Order-insensitive position key, from the mover's side, used for the solution table and for repetition counting. */
 export const key = (me: Hands, op: Hands) => `${sorted(me)}|${sorted(op)}`;
 
+/**
+ * Every legal move for the mover: each live hand on each live opposing hand, and every split of the
+ * mover's total (or the total minus 5) into two hands of at most 4 that differs from the current
+ * hands, ignoring order. Each split appears once, smaller hand first.
+ */
 export function legalMoves(me: Hands, op: Hands): Move[] {
   const moves: Move[] = [];
   for (const from of [0, 1] as const) {
@@ -30,7 +48,7 @@ export function legalMoves(me: Hands, op: Hands): Move[] {
   return moves;
 }
 
-// Returns [mover's hands, opponent's hands] after the move.
+/** [mover's hands, opponent's hands] after `move`, still in that order; the inputs are not changed. */
 export function apply(me: Hands, op: Hands, move: Move): [Hands, Hands] {
   if (move.kind === 'split') return [[...move.into], [...op]];
   const next: Hands = [...op];
@@ -38,8 +56,12 @@ export function apply(me: Hands, op: Hands, move: Move): [Hands, Hands] {
   return [[...me], next];
 }
 
-// Retrograde analysis over all 196 live positions. W positions store the
-// fewest plies to a forced win, L positions the most plies before the loss.
+/**
+ * Retrograde analysis over all 196 positions where both players have a live hand (14 sorted
+ * hand pairs each). Each sweep labels the positions decided by the previous sweep's table, so W
+ * gets the fewest plies to a forced win and L the most plies before the loss. Positions never
+ * decided are draws: with best play the game cycles.
+ */
 function solve(): Map<string, Outcome> {
   const live: Hands[] = [];
   for (let a = 0; a <= 4; a++) for (let b = a; b <= 4; b++) if (a || b) live.push([a, b]);
@@ -76,6 +98,10 @@ const table = solve();
 
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 
+/**
+ * A perfect move for the mover: the fastest win, else a draw, else the slowest loss, ties broken
+ * at random. With probability `randomness` (0-1) it plays a uniformly random legal move instead.
+ */
 export function bestMove(me: Hands, op: Hands, randomness = 0): Move {
   const moves = legalMoves(me, op);
   if (Math.random() < randomness) return pick(moves);

@@ -48,10 +48,78 @@ export const validNet = (m: unknown): m is NetModel => {
   return n?.version === 2 && (n.board === 5 || n.board === 7) && n.inputs === inputCount(n.board)
     && n.w1?.length === n.inputs * n.hidden! && n.b1?.length === n.hidden && n.w2?.length === n.hidden && Number.isFinite(n.b2);
 };
-export const CHOWKA_NETS: Record<BoardSize, NetModel | null> = {
-  5: validNet(netModel5) ? netModel5 : null,
-  7: validNet(netModel7) ? netModel7 : null,
+
+/**
+ * A network as shipped: each input's column of first-layer weights stored as
+ * 16-bit integers with one scale per input (little-endian, base64), the rest
+ * as rounded numbers. About 9 times smaller than plain JSON, with values
+ * within about 1e-4 of the original (8 bits moved values by up to 0.013,
+ * more than the gains deals are judged by; see docs/chowka-bhara-research.md).
+ */
+export interface NetFile {
+  version: 3;
+  board: BoardSize;
+  inputs: number;
+  hidden: number;
+  scale: number[];
+  w1: string;
+  b1: number[];
+  w2: number[];
+  b2: number;
+  generation: number;
+  games: number;
+  metrics?: Record<string, unknown>;
+}
+
+const round = (x: number) => Number(x.toPrecision(6));
+const toBase64 = (bytes: Uint8Array) => {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
 };
+
+function littleEndian(words: Int16Array): Uint8Array {
+  const out = new Uint8Array(words.length * 2);
+  for (let k = 0; k < words.length; k++) { out[2 * k] = words[k] & 0xff; out[2 * k + 1] = (words[k] >> 8) & 0xff; }
+  return out;
+}
+
+export function packNet(m: NetModel): NetFile {
+  const words = new Int16Array(m.inputs * m.hidden);
+  const scale = Array.from({ length: m.inputs }, (_, i) => {
+    let peak = 0;
+    for (let j = 0; j < m.hidden; j++) peak = Math.max(peak, Math.abs(m.w1[i * m.hidden + j]));
+    const step = round(peak / 32767);
+    for (let j = 0; j < m.hidden; j++) words[i * m.hidden + j] = step ? Math.max(-32767, Math.min(32767, Math.round(m.w1[i * m.hidden + j] / step))) : 0;
+    return step;
+  });
+  return {
+    version: 3, board: m.board, inputs: m.inputs, hidden: m.hidden, scale, w1: toBase64(littleEndian(words)),
+    b1: m.b1.map(round), w2: m.w2.map(round), b2: round(m.b2), generation: m.generation, games: m.games, metrics: m.metrics,
+  };
+}
+
+export function unpackNet(f: unknown): NetModel | null {
+  const n = f as Partial<NetFile>;
+  if (n?.version !== 3 || (n.board !== 5 && n.board !== 7) || n.inputs !== inputCount(n.board) || typeof n.w1 !== 'string'
+    || n.scale?.length !== n.inputs || n.b1?.length !== n.hidden || n.w2?.length !== n.hidden) return null;
+  const text = atob(n.w1);
+  if (text.length !== 2 * n.inputs * n.hidden!) return null;
+  const H = n.hidden!;
+  const w1 = new Array<number>(n.inputs * H);
+  for (let k = 0; k < w1.length; k++) {
+    const word = text.charCodeAt(2 * k) | (text.charCodeAt(2 * k + 1) << 8);
+    w1[k] = ((word << 16) >> 16) * n.scale[Math.floor(k / H)];
+  }
+  return {
+    version: 2, board: n.board, inputs: n.inputs, hidden: H, w1, b1: n.b1!, w2: n.w2!, b2: n.b2!,
+    generation: n.generation ?? 0, games: n.games ?? 0, metrics: n.metrics,
+  };
+}
+
+// TEMPORARY while the 7x7 run still writes plain networks.
+const loadNet = (f: unknown) => unpackNet(f) ?? (validNet(f) ? f : null);
+export const CHOWKA_NETS: Record<BoardSize, NetModel | null> = { 5: loadNet(netModel5), 7: loadNet(netModel7) };
 /** The shipped network for this position's board. */
 export function netFor(s: State): NetModel {
   const size = boardOf(s).size;

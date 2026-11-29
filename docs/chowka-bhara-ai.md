@@ -1,9 +1,22 @@
 # Chowka Bhara: computers, deals and training
 
-How the Chowka Bhara computers play, make deals and learn. The rules
-(boards, throws, moves, hits) are described in the README; this page covers
-everything built on top of them. What we tried along the way, and what
-failed, is in [chowka-bhara-research.md](chowka-bhara-research.md).
+How Chowka Bhara's boards are built, and how its computers play, make deals
+and learn. Online and nearby play are in
+[chowka-bhara-online.md](chowka-bhara-online.md); the experiments behind the
+computers, including what failed, are in
+[chowka-bhara-research.md](chowka-bhara-research.md).
+
+## The boards
+
+The classic 5×5 board has four pawns and four cowries each (throws 1–3,
+chowka 4, bhara 8); the 7×7 board has six pawns, six cowries (throws 1–5,
+chowka 6, bhara 12) and three rings. On 7×7 a pawn steps diagonally from the
+outer ring onto the middle ring's crossed corner, and both inner rings run
+clockwise. Chowka and bhara earn another throw, with no limit on how many in a
+row. A turn left with only unusable throws rolls back entirely, as if missed.
+`boardFor` in `rules.ts` defines each board's paths, rings, safe squares, pawn
+count and throws, and everything else (computers, network inputs, page, lobby,
+thumbnail, tools) reads it, so neither board has code of its own.
 
 ## The pieces
 
@@ -141,6 +154,13 @@ the network's. Mid-turn, owed throws are averaged over their odds and held
 values are played out the way a computer would play them. Finished players
 leave the bar, and a turn that will roll back is judged from where it began.
 
+## Race replay
+
+The page samples the outlook at every board-history step. When first place is
+decided, a race replay charts how each player's chances moved, one band per
+place, with the lead changes and the biggest single swing; the Race replay
+button reopens it.
+
 ## Training
 
 ```sh
@@ -195,3 +215,9 @@ one, peace splitting a truce, betrayal) and the outlook. The page's deals layer 
 playing up to it: open `/playroom/chowka-bhara/?debug`, start a four-player
 game, and run `chowkaDemo('truce-offer')` in the console (also `invite`,
 `peace-offer`, `menu`, `betrayal`).
+
+The race replay can be checked the same way: under Testing on the `?debug`
+page, choose an ending. The page plays a quick headless game with Easy
+computers (`endgame.ts`), keeps its real history and outlook, and resumes one
+finishing move before you take 1st, 2nd or 3rd, or before a computer's move
+leaves you last. These games are not recorded.

@@ -133,27 +133,13 @@ of the gain came from moving the hot paths onto those.
   and 23 per 7×7 game, three-player truces happen, and peace deals are rare
   (5 in 20 games on 5×5).
 
-## Next: a from-scratch design (proposed)
+## A from-scratch design
 
-Built in a separate git worktree and compared against the best current bot
-in the same arena before anything replaces it.
-
-1. **Afterstates.** Judge only end-of-turn positions. A turn (throws, held
-   values, moves) is a small single-player problem with chance: solve it
-   exactly by enumerating reachable end-of-turn positions and their odds,
-   instead of a budgeted search.
-2. **TD(λ) self-play.** The network learns from the value of the next
-   end-of-turn position it actually reaches, under its own move choices:
-   the targets match the decisions it makes, and bootstrapping removes most
-   of the dice noise that defeated outcome training.
-3. **Raw-ish inputs.** Pawn squares relative to each seat, pairs, hit flags,
-   held throws, deals and grudges, plus a few bitmask-cheap features; no
-   move generation per evaluation. One small matrix multiply per position.
-4. **Compact state and batching.** Typed-array states with numeric hashes;
-   all end-of-turn options of a turn judged in one batch.
-
-Expected: Hard decisions in a few milliseconds, training throughput around
-100 games/s, and, judging by backgammon, a clearly stronger bot.
+The lessons above pointed to a different design: judge only end-of-turn
+positions (afterstates), plan each turn exactly instead of a budgeted search,
+learn from raw board inputs, and train by on-policy TD self-play. It was built
+in a separate worktree and measured against Hard in the same arena; sections
+4 to 6 record it.
 
 ## 4. A low-noise arena (done)
 
@@ -314,15 +300,15 @@ Done: [chowka-bhara-literature.md](chowka-bhara-literature.md). In short:
 - **Deals.** Sanctions for broken promises (Diplomacy research); tune the few deal parameters against a mixed population, not self-play alone.
 - **GPU/NPU.** The NPU cannot train. The Arc GPU would help only with a GPU-vectorised simulator, so the simulator stays in Node; fitting could move to Python later if it ever dominates.
 
-## Experiment queue
+## Open ideas
 
-| # | Experiment | Decides | Status |
-| --- | --- | --- | --- |
-| 3 | ES on the seeded network | Does direct tuning beat Hard? | done: level (best 51.7% ± 3.8) |
-| 4 | Low-noise arena (same dice, rotated seats, luck correction, SPRT) | Can we see 1–2% gains? | done: fair, 1.3–1.4× less variance |
-| 5 | Afterstate engine with Hard's evaluator (worktree) | No worse than Hard, at least 5× faster? | done: level, but 7.5× slower with Hard's leaf |
-| 6 | Distil Hard into the network | Parity with Hard? | done: 41.1%, a good start for TD |
-| 7 | On-policy afterstate TD (λ 0.7) | +2% over Hard? | done: shipped 57% (5×5) and 80% (7×7) vs Hard@96 |
-| 8 | Selective one-move lookahead (top 3–5) | Gain within 50 ms? | planned |
-| 9 | Deals: sanctions + value-based acceptance, mixed-population tuning | Robust, unexploitable? | value-based deals shipped; sanctions and tuning planned |
-| 10 | 7×7 and 2-player networks | Same gains? | 7×7 done (80%); 2-player games are in training but not measured |
+- **The 5×5 gap.** The plain network scored 64% against Hard; as shipped, 57%.
+  Turning deals and the deal side of hits off did not explain it.
+- **Selective lookahead.** Search the next player's reply for the top few
+  end-of-turn positions only, within a few milliseconds.
+- **Deals.** Sanctions for broken promises, and tuning the deal numbers
+  against a mixed population of personalities, not self-play alone.
+- **Two players.** About 15% of training games have two players; their
+  strength is not measured.
+- **Expected targets.** Once TD plateaus, average the next position's value
+  over every throw instead of using the throw that happened.

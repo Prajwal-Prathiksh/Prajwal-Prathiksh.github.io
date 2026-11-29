@@ -15,10 +15,11 @@
 //   4. Check. Every few rounds the network plays the network the run started
 //      from on rotated seats; the best one that beats it is saved.
 //
-// A run continues from the shipped network (../data/net-*.json),
-// or from random weights with --scratch (much slower to learn; the shipped
-// networks were first fitted to an older hand-made evaluator, see
-// docs/chowka-bhara-research.md). Checkpointed under
+// A run continues from the shipped network (../data/net-*.json), or from
+// random weights with --scratch. From random weights TD learns far too
+// slowly: with about a hundred turns a game, the final result's signal fades
+// within a few turns, so a new network should first be fitted to a
+// reasonable hand-made evaluation of positions. Checkpointed under
 // .training/chowka-td-<board>/ after every round.
 //
 //   npm run td:train -- --board=5 [--rounds=200] [--games=480] [--lambda=0.7] [--scratch] [--fresh]

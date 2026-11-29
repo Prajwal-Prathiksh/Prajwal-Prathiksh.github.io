@@ -37,3 +37,11 @@ export function chalkBoard(size: BoardSize): string {
     + '</g>');
   return parts.join('');
 }
+
+// A small chalk picture of a board, for the setup choice on the game and room pages.
+export function miniBoard(size: BoardSize): string {
+  const b = boardFor(size);
+  const lines = Array.from({ length: size + 1 }, (_, i) => `M${i} 0V${size}M0 ${i}H${size}`).join('');
+  const crosses = b.safe.map(([r, c]) => `M${c + 0.2} ${r + 0.2}l.6 .6m0 -.6l-.6 .6`).join('');
+  return `<svg viewBox="-0.3 -0.3 ${size + 0.6} ${size + 0.6}"><rect x="-0.3" y="-0.3" width="${size + 0.6}" height="${size + 0.6}" rx="0.6" class="mini-floor"/><path d="${lines}" class="mini-grid"/><path d="${crosses}" class="mini-cross"/></svg>`;
+}

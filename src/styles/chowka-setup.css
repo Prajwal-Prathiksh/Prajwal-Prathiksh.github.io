@@ -1,0 +1,391 @@
+/* Chowka Bhara setup controls, shared by the game page (playing on this
+   device) and the room page (online and nearby), so both look and work the
+   same: seat tiles, board cards, segmented choices and the personality guide.
+   Everything is scoped to a .chowka-setup container. */
+
+.chowka-setup .setup-block {
+  display: grid;
+  gap: 0.65rem;
+  align-content: start;
+}
+
+.chowka-setup .block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.chowka-setup .block-head h2 {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.chowka-setup .count-pill {
+  font-size: 0.8rem;
+  font-weight: 650;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.chowka-setup .count-pill.warn {
+  background: light-dark(#fff1e0, #3a2a14);
+  color: light-dark(#9a5a08, #f2c47a);
+}
+
+.chowka-setup .seat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+@media (max-width: 40rem) {
+  .chowka-setup .seat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.chowka-setup .seat-tile {
+  position: relative;
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+  min-height: 7.6rem;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+  overflow: hidden;
+  transition: border-color 0.15s, background-color 0.15s, opacity 0.15s;
+}
+
+.chowka-setup .seat-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: var(--seat);
+}
+
+.chowka-setup .seat-tile.human {
+  border-color: color-mix(in srgb, var(--seat) 55%, var(--line));
+  background: color-mix(in srgb, var(--seat) 9%, var(--bg));
+}
+
+.chowka-setup .seat-tile.off {
+  background: transparent;
+  border-style: dashed;
+}
+
+.chowka-setup .seat-tile.off::before {
+  opacity: 0.25;
+}
+
+.chowka-setup .seat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.chowka-setup .seat-pawn svg {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  transition: opacity 0.15s, filter 0.15s;
+}
+
+.chowka-setup .seat-tile.off .seat-pawn svg {
+  opacity: 0.35;
+  filter: grayscale(0.7);
+}
+
+.chowka-setup .kind-switch {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.chowka-setup .kind-switch label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.65rem;
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chowka-setup .kind-switch input,
+.chowka-setup .mini-seg input,
+.chowka-setup .segmented input,
+.chowka-setup .board-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chowka-setup .kind-switch svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+
+.chowka-setup .kind-switch label:has(input:checked) {
+  background: var(--seat);
+  color: var(--seat-ink);
+}
+
+.chowka-setup .kind-switch label:has(input:focus-visible),
+.chowka-setup .mini-seg label:has(input:focus-visible),
+.chowka-setup .segmented label:has(input:focus-visible),
+.chowka-setup .board-card:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chowka-setup .seat-body {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.chowka-setup .seat-name {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-weight: 650;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--seat) 35%, var(--line));
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.chowka-setup .seat-name:focus-visible {
+  outline: 2px solid var(--seat);
+  outline-offset: 1px;
+}
+
+.chowka-setup .mini-seg,
+.chowka-setup .segmented {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+
+.chowka-setup .mini-seg label,
+.chowka-setup .segmented label {
+  flex: 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0.32rem 0.4rem;
+  border-radius: 9px;
+  font-size: 0.85rem;
+  text-align: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chowka-setup .mini-seg label:has(input:checked),
+.chowka-setup .segmented label:has(input:checked) {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--fg);
+  font-weight: 650;
+}
+
+.chowka-setup .seat-style {
+  appearance: none;
+  width: 100%;
+  margin: 0;
+  padding-right: 1.6rem !important;
+  border: 1px solid var(--line);
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 0.45rem center / 0.75rem;
+  color: var(--fg);
+  font-size: 0.85rem;
+  padding: 0.3rem 0.4rem;
+  border-radius: 9px;
+}
+
+.chowka-setup .seat-empty {
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 0.35rem 0;
+}
+
+.chowka-setup .setup-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 1.15rem;
+}
+
+.chowka-setup .board-pick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.chowka-setup .board-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.chowka-setup .board-card:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.chowka-setup .board-text {
+  display: grid;
+  line-height: 1.2;
+}
+
+.chowka-setup .board-text strong {
+  font-size: 1.1rem;
+}
+
+.chowka-setup .board-text small {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.chowka-setup .mini-board svg {
+  display: block;
+  width: 2.6rem;
+  height: 2.6rem;
+}
+
+.chowka-setup .segmented {
+  padding: 3px;
+  border-radius: 13px;
+}
+
+.chowka-setup .segmented label {
+  padding: 0.5rem 0.35rem;
+  font-size: 0.88rem;
+  line-height: 1.2;
+}
+
+.chowka-setup .segmented b {
+  font-weight: inherit;
+  white-space: nowrap;
+}
+
+.chowka-setup .style-guide > summary {
+  cursor: pointer;
+}
+
+.chowka-setup .style-guide[hidden] {
+  display: none;
+}
+
+.chowka-setup .style-guide {
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.chowka-setup .style-guide ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.15rem;
+}
+
+.chowka-setup .mini-board .mini-floor {
+  fill: #a74630;
+}
+
+.chowka-setup .mini-board .mini-grid,
+.chowka-setup .mini-board .mini-cross {
+  fill: none;
+  stroke: #f4eee3;
+  stroke-width: 0.09;
+  stroke-linecap: round;
+}
+
+/* Room seats: a person who has joined, and moving to a free colour. */
+.chowka-setup .seat-presence {
+  font-size: 0.78rem;
+  font-weight: 650;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.chowka-setup .seat-presence.on {
+  color: light-dark(#1d7a47, #7fd6a2);
+}
+
+.chowka-setup .seat-presence.off {
+  color: light-dark(#9a6510, #f0c56e);
+}
+
+.chowka-setup .seat-who {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  padding: 0.2rem 0;
+}
+
+.chowka-setup .seat-who strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chowka-setup .seat-who small {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.chowka-setup .seat-sit {
+  justify-self: start;
+  padding: 0.25rem 0.7rem;
+  border: 1px dashed color-mix(in srgb, var(--seat) 60%, var(--line));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.chowka-setup .seat-sit:hover {
+  border-style: solid;
+  background: color-mix(in srgb, var(--seat) 12%, transparent);
+}
+
+/* What a guest sees: the host's choices, without controls that look tappable. */
+.chowka-setup.guest .board-card:not(:has(input:checked)),
+.chowka-setup.guest .segmented label:not(:has(input:checked)) {
+  opacity: 0.55;
+}
+
+.chowka-setup.guest .board-card,
+.chowka-setup.guest .segmented label {
+  cursor: default;
+}

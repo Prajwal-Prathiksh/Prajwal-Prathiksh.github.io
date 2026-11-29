@@ -2,16 +2,10 @@
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 import CowrieSprite from '../../components/CowrieSprite.astro';
-import { chalkBoard } from '../../scripts/chowkaBharaBoard';
+import '../../styles/chowka-setup.css';
+import { chalkBoard, miniBoard } from '../../scripts/chowkaBharaBoard';
 import { boardFor, type BoardSize } from '../../scripts/chowkaBhara';
 
-// A small chalk picture of each board for the setup choice.
-const miniBoard = (size: BoardSize) => {
-  const b = boardFor(size);
-  const lines = Array.from({ length: size + 1 }, (_, i) => `M${i} 0V${size}M0 ${i}H${size}`).join('');
-  const crosses = b.safe.map(([r, c]) => `M${c + 0.2} ${r + 0.2}l.6 .6m0 -.6l-.6 .6`).join('');
-  return `<svg viewBox="-0.3 -0.3 ${size + 0.6} ${size + 0.6}"><rect x="-0.3" y="-0.3" width="${size + 0.6}" height="${size + 0.6}" rx="0.6" class="mini-floor"/><path d="${lines}" class="mini-grid"/><path d="${crosses}" class="mini-cross"/></svg>`;
-};
 
 const COLOURS = [
   { id: 'blue', name: 'Blue', light: '#b4d5ff', mid: '#3277cf', dark: '#123d80' },
@@ -53,7 +47,7 @@ const COLOURS = [
   </svg>
 
   <div class="game-area" data-zen>
-    <form id="setup" class="setup">
+    <form id="setup" class="setup chowka-setup">
       <nav class="play-modes" aria-label="How are you playing?">
         <span class="play-mode current" aria-current="page">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
@@ -1809,15 +1803,20 @@ const COLOURS = [
     return true;
   }
 
+  // Players from the room, which may be an older page: unknown difficulties
+  // and personalities fall back to the defaults.
+  const onlineLevel = (level: unknown): Level | null => level === 'easy' || level === 'hard' ? level : null;
+  const onlineStyle = (style: unknown): Style => STYLES.some((s) => s.id === style) ? style as Style : 'balanced';
+
   function startOnlineGame(players: { id: string; name: string; colour: string; level: Level | null; style: Style }[], size: BoardSize = 5,
-    restore: OnlineSnapshot | null = null) {
+    restore: OnlineSnapshot | null = null, entry: EntryMode = 'home') {
     if ((players.length !== 2 && players.length !== 4) || players.some((p) => !COLOURS.some((c) => c.id === p.colour))) return;
     onlineOwners = players.map((p) => p.id);
     onlineSeat = onlineOwners.indexOf(onlineSelf);
     if (onlineSeat < 0) return;
     seated = players.map((p) => ({ name: p.name.slice(0, 24), colour: p.colour,
-      colourName: COLOURS.find((c) => c.id === p.colour)!.name, level: p.level, style: p.style }));
-    state = newGame(SEATS_FOR[seated.length], 'home', size === 7 ? 7 : 5);
+      colourName: COLOURS.find((c) => c.id === p.colour)!.name, level: onlineLevel(p.level), style: onlineStyle(p.style) }));
+    state = newGame(SEATS_FOR[seated.length], entry, size === 7 ? 7 : 5);
     social = newSocial(seated.length);
     turnStartSocial = structuredClone(social);
     pendingOffers = [];
@@ -1951,8 +1950,8 @@ const COLOURS = [
     onlineOwners = players.map((p) => p.id);
     players.forEach((p, i) => {
       seated[i].name = p.name;
-      seated[i].level = p.level;
-      seated[i].style = p.style;
+      seated[i].level = onlineLevel(p.level);
+      seated[i].style = onlineStyle(p.style);
     });
     render();
     if (onlineHosting && !onlinePaused && phase === 'act' && seated[current].level !== null) next();
@@ -2071,7 +2070,8 @@ const COLOURS = [
       if (event.data.type === 'init' && !onlineReady && Array.isArray(event.data.players)) {
         onlineHosting = event.data.hosting === true;
         onlineSelf = String(event.data.self);
-        startOnlineGame(event.data.players, event.data.board === 7 ? 7 : 5, event.data.restore ?? null);
+        const entry: EntryMode = event.data.entry === 'all' || event.data.entry === 'each' ? event.data.entry : 'home';
+        startOnlineGame(event.data.players, event.data.board === 7 ? 7 : 5, event.data.restore ?? null, entry);
       } else if (event.data.type === 'snapshot') applyOnlineSnapshot(event.data.snapshot);
       else if (event.data.type === 'pause') pauseOnline();
       else if (event.data.type === 'resume') resumeOnline();
@@ -2237,297 +2237,6 @@ const COLOURS = [
     box-shadow: 0 10px 30px rgb(0 0 0 / 0.05);
   }
 
-  .setup-block {
-    display: grid;
-    gap: 0.65rem;
-    align-content: start;
-  }
-
-  .block-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-  }
-
-  .block-head h2 {
-    margin: 0;
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-
-  .count-pill {
-    font-size: 0.8rem;
-    font-weight: 650;
-    padding: 0.2rem 0.65rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    color: var(--accent);
-  }
-
-  .count-pill.warn {
-    background: light-dark(#fff1e0, #3a2a14);
-    color: light-dark(#9a5a08, #f2c47a);
-  }
-
-  .seat-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.6rem;
-  }
-
-  @media (max-width: 40rem) {
-    .seat-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  .setup :global(.seat-tile) {
-    position: relative;
-    display: grid;
-    gap: 0.6rem;
-    align-content: start;
-    min-height: 7.6rem;
-    padding: 0.7rem;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: var(--bg);
-    overflow: hidden;
-    transition: border-color 0.15s, background-color 0.15s, opacity 0.15s;
-  }
-
-  .setup :global(.seat-tile::before) {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto;
-    height: 4px;
-    background: var(--seat);
-  }
-
-  .setup :global(.seat-tile.human) {
-    border-color: color-mix(in srgb, var(--seat) 55%, var(--line));
-    background: color-mix(in srgb, var(--seat) 9%, var(--bg));
-  }
-
-  .setup :global(.seat-tile.off) {
-    background: transparent;
-    border-style: dashed;
-  }
-
-  .setup :global(.seat-tile.off::before) {
-    opacity: 0.25;
-  }
-
-  .setup :global(.seat-top) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.4rem;
-  }
-
-  .setup :global(.seat-pawn svg) {
-    display: block;
-    width: 2rem;
-    height: 2rem;
-    transition: opacity 0.15s, filter 0.15s;
-  }
-
-  .setup :global(.seat-tile.off .seat-pawn svg) {
-    opacity: 0.35;
-    filter: grayscale(0.7);
-  }
-
-  .setup :global(.kind-switch) {
-    display: flex;
-    padding: 2px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--surface);
-  }
-
-  .setup :global(.kind-switch label) {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 1.85rem;
-    height: 1.65rem;
-    border-radius: 999px;
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .setup :global(.kind-switch input),
-  .setup :global(.mini-seg input),
-  .setup :global(.segmented input),
-  .board-card input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .setup :global(.kind-switch svg) {
-    width: 1.05rem;
-    height: 1.05rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.9;
-    stroke-linecap: round;
-  }
-
-  .setup :global(.kind-switch label:has(input:checked)) {
-    background: var(--seat);
-    color: var(--seat-ink);
-  }
-
-  .setup :global(.kind-switch label:has(input:focus-visible)),
-  .setup :global(.mini-seg label:has(input:focus-visible)),
-  .setup :global(.segmented label:has(input:focus-visible)),
-  .board-card:has(input:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .setup :global(.seat-body) {
-    display: grid;
-    gap: 0.4rem;
-  }
-
-  .setup :global(.seat-name) {
-    width: 100%;
-    min-width: 0;
-    font: inherit;
-    font-weight: 650;
-    padding: 0.4rem 0.55rem;
-    border: 1px solid color-mix(in srgb, var(--seat) 35%, var(--line));
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--fg);
-  }
-
-  .setup :global(.seat-name:focus-visible) {
-    outline: 2px solid var(--seat);
-    outline-offset: 1px;
-  }
-
-  .setup :global(.mini-seg),
-  .segmented {
-    display: flex;
-    padding: 2px;
-    border: 1px solid var(--line);
-    border-radius: 11px;
-    background: var(--surface);
-  }
-
-  .setup :global(.mini-seg label),
-  .segmented label {
-    flex: 1;
-    position: relative;
-    display: grid;
-    place-items: center;
-    padding: 0.32rem 0.4rem;
-    border-radius: 9px;
-    font-size: 0.85rem;
-    text-align: center;
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .setup :global(.mini-seg label:has(input:checked)),
-  .segmented label:has(input:checked) {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    color: var(--fg);
-    font-weight: 650;
-  }
-
-  .setup :global(.seat-style) {
-    appearance: none;
-    width: 100%;
-    margin: 0;
-    padding-right: 1.6rem !important;
-    border: 1px solid var(--line);
-    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 0.45rem center / 0.75rem;
-    color: var(--fg);
-    font-size: 0.85rem;
-    padding: 0.3rem 0.4rem;
-    border-radius: 9px;
-  }
-
-  .setup :global(.seat-empty) {
-    font-size: 0.85rem;
-    color: var(--muted);
-    padding: 0.35rem 0;
-  }
-
-  .setup-split {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-    gap: 1.15rem;
-  }
-
-  .board-pick {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.6rem;
-  }
-
-  .board-card {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    padding: 0.55rem 0.65rem;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: var(--bg);
-    cursor: pointer;
-    transition: border-color 0.15s, background-color 0.15s;
-  }
-
-  .board-card:has(input:checked) {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 8%, var(--bg));
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-
-  .board-text {
-    display: grid;
-    line-height: 1.2;
-  }
-
-  .board-text strong {
-    font-size: 1.1rem;
-  }
-
-  .board-text small {
-    font-size: 0.75rem;
-    color: var(--muted);
-  }
-
-  .setup .mini-board :global(svg) {
-    display: block;
-    width: 2.6rem;
-    height: 2.6rem;
-  }
-
-  .segmented {
-    padding: 3px;
-    border-radius: 13px;
-  }
-
-  .segmented label {
-    padding: 0.5rem 0.35rem;
-    font-size: 0.88rem;
-    line-height: 1.2;
-  }
-
-  .segmented b {
-    font-weight: inherit;
-    white-space: nowrap;
-  }
-
   .start-button {
     min-height: 2.9rem;
     padding-inline: 1.5rem;
@@ -2537,35 +2246,6 @@ const COLOURS = [
   .start-button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-  }
-
-  .style-guide > summary {
-    cursor: pointer;
-  }
-
-  .style-guide[hidden] {
-    display: none;
-  }
-
-  .style-guide {
-    margin-top: 0.1rem;
-    color: var(--muted);
-    font-size: 0.82rem;
-    line-height: 1.45;
-  }
-
-  .style-guide ul {
-    margin: 0.5rem 0 0;
-    padding-left: 1.15rem;
-  }
-
-  .mini-board :global(.mini-floor) { fill: #a74630; }
-  .mini-board :global(.mini-grid),
-  .mini-board :global(.mini-cross) {
-    fill: none;
-    stroke: #f4eee3;
-    stroke-width: 0.09;
-    stroke-linecap: round;
   }
 
   .hint {

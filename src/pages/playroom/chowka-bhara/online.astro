@@ -1,11 +1,40 @@
 ---
 import Base from '../../../layouts/Base.astro';
+import '../../../styles/chowka-setup.css';
+import { miniBoard } from '../../../scripts/chowkaBharaBoard';
+
+const COLOURS = [
+  { id: 'blue', light: '#b4d5ff', mid: '#3277cf', dark: '#123d80' },
+  { id: 'red', light: '#ffb098', mid: '#e54e38', dark: '#8e2518' },
+  { id: 'yellow', light: '#fff3a5', mid: '#f0b51e', dark: '#986206' },
+  { id: 'green', light: '#c4f3b3', mid: '#38a65a', dark: '#196235' },
+];
 ---
 
 <Base title="Chowka Bhara with friends" description="Play Chowka Bhara with friends: online with a room code, or nearby on the same Wi-Fi or hotspot with no internet.">
   <p class="back"><a href="/playroom/chowka-bhara/">← Chowka Bhara</a></p>
   <h1>Play with friends</h1>
   <p class="muted intro">Two or four players on separate phones. Fill any empty seats with computer players.</p>
+
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <defs>
+      {COLOURS.map((c) => (
+        <radialGradient id={`pebble-${c.id}`} cx="36%" cy="30%" r="75%">
+          <stop offset="0" stop-color={c.light} />
+          <stop offset="0.45" stop-color={c.mid} />
+          <stop offset="1" stop-color={c.dark} />
+        </radialGradient>
+      ))}
+      {COLOURS.map((c) => (
+        <symbol id={`pawn-${c.id}`} viewBox="0 0 40 40">
+          <ellipse cx="20" cy="23" rx="17" ry="14.5" fill="rgb(20 5 0 / 0.35)" />
+          <ellipse cx="20" cy="20" rx="16.5" ry="14.5" fill={`url(#pebble-${c.id})`} />
+          <ellipse cx="14" cy="13" rx="6" ry="3.6" fill="#fff" opacity="0.5" transform="rotate(-18 14 13)" />
+          <ellipse cx="20" cy="20" rx="16.5" ry="14.5" fill="none" stroke="rgb(0 0 0 / 0.25)" stroke-width="1" />
+        </symbol>
+      ))}
+    </defs>
+  </svg>
 
   <div class="lobby-card" id="entry">
     <label class="field">Your name <input id="name" maxlength="24" autocomplete="nickname" placeholder="Player" /></label>
@@ -99,27 +128,45 @@ import Base from '../../../layouts/Base.astro';
 
     <div id="requests" class="requests" aria-live="polite"></div>
 
-    <section id="seats-section">
-      <h2>Seats</h2>
-      <ol id="seats" class="seats"></ol>
-      <div class="settings">
-        <div id="bot-control" class="setting">
-          <span class="setting-label" id="bots-label">Computer players</span>
-          <div class="segmented" id="bots" role="radiogroup" aria-labelledby="bots-label">
-            {[0, 1, 2, 3].map((n) => <label><input type="radio" name="bots" value={n} checked={n === 3} /><span>{n}</span></label>)}
-          </div>
+    <section id="seats-section" class="chowka-setup room-setup">
+      <section class="setup-block" aria-labelledby="players-title">
+        <div class="block-head">
+          <h2 id="players-title">Players</h2>
+          <span id="player-count" class="count-pill" aria-live="polite"></span>
         </div>
-        <div class="setting">
-          <span class="setting-label" id="board-label">Board</span>
-          <div class="segmented" id="board" role="radiogroup" aria-labelledby="board-label">
-            <label><input type="radio" name="board" value="5" checked /><span>5×5</span></label>
-            <label><input type="radio" name="board" value="7" /><span>7×7</span></label>
+        <div id="seat-grid" class="seat-grid"></div>
+        <details id="style-guide" class="style-guide">
+          <summary>What do the computer personalities do?</summary>
+          <ul>
+            <li><strong>Balanced</strong> weighs a useful hit against a safer route home.</li>
+            <li><strong>Aggressive</strong> may take a hit instead of the shorter route to the centre.</li>
+            <li><strong>Cautious</strong> often stops on a crossed safe square to avoid being hit.</li>
+            <li><strong>Builder</strong> looks for pairs that can slow pawns coming behind.</li>
+            <li><strong>Racer</strong> pushes toward the centre, even when a hit is available.</li>
+          </ul>
+          <p class="hint muted">Computers also learn how everyone plays as the game goes on.</p>
+        </details>
+      </section>
+      <div class="setup-split">
+        <section class="setup-block" aria-labelledby="board-title">
+          <div class="block-head"><h2 id="board-title">Board</h2></div>
+          <div class="board-pick" id="board">
+            <label class="board-card"><input type="radio" name="board" value="5" checked /><span class="mini-board" aria-hidden="true"><Fragment set:html={miniBoard(5)} /></span><span class="board-text"><strong>5×5</strong><small>4 pawns</small></span></label>
+            <label class="board-card"><input type="radio" name="board" value="7" /><span class="mini-board" aria-hidden="true"><Fragment set:html={miniBoard(7)} /></span><span class="board-text"><strong>7×7</strong><small>6 pawns</small></span></label>
           </div>
-        </div>
+        </section>
+        <section class="setup-block" aria-labelledby="entry-title">
+          <div class="block-head"><h2 id="entry-title">Entering the board</h2></div>
+          <div class="segmented" id="entry-rule" role="radiogroup" aria-labelledby="entry-title">
+            <label><input type="radio" name="entry" value="home" checked /><span>On home</span></label>
+            <label><input type="radio" name="entry" value="all" /><span>All on <b class="bonus-pair">4 or 8</b></span></label>
+            <label><input type="radio" name="entry" value="each" /><span>Each on <b class="bonus-pair">4 or 8</b></span></label>
+          </div>
+          <p id="entry-hint" class="hint muted">All four pawns begin on your home square.</p>
+        </section>
       </div>
-      <p id="board-note" class="muted note">The classic board, four pawns each.</p>
-      <p id="guest-note" class="muted note" hidden>The host chooses the board and the computer seats.</p>
-      <button class="btn primary" id="start-game" type="button" hidden>Start game</button>
+      <p id="guest-note" class="muted note" hidden>The host sets up the seats, board and entry rule. Tap <b>Sit here</b> on any free seat to change colour.</p>
+      <button class="btn primary start-button" id="start-game" type="button" hidden>Start game</button>
     </section>
 
     <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -168,6 +215,12 @@ import Base from '../../../layouts/Base.astro';
 
 <style>
   .back { margin-top: 1.5rem; }
+  .sprite { position: absolute; width: 0; height: 0; }
+  .room-setup { display: grid; gap: 1.15rem; margin-top: 1.4rem; }
+  .room-setup h2 { margin: 0; }
+  .room-setup .start-button { justify-self: start; min-height: 2.9rem; padding-inline: 1.5rem; font-size: 1rem; }
+  .room-setup .start-button:disabled { opacity: .5; cursor: not-allowed; }
+  .room-setup .hint { margin: .4rem 0 0; font-size: .85rem; }
   h1 { margin-bottom: .3rem; }
   .intro { margin-top: 0; max-width: 36rem; }
   .lobby-card { max-width: 46rem; padding: clamp(1.1rem, 4vw, 2rem); margin: 1.5rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 12px 35px rgb(0 0 0 / .08); }
@@ -226,24 +279,6 @@ import Base from '../../../layouts/Base.astro';
   .requests { display: grid; gap: .6rem; margin-top: 1rem; }
   .requests :global(.request) { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; padding: .75rem .9rem; border: 1px solid var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
   .requests :global(.request span) { flex: 1 1 12rem; }
-  .seats { padding: 0; list-style: none; display: grid; gap: .5rem; }
-  .seats :global(li) { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; border: 1px solid var(--line); border-radius: 14px; padding: .65rem .8rem; }
-  .seats :global(select) { margin-left: auto; padding: .35rem .6rem; border-radius: 10px; }
-  .seats :global(.colour) { width: 1rem; height: 1rem; border-radius: 50%; box-shadow: inset 0 -2px 3px rgb(0 0 0 / .3); }
-  .seats :global(.presence) { margin-left: auto; font-size: .85rem; }
-  .seats :global(select + .presence) { margin-left: 0; }
-  .seats :global(.presence.on) { color: light-dark(#1d7a47, #7fd6a2); }
-  .seats :global(.presence.off) { color: light-dark(#9a6510, #f0c56e); }
-  .seats :global(.bot) { color: var(--muted); }
-  .settings { display: flex; flex-wrap: wrap; gap: 1rem 1.4rem; margin-top: 1.1rem; }
-  .setting { display: grid; gap: .4rem; justify-items: start; }
-  .setting-label { font-size: .9rem; font-weight: 600; }
-  .segmented { display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 13px; background: var(--bg); }
-  .segmented label { position: relative; min-width: 2.9rem; padding: .45rem .8rem; border-radius: 10px; text-align: center; color: var(--muted); cursor: pointer; }
-  .segmented input { position: absolute; opacity: 0; pointer-events: none; }
-  .segmented label:has(input:checked) { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--fg); font-weight: 650; }
-  .segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .segmented label:has(input:disabled) { cursor: default; }
   .nearby-reply .field { margin-bottom: 1rem; }
   .status { margin-bottom: 0; min-height: 1.5em; }
   .status.error { padding: .8rem 1rem; border: 1px solid light-dark(#dcaa9d, #8a554b); border-radius: 14px; background: light-dark(#fff1ec, #35231f); color: light-dark(#7d3527, #ffcfbf); }

@@ -17,15 +17,29 @@ import { qrSvg, QrScanner } from './chowkaQr';
 type Colour = 'blue' | 'red' | 'yellow' | 'green';
 type Seat = { id: string; name: string; colour: Colour; ready: boolean };
 type Board = 5 | 7;
-type Lobby = { type: 'lobby'; seats: Seat[]; bots: number; board: Board; hostName?: string };
-type GamePlayer = { id: string; name: string; colour: Colour; level: 'hard' | null; style: 'balanced' };
-type GameConfig = { players: GamePlayer[]; board: Board };
+type Level = 'easy' | 'hard';
+type Style = 'balanced' | 'aggressive' | 'cautious' | 'builder' | 'racer';
+type Entry = 'home' | 'all' | 'each';
+type Computer = { level: Level; style: Style };
+// A colour with a person is theirs; a colour with no person may hold a computer.
+type Lobby = { type: 'lobby'; seats: Seat[]; computers: Partial<Record<Colour, Computer>>; board: Board; entry: Entry; hostName?: string };
+type GamePlayer = { id: string; name: string; colour: Colour; level: Level | null; style: Style };
+type GameConfig = { players: GamePlayer[]; board: Board; entry: Entry };
 type Snapshot = Record<string, unknown>;
 type Mode = 'online' | 'nearby';
 type SavedHost = { mode: Mode; code: string; key: string; self: string; name: string; lobby: Lobby; config: GameConfig | null; snapshot: Snapshot | null; time: number };
 type Data = Record<string, unknown>;
 
 const boardOf = (value: unknown): Board => value === 7 ? 7 : 5;
+const entryOf = (value: unknown): Entry => value === 'all' || value === 'each' ? value : 'home';
+const STYLES: { id: Style; name: string }[] = [
+  { id: 'balanced', name: 'Balanced' }, { id: 'aggressive', name: 'Aggressive' }, { id: 'cautious', name: 'Cautious' },
+  { id: 'builder', name: 'Builder' }, { id: 'racer', name: 'Racer' },
+];
+const computerOf = (value: unknown): Computer => {
+  const c = (value ?? {}) as Partial<Computer>;
+  return { level: c.level === 'hard' ? 'hard' : 'easy', style: STYLES.some((s) => s.id === c.style) ? c.style! : 'balanced' };
+};
 const colours: Colour[] = ['blue', 'red', 'yellow', 'green'];
 const colourPaint: Record<Colour, string> = { blue: '#3277cf', red: '#e54e38', yellow: '#f0b51e', green: '#38a65a' };
 const title = (colour: string) => colour[0].toUpperCase() + colour.slice(1);
@@ -38,7 +52,6 @@ const entryStatus = $('entry-status');
 const roomView = $('room');
 const status = $('status');
 const linkStateEl = $('link-state');
-const seatsList = $<HTMLOListElement>('seats');
 const requestsEl = $('requests');
 const radios = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)];
 const startButton = $<HTMLButtonElement>('start-game');
@@ -66,10 +79,25 @@ const pageBase = `${location.origin}/playroom/chowka-bhara/online/`;
 const HOST_TTL = 3 * 60 * 60_000;
 
 const evenTable = (players: number) => players === 2 || players === 4;
-const fitBots = (people: number, wanted: number) => {
-  const allowed = [3, 2, 1, 0].filter((n) => evenTable(people + n));
-  return allowed.length ? allowed.reduce((best, n) => Math.abs(n - wanted) < Math.abs(best - wanted) ? n : best) : 0;
-};
+// A new room: the host takes the first colour, computers fill the next `computers` seats.
+const newLobby = (computers: number): Lobby => ({
+  type: 'lobby', seats: [], board: 5, entry: 'home',
+  computers: Object.fromEntries(colours.slice(1, 1 + computers).map((c) => [c, { level: 'easy', style: 'balanced' }])),
+});
+// Lobbies from the host, or saved before computers had their own settings
+// (when the room only kept a count of hard computers).
+function lobbyOf(value: unknown): Lobby {
+  const raw = value as Partial<Lobby> & { bots?: number };
+  const seats = Array.isArray(raw.seats) ? raw.seats.filter((s) => colours.includes(s.colour)) : [];
+  const computers: Partial<Record<Colour, Computer>> = {};
+  if (raw.computers && typeof raw.computers === 'object') {
+    for (const c of colours) if (raw.computers[c] && !seats.some((s) => s.colour === c)) computers[c] = computerOf(raw.computers[c]);
+  } else if (typeof raw.bots === 'number') {
+    for (const c of colours.filter((c) => !seats.some((s) => s.colour === c)).slice(0, raw.bots)) computers[c] = { level: 'hard', style: 'balanced' };
+  }
+  return { type: 'lobby', seats, computers, board: boardOf(raw.board), entry: entryOf(raw.entry), hostName: raw.hostName };
+}
+const computerCount = () => Object.keys(lobby.computers).length;
 
 const relayBase = (() => {
   const local = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -93,7 +121,7 @@ let nearbyHost: NearbyHost | null = null;
 let nearbyGuest: NearbyGuest | null = null;
 let hostOnline = true;
 
-let lobby: Lobby = { type: 'lobby', seats: [], bots: 3, board: 5 };
+let lobby: Lobby = newLobby(3);
 let gameStarted = false;
 let gameReady = false;
 let gameConfig: GameConfig | null = null;
@@ -165,66 +193,87 @@ function forgetHost() {
 }
 
 // ---- Rendering the lobby ----
-function render() {
-  seatsList.replaceChildren();
-  const occupied = new Set(lobby.seats.map((s) => s.colour));
-  for (const seat of lobby.seats) {
-    const li = document.createElement('li');
-    const dot = document.createElement('span');
-    dot.className = 'colour';
-    dot.style.background = colourPaint[seat.colour];
-    const isHost = seat.id === (hosting ? self : (relay?.hostId || HOST_ID));
-    li.append(dot, document.createTextNode(`${seat.name}${seat.id === self ? ' (you)' : ''}${isHost ? ' · host' : ''}`));
-    if (seat.id === self) {
-      const select = document.createElement('select');
-      select.setAttribute('aria-label', 'Your colour');
-      for (const colour of colours) {
-        const option = new Option(title(colour), colour);
-        option.disabled = colour !== seat.colour && occupied.has(colour);
-        select.add(option);
-      }
-      select.value = seat.colour;
-      select.onchange = () => {
-        if (hosting) setColour(self, select.value as Colour);
-        else toHost({ type: 'colour', colour: select.value });
-      };
-      li.append(select);
+// The same seat tiles as playing on one device: a person, a computer with its
+// difficulty and personality, or an open seat waiting for a friend.
+const seatGrid = $('seat-grid');
+const SEAT_INK: Record<Colour, string> = { blue: '#fff', red: '#fff', yellow: '#2a1d00', green: '#fff' };
+const KIND_ICONS = {
+  computer: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="3.5"/><path d="M12 3v3M9 11v1.5M15 11v1.5M9.5 15.2h5"/></svg>',
+  off: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6" stroke-dasharray="2.4 2.2"/><path d="M4.8 20c.8-3.9 3.6-6 7.2-6s6.4 2.1 7.2 6" stroke-dasharray="2.4 2.2"/></svg>',
+};
+const KIND_NAMES = { computer: 'Computer', off: 'Open for a friend' };
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+const styleName = (style: Style) => STYLES.find((s) => s.id === style)!.name;
+
+function seatTile(colour: Colour, mine: Seat | undefined) {
+  const person = lobby.seats.find((s) => s.colour === colour);
+  const computer = lobby.computers[colour];
+  const kind = person ? 'human' : computer ? 'computer' : 'off';
+  const name = title(colour);
+  let top = '';
+  let body: string;
+  if (person) {
+    const isHost = person.id === (hosting ? self : (relay?.hostId || HOST_ID));
+    const who = [person.id === self ? 'you' : '', isHost ? 'host' : ''].filter(Boolean).join(' · ');
+    top = `<span class="seat-presence ${person.ready ? 'on' : 'off'}">${person.ready ? '● Here' : '○ Away'}</span>`;
+    body = `<span class="seat-who"><strong>${escapeHtml(person.name)}</strong>${who ? `<small>${who}</small>` : ''}</span>`;
+  } else {
+    if (hosting) {
+      top = `<div class="kind-switch" role="radiogroup" aria-label="${name} seat">${(['off', 'computer'] as const).map((k) =>
+        `<label title="${KIND_NAMES[k]}"><input type="radio" name="kind-${colour}" value="${k}" ${k === kind ? 'checked' : ''} aria-label="${name}: ${KIND_NAMES[k]}"/>${KIND_ICONS[k]}</label>`).join('')}</div>`;
     }
-    const presence = document.createElement('span');
-    presence.className = `presence ${seat.ready ? 'on' : 'off'}`;
-    presence.textContent = seat.ready ? '● Here' : '○ Away';
-    li.append(presence);
-    seatsList.append(li);
+    if (computer && hosting) {
+      body = `<div class="mini-seg" role="radiogroup" aria-label="${name} computer difficulty">${(['easy', 'hard'] as Level[]).map((l) =>
+        `<label><input type="radio" name="level-${colour}" value="${l}" ${l === computer.level ? 'checked' : ''}/><span>${l === 'easy' ? 'Easy' : 'Hard'}</span></label>`).join('')}</div>
+        <select class="seat-style" name="style-${colour}" aria-label="${name} computer personality">${STYLES.map((style) =>
+          `<option value="${style.id}"${style.id === computer.style ? ' selected' : ''}>${style.name}</option>`).join('')}</select>`;
+    } else if (computer) {
+      body = `<span class="seat-who"><strong>Computer</strong><small>${computer.level === 'hard' ? 'Hard' : 'Easy'} · ${styleName(computer.style)}</small></span>`;
+    } else {
+      body = '<span class="seat-empty">Open for a friend</span>';
+    }
+    if (mine && !gameStarted) body += `<button type="button" class="seat-sit" data-sit="${colour}">Sit here</button>`;
   }
-  const available = colours.filter((colour) => !occupied.has(colour));
-  for (const colour of available.slice(0, lobby.bots)) {
-    const li = document.createElement('li');
-    const dot = document.createElement('span');
-    dot.className = 'colour';
-    dot.style.background = colourPaint[colour];
-    const label = document.createElement('span');
-    label.className = 'bot';
-    label.textContent = `${title(colour)} · computer`;
-    li.append(dot, label);
-    seatsList.append(li);
-  }
-  for (const radio of radios('bots')) {
-    const allowed = evenTable(Number(radio.value) + lobby.seats.length);
-    radio.checked = Number(radio.value) === lobby.bots;
-    radio.disabled = !hosting || !allowed;
-    radio.closest('label')!.hidden = !allowed;
-  }
+  return `<div class="seat-tile ${kind}" style="--seat: ${colourPaint[colour]}; --seat-ink: ${SEAT_INK[colour]}">
+    <div class="seat-top"><span class="seat-pawn"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#pawn-${colour}"/></svg></span>${top}</div>
+    <div class="seat-body">${body}</div>
+  </div>`;
+}
+
+function render() {
+  const mine = lobby.seats.find((s) => s.id === self);
+  // Keep a host's open personality menu from being rebuilt under their finger.
+  const focused = document.activeElement instanceof HTMLElement && seatGrid.contains(document.activeElement)
+    ? (document.activeElement as HTMLInputElement).name : '';
+  seatGrid.innerHTML = colours.map((colour) => seatTile(colour, mine)).join('');
+  if (focused) seatGrid.querySelector<HTMLElement>(`[name="${focused}"]:checked, select[name="${focused}"]`)?.focus();
+  const total = lobby.seats.length + computerCount();
+  const valid = evenTable(total);
+  const pill = $('player-count');
+  pill.textContent = valid ? `${total} players` : `${total} player${total === 1 ? '' : 's'} · need 2 or 4`;
+  pill.classList.toggle('warn', !valid);
+  $('style-guide').hidden = computerCount() === 0;
   for (const radio of radios('board')) {
     radio.checked = Number(radio.value) === boardOf(lobby.board);
     radio.disabled = !hosting;
   }
-  $('board-note').textContent = boardOf(lobby.board) === 7 ? 'Three rings and six pawns each.' : 'The classic board, four pawns each.';
-  $('bot-control').hidden = !hosting;
+  for (const radio of radios('entry')) {
+    radio.checked = radio.value === entryOf(lobby.entry);
+    radio.disabled = !hosting;
+  }
+  const seven = boardOf(lobby.board) === 7;
+  const bonus = seven ? '6 or 12' : '4 or 8';
+  const all = seven ? 'six' : 'four';
+  document.querySelectorAll('.bonus-pair').forEach((el) => { el.textContent = bonus; });
+  $('entry-hint').textContent = lobby.entry === 'all' ? `Spend one ${bonus} to bring all ${all} pawns in.`
+    : lobby.entry === 'each' ? `Spend a ${bonus} for each pawn you bring in.`
+    : `All ${all} pawns begin on your home square.`;
+  $('seats-section').classList.toggle('guest', !hosting);
   $('guest-note').hidden = hosting;
   startButton.hidden = !hosting || gameStarted;
   const waitingOn = lobby.seats.filter((s) => !s.ready).map((s) => s.name);
-  startButton.disabled = !evenTable(lobby.seats.length + lobby.bots) || waitingOn.length > 0;
-  startButton.title = waitingOn.length ? `Waiting for ${waitingOn.join(', ')}` : '';
+  startButton.disabled = !valid || waitingOn.length > 0;
+  startButton.title = waitingOn.length ? `Waiting for ${waitingOn.join(', ')}` : valid ? '' : 'Two or four players in all';
   for (const [, row] of requests) {
     const accept = row.querySelector<HTMLButtonElement>('.accept');
     if (accept) accept.disabled = lobby.seats.length >= 4 || gameStarted;
@@ -239,21 +288,29 @@ function broadcast() {
   }
 }
 
+// A person moving onto a computer's colour swaps seats with it.
 function setColour(id: string, colour: Colour) {
   if (!colours.includes(colour) || lobby.seats.some((s) => s.id !== id && s.colour === colour)) return;
   const seat = lobby.seats.find((s) => s.id === id);
-  if (seat) { seat.colour = colour; broadcast(); }
+  if (!seat || seat.colour === colour) return;
+  const computer = lobby.computers[colour];
+  delete lobby.computers[colour];
+  if (computer) lobby.computers[seat.colour] = computer;
+  seat.colour = colour;
+  broadcast();
 }
 
 // ---- Host: people arriving and leaving ----
 function seatFor(id: string, name?: string) {
   let seat = lobby.seats.find((s) => s.id === id);
   if (!seat && !gameStarted) {
-    const colour = colours.find((c) => !lobby.seats.some((s) => s.colour === c));
+    // An open seat first; if there is none, a friend takes a computer's place.
+    const free = colours.filter((c) => !lobby.seats.some((s) => s.colour === c));
+    const colour = free.find((c) => !lobby.computers[c]) ?? free.at(-1);
     if (!colour) return null;
+    delete lobby.computers[colour];
     seat = { id, name: name || 'Player', colour, ready: false };
     lobby.seats.push(seat);
-    lobby.bots = fitBots(lobby.seats.length, lobby.bots);
   }
   if (seat && name) seat.name = name;
   return seat ?? null;
@@ -282,7 +339,7 @@ function peerUp(id: string, name?: string) {
   seat.ready = true;
   if (gameStarted && gameConfig) {
     offline.delete(id);
-    sendTo(id, { type: 'start', players: gameConfig.players, board: gameConfig.board, hostName: cleanName() });
+    sendTo(id, { type: 'start', players: gameConfig.players, board: gameConfig.board, entry: gameConfig.entry, hostName: cleanName() });
     sendCatchup(id);
     if (offline.size) sendTo(id, { type: 'pause', name: offlineNames() });
     else resumeMatch();
@@ -303,7 +360,6 @@ function peerDown(id: string, name?: string) {
 function removeSeat(id: string) {
   if (gameStarted) { markOffline(id); return; }
   lobby.seats = lobby.seats.filter((s) => s.id !== id);
-  lobby.bots = fitBots(lobby.seats.length, lobby.bots);
   broadcast();
 }
 
@@ -411,7 +467,7 @@ $<HTMLButtonElement>('continue-bot').onclick = () => {
 };
 $<HTMLButtonElement>('restart-bot').onclick = () => {
   if (!replaceMissingWithBots() || !gameConfig) return;
-  tellGuests({ type: 'restart', players: gameConfig.players, board: gameConfig.board });
+  tellGuests({ type: 'restart', players: gameConfig.players, board: gameConfig.board, entry: gameConfig.entry });
   openGame(gameConfig, { restart: true });
 };
 
@@ -454,14 +510,14 @@ function openGame(config: GameConfig, opts: { restart?: boolean; restore?: Snaps
 
 startButton.onclick = () => {
   if (!hosting || gameStarted || startButton.disabled) return;
-  const people = lobby.seats.map((seat) => ({ id: seat.id, name: seat.name, colour: seat.colour, level: null, style: 'balanced' as const }));
-  const used = new Set(people.map((seat) => seat.colour));
-  const bots = colours.filter((colour) => !used.has(colour)).slice(0, lobby.bots)
-    .map((colour) => ({ id: '', name: title(colour), colour, level: 'hard' as const, style: 'balanced' as const }));
-  const config: GameConfig = { players: [...people, ...bots], board: boardOf(lobby.board) };
+  // People first, then the computers, as on one device.
+  const people: GamePlayer[] = lobby.seats.map((seat) => ({ id: seat.id, name: seat.name, colour: seat.colour, level: null, style: 'balanced' }));
+  const computers: GamePlayer[] = colours.filter((colour) => lobby.computers[colour] && !lobby.seats.some((s) => s.colour === colour))
+    .map((colour) => ({ id: '', name: title(colour), colour, ...lobby.computers[colour]! }));
+  const config: GameConfig = { players: [...people, ...computers], board: boardOf(lobby.board), entry: entryOf(lobby.entry) };
   if (!evenTable(config.players.length)) return;
   relay?.lock(true);
-  tellGuests({ type: 'start', players: config.players, board: config.board, hostName: cleanName() });
+  tellGuests({ type: 'start', players: config.players, board: config.board, entry: config.entry, hostName: cleanName() });
   openGame(config);
 };
 
@@ -470,7 +526,7 @@ window.addEventListener('message', (event) => {
   if (event.data.type === 'ready' && gameStarted && gameConfig) {
     gameReady = true;
     frame.contentWindow?.postMessage({ source: 'chowka-online', type: 'init', hosting, self, players: gameConfig.players,
-      board: gameConfig.board, restore: hosting ? restoreSnapshot : null }, location.origin);
+      board: gameConfig.board, entry: gameConfig.entry ?? 'home', restore: hosting ? restoreSnapshot : null }, location.origin);
     restoreSnapshot = null;
     for (const message of frameQueue.splice(0)) frame.contentWindow?.postMessage({ source: 'chowka-online', ...message }, location.origin);
     if (hosting && offline.size) postFrame({ type: 'pause' });
@@ -498,9 +554,9 @@ window.addEventListener('message', (event) => {
 function onGuestData(data: Data) {
   if (typeof data.hostName === 'string') hostName = data.hostName.slice(0, 24);
   if (data.type === 'start' && Array.isArray(data.players)) {
-    openGame({ players: data.players as GamePlayer[], board: boardOf(data.board) });
+    openGame({ players: data.players as GamePlayer[], board: boardOf(data.board), entry: entryOf(data.entry) });
   } else if (data.type === 'restart' && Array.isArray(data.players)) {
-    openGame({ players: data.players as GamePlayer[], board: boardOf(data.board) }, { restart: true });
+    openGame({ players: data.players as GamePlayer[], board: boardOf(data.board), entry: entryOf(data.entry) }, { restart: true });
   } else if (data.type === 'pause' && gameStarted) {
     showAlert(`${String(data.name ?? 'A player')} is away. The match is paused until they're back.`, null);
     postFrame({ type: 'pause' });
@@ -508,15 +564,15 @@ function onGuestData(data: Data) {
     clearAlert();
     postFrame({ type: 'resume' });
   } else if (data.type === 'players' && gameStarted && Array.isArray(data.players)) {
-    gameConfig = { players: data.players as GamePlayer[], board: gameConfig?.board ?? 5 };
+    gameConfig = { players: data.players as GamePlayer[], board: gameConfig?.board ?? 5, entry: gameConfig?.entry ?? 'home' };
     postFrame({ type: 'players', players: gameConfig.players });
   } else if (data.type === 'snapshot' && gameStarted) {
     postFrame({ type: 'snapshot', snapshot: data.snapshot });
   } else if (data.type === 'end' && gameStarted) {
     endMatch(`${hostName} ended the match.`);
-  } else if (data.type === 'lobby' && Array.isArray(data.seats) && typeof data.bots === 'number') {
+  } else if (data.type === 'lobby' && Array.isArray(data.seats)) {
     const first = !lobby.seats.some((s) => s.id === self);
-    lobby = data as Lobby;
+    lobby = lobbyOf(data);
     render();
     if (!gameStarted && first) say('You are in. Pick your colour; the host starts the game.');
   }
@@ -563,7 +619,7 @@ function resetToEntry(message = '', error = false) {
   nearbyGuest?.stop(); nearbyGuest = null;
   stopScanner();
   mode = null; hosting = false; self = ''; code = '';
-  lobby = { type: 'lobby', seats: [], bots: 3, board: 5 };
+  lobby = newLobby(3);
   for (const id of [...requests.keys()]) clearRequest(id);
   if (gameStarted) { gameStarted = false; frame.src = 'about:blank'; }
   $('match').hidden = true;
@@ -648,7 +704,7 @@ function hostOnlineRoom(roomCode: string, key: string, create: boolean) {
 
 $<HTMLButtonElement>('create').onclick = () => {
   store.set('chowka-name', cleanName());
-  lobby = { type: 'lobby', seats: [], bots: 3, board: 5 };
+  lobby = newLobby(3);
   hostOnlineRoom(newCode(), hexKey(), true);
 };
 
@@ -695,7 +751,7 @@ function joinOnline(roomCode: string) {
   mode = 'online'; hosting = false; code = roomCode;
   history.replaceState(null, '', `#room=${code}`);
   $('room-code').textContent = prettyCode(code);
-  lobby = { type: 'lobby', seats: [], bots: 0, board: 5 };
+  lobby = newLobby(0);
   showRoom('online-guest');
   say('Connecting to the room…');
   relay = new RelayLink({ base: relayBase, code, role: 'guest', key: guestKeyFor(code), name: cleanName(), create: false }, {
@@ -789,7 +845,7 @@ async function hostNearby(room: string, restored = false) {
 
 $<HTMLButtonElement>('nearby-host').onclick = () => {
   store.set('chowka-name', cleanName());
-  lobby = { type: 'lobby', seats: [], bots: 3, board: 5 };
+  lobby = newLobby(3);
   hostNearby(randomId(4));
 };
 
@@ -856,7 +912,7 @@ async function joinNearby(payload: string) {
   history.replaceState(null, '', location.pathname);
   self = nearbyGuestId(code);
   if (!rejoin) {
-    lobby = { type: 'lobby', seats: [], bots: 0, board: 5 };
+    lobby = newLobby(0);
     showRoom('nearby-guest');
   }
   $('reply-host').textContent = hostName;
@@ -939,8 +995,31 @@ $<HTMLButtonElement>('leave').onclick = () => {
 };
 
 // ---- Lobby controls ----
-$('bots').addEventListener('change', (event) => {
-  if (hosting) { lobby.bots = Number((event.target as HTMLInputElement).value); broadcast(); }
+// New computers start with the difficulty and personality the host picked last.
+let lastComputer: Computer = { level: 'easy', style: 'balanced' };
+seatGrid.addEventListener('change', (event) => {
+  const input = event.target as HTMLInputElement | HTMLSelectElement;
+  const [field, colour] = input.name.split('-') as [string, Colour];
+  if (!hosting || gameStarted || !colours.includes(colour) || lobby.seats.some((s) => s.colour === colour)) return;
+  if (field === 'kind') {
+    if (input.value === 'computer') lobby.computers[colour] = { ...lastComputer };
+    else delete lobby.computers[colour];
+  } else if (field === 'level' && lobby.computers[colour]) {
+    lobby.computers[colour] = lastComputer = { ...lobby.computers[colour]!, level: input.value === 'hard' ? 'hard' : 'easy' };
+  } else if (field === 'style' && lobby.computers[colour]) {
+    lobby.computers[colour] = lastComputer = { ...lobby.computers[colour]!, style: computerOf({ style: input.value }).style };
+  }
+  broadcast();
+});
+seatGrid.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-sit]');
+  if (!button || gameStarted) return;
+  const colour = button.dataset.sit as Colour;
+  if (hosting) setColour(self, colour);
+  else toHost({ type: 'colour', colour });
+});
+$('entry-rule').addEventListener('change', (event) => {
+  if (hosting) { lobby.entry = entryOf((event.target as HTMLInputElement).value); broadcast(); }
 });
 $('board').addEventListener('change', (event) => {
   if (hosting) { lobby.board = boardOf(Number((event.target as HTMLInputElement).value)); broadcast(); }
@@ -984,11 +1063,12 @@ function restoreHost(m: Mode, roomCode: string) {
   const saved = store.get<SavedHost>(savedKey(m, roomCode));
   if (!saved || Date.now() - saved.time > HOST_TTL) return false;
   if (saved.name && !nameInput.value) nameInput.value = saved.name;
-  lobby = { ...saved.lobby, seats: saved.lobby.seats.map((s) => ({ ...s, ready: false })) };
+  lobby = lobbyOf(saved.lobby);
+  lobby.seats = lobby.seats.map((s) => ({ ...s, ready: false }));
   code = roomCode;
   if (saved.config) {
     hosting = true; mode = m; self = saved.self;
-    openGame(saved.config, { restore: saved.snapshot });
+    openGame({ ...saved.config, entry: entryOf(saved.config.entry) }, { restore: saved.snapshot });
     // Everyone else counts as away until their link says they are back.
     for (const player of saved.config.players) if (player.id && player.id !== saved.self) markOffline(player.id);
   }

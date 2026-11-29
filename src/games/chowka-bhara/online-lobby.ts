@@ -1,5 +1,5 @@
 // Chowka Bhara with friends: the lobby and match session, the page script of
-// /playroom/chowka-bhara/online/ (src/pages/playroom/chowka-bhara/online.astro).
+// /playroom/chowka-bhara/online/ (PlayWithFriends.astro).
 // It has no exports; it wires up that page's markup by element id.
 //
 // Every phone runs the game page in an iframe (?online=1). The host's frame

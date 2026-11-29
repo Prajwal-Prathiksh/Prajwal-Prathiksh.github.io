@@ -1,12 +1,12 @@
 ---
-// The Playroom index (/playroom/): a card per game from src/data/games.ts, the install guide, and
+// The Playroom index (/playroom/): a card per game from src/games/catalog.ts, the install guide, and
 // a button that clears every saved score (src/shared/scores.ts). CowrieSprite is included once
 // here for the cowrie shells some card pictures use.
 import Base from '../../layouts/Base.astro';
 import CowrieSprite from '../../components/CowrieSprite.astro';
-import GameThumb from '../../components/GameThumb.astro';
+import GameThumb from '../../games/GameThumb.astro';
 import InstallGuide from '../../components/InstallGuide.astro';
-import { games } from '../../data/games';
+import { games } from '../../games/catalog';
 ---
 
 <Base wide title="Playroom" description="Small games by Prajwal Prathiksh: heritage board games from Karnataka, puzzles and word games. They run in your browser and work offline.">

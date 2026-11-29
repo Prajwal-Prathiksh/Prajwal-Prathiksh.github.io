@@ -7,28 +7,10 @@
  */
 export const games = [
   {
-    slug: 'filmi-phuljhadi',
-    name: 'Filmi Phuljhadi',
-    blurb: 'Guess the movie from emojis. Bollywood, Hollywood and a little Diwali drama.',
-    meta: 'Solo or teams · 30 movies',
-  },
-  {
-    slug: 'logo-lagaan',
-    name: 'Logo Lagaan',
-    blurb: 'A Diwali memory game. Three versions, one original. Can you spot the original?',
-    meta: 'Solo or a whole party · 20 rounds',
-  },
-  {
     slug: 'chowka-bhara',
     name: 'Chowka Bhara',
     blurb: 'The cowrie-shell race game, chalked on a red-oxide floor. Classic 5×5 or the bigger 7×7 board.',
     meta: '2 or 4 players · online, nearby or vs computer',
-  },
-  {
-    slug: 'ali-guli-mane',
-    name: 'Ali Guli Mane',
-    blurb: 'Seed-sowing on a wooden board with cowrie shells, from Karnataka.',
-    meta: '2 players · friend or computer',
   },
   {
     slug: 'four-in-a-row',
@@ -41,6 +23,12 @@ export const games = [
     name: 'Peg Solitaire',
     blurb: 'The 17th-century puzzle on an English or a French board. Leave one peg.',
     meta: 'Solo · with hints',
+  },
+  {
+    slug: 'ali-guli-mane',
+    name: 'Ali Guli Mane',
+    blurb: 'Seed-sowing on a wooden board with cowrie shells, from Karnataka.',
+    meta: '2 players · friend or computer',
   },
   {
     slug: 'wordling',
@@ -59,5 +47,17 @@ export const games = [
     name: 'Tic-tac-toe',
     blurb: 'The classic, against the computer or a friend.',
     meta: '1–2 players',
+  },
+  {
+    slug: 'filmi-phuljhadi',
+    name: 'Filmi Phuljhadi',
+    blurb: 'Guess the movie from emojis. Bollywood, Hollywood and a little Diwali drama.',
+    meta: 'Solo or teams · 30 movies',
+  },
+  {
+    slug: 'logo-lagaan',
+    name: 'Logo Lagaan',
+    blurb: 'A Diwali memory game. Three versions, one original. Can you spot the original?',
+    meta: 'Solo or a whole party · 20 rounds',
   },
 ];

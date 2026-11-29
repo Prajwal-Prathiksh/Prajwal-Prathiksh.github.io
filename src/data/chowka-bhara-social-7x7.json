@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "offerThreat": 55,
+  "leadBase": 10,
+  "peaceDanger": 6,
+  "runaway": 40,
+  "dealMargin": 0.01,
+  "trustMin": 0.36,
+  "allyWeight": 0.08,
+  "targetWeight": 0.12,
+  "targetHit": 8,
+  "betrayCost": 55,
+  "vengeance": 3
+}

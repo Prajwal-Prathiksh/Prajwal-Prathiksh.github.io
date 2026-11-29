@@ -81,6 +81,10 @@ export interface Board {
   key(sq: Square): number;
   isSafe(sq: Square): boolean;
   ringOf(index: number): number; // 0 for the outer ring; the centre is past the last ring
+  // Lookup tables for the engine's hot loops: the square key of every path
+  // index for every seat, and which square keys are safe.
+  pathKeys: readonly Int16Array[];
+  safeKeys: Uint8Array;
 }
 
 // The squares of one ring, anticlockwise on screen from its bottom-left corner.
@@ -166,6 +170,8 @@ function makeBoard(size: BoardSize): Board {
     square: (seat, index) => paths[seat][index],
     key,
     isSafe: (sq) => safeKeys.has(key(sq)),
+    pathKeys: paths.map((p) => Int16Array.from(p, key)),
+    safeKeys: Uint8Array.from({ length: size * size }, (_, k) => safeKeys.has(k) ? 1 : 0),
     ringOf: (index) => index >= home ? rings : ringStarts.findLastIndex((s) => index >= s),
   };
 }
@@ -200,11 +206,14 @@ export function newGame(seats: Seat[], entry: EntryMode = 'each', size: BoardSiz
   };
 }
 
-const clone = (s: State): State => ({
-  entry: s.entry,
-  size: s.size,
-  players: s.players.map((p) => ({ ...p, pawns: [...p.pawns], partner: [...p.partner] })),
-});
+const clone = (s: State): State => {
+  const players = new Array(s.players.length);
+  for (let i = 0; i < players.length; i++) {
+    const p = s.players[i];
+    players[i] = { seat: p.seat, pawns: p.pawns.slice(), partner: p.partner.slice(), hasHit: p.hasHit };
+  }
+  return { entry: s.entry, size: s.size, players };
+};
 
 export const isPotentialPair = (s: State, player: number, pawn: number) =>
   s.players[player].partner[pawn] !== SOLO && s.players[player].pawns[pawn] === boardOf(s).pairSquare;
@@ -214,75 +223,102 @@ export const isPaired = (s: State, player: number, pawn: number) => {
   return s.players[player].partner[pawn] !== SOLO && pos > b.pairSquare && pos < b.home;
 };
 
-interface Occupant extends Hit {
-  paired: boolean;
-}
+// Who stands where, as bitmasks: bit player * 6 + pawn. cells[k] holds the
+// pawns on square k, paired the pawns in a committed pair. Hits, blocking and
+// sharing are then a few bit operations; the search and the features ask
+// these questions for every move they consider.
+interface Occupancy { cells: Uint32Array; paired: number }
+const PAWN_BITS = 6;
+const playerMask = (player: number) => ((1 << PAWN_BITS) - 1) << (player * PAWN_BITS);
+const pawnBit = (player: number, pawn: number) => 1 << (player * PAWN_BITS + pawn);
 
-// Who stands on each board square. The AI asks this of the same position many
-// times over (every throw value, for every player), so it is worked out once per
-// state. A state is never changed after moves have been asked of it: apply()
-// always builds a new one.
-const occupancyCache = new WeakMap<State, Map<number, Occupant[]>>();
-function occupancy(s: State) {
+// Worked out once per state. A state is never changed after moves have been
+// asked of it: apply() always builds a new one.
+const occupancyCache = new WeakMap<State, Occupancy>();
+function occupancy(s: State): Occupancy {
   const cached = occupancyCache.get(s);
   if (cached) return cached;
   const b = boardOf(s);
-  const map = new Map<number, Occupant[]>();
-  s.players.forEach((p, player) =>
-    p.pawns.forEach((pos, pawn) => {
-      if (pos < 0 || pos === b.home) return;
-      const k = b.key(b.square(p.seat, pos));
-      if (!map.has(k)) map.set(k, []);
-      map.get(k)!.push({ player, pawn, paired: isPaired(s, player, pawn) });
-    }),
-  );
-  occupancyCache.set(s, map);
-  return map;
+  const cells = new Uint32Array(b.size * b.size);
+  let paired = 0;
+  for (let player = 0; player < s.players.length; player++) {
+    const p = s.players[player];
+    const keys = b.pathKeys[p.seat];
+    for (let pawn = 0; pawn < p.pawns.length; pawn++) {
+      const pos = p.pawns[pawn];
+      if (pos < 0 || pos === b.home) continue;
+      const bit = pawnBit(player, pawn);
+      cells[keys[pos]] |= bit;
+      if (p.partner[pawn] !== SOLO && pos > b.pairSquare) paired |= bit;
+    }
+  }
+  const occ = { cells, paired };
+  occupancyCache.set(s, occ);
+  return occ;
 }
 
-const opponents = (b: Board, occ: Map<number, Occupant[]>, sq: Square, player: number) =>
-  b.isSafe(sq) ? [] : (occ.get(b.key(sq)) ?? []).filter((o) => o.player !== player);
+/** Bits of the pawns a move by `player` to path index `to` would send home. */
+function hitBits(b: Board, occ: Occupancy, seat: Seat, player: number, to: number, pair: boolean): number {
+  if (to <= 0 || to >= b.home) return 0;
+  const key = b.pathKeys[seat][to];
+  if (b.safeKeys[key]) return 0;
+  const others = occ.cells[key] & ~playerMask(player);
+  // A pair takes out a pair. A single takes out every lone pawn on the square.
+  return pair ? others & occ.paired : others & ~occ.paired;
+}
 
-function tryMove(s: State, occ: Map<number, Occupant[]>, player: number, pawns: number[], value: number): Move | null {
-  const b = boardOf(s);
-  const p = s.players[player];
-  const from = p.pawns[pawns[0]];
-  if (from === b.home) return null;
-  if (from === WAITING) {
-    return pawns.length === 1 && isBonus(b, value)
-      ? { player, pawns: s.entry === 'all' ? p.pawns.map((_, i) => i) : pawns, value, steps: 0, from, to: 0 }
-      : null;
+function bitsToHits(bits: number): Hit[] {
+  const hits: Hit[] = [];
+  for (let bit = 0; bits; bit++, bits >>>= 1) {
+    if (bits & 1) hits.push({ player: Math.floor(bit / PAWN_BITS), pawn: bit % PAWN_BITS });
   }
-  const pair = pawns.length === 2;
-  if (pair && value % 2) return null; // a pair needs an even throw
+  return hits;
+}
+
+// Is moving pawn `a` (or the pair a+b, b >= 0) with `value` legal? Returns the
+// destination path index, or -1 if not. Allocates nothing: the search and the
+// features ask this for every pawn, player and throw at every position.
+function checkMove(s: State, occ: Occupancy, player: number, a: number, b: number, value: number): number {
+  const board = boardOf(s);
+  const p = s.players[player];
+  const from = p.pawns[a];
+  if (from === board.home) return -1;
+  if (from === WAITING) return b < 0 && isBonus(board, value) ? 0 : -1;
+  const pair = b >= 0;
+  if (pair && value % 2) return -1; // a pair needs an even throw
   // A pair splits only on the square where it formed.
-  if (!pair && p.partner[pawns[0]] !== SOLO && from !== b.pairSquare) return null;
-  const steps = pair ? value / 2 : value;
-  const to = from + steps;
-  if (to > b.home) return null; // the centre needs an exact throw
-  if (!p.hasHit && to > b.lastOuter) return null; // the inner rings open after a first hit
+  if (!pair && p.partner[a] !== SOLO && from !== board.pairSquare) return -1;
+  const to = from + (pair ? value / 2 : value);
+  if (to > board.home) return -1; // the centre needs an exact throw
+  if (!p.hasHit && to > board.lastOuter) return -1; // the inner rings open after a first hit
+  const keys = board.pathKeys[p.seat];
 
   // Own pawns may share safe squares or an inner square two at a time.
   // Singles may join a friendly pair; a pair may join friendly singles.
-  if (to !== b.home) {
-    const sq = b.square(p.seat, to);
-    const mine = (occ.get(b.key(sq)) ?? []).filter((o) => o.player === player && !pawns.includes(o.pawn));
-    const friendlyShare = to >= b.pairSquare && (pair
-      ? mine.every((o) => !o.paired)
-      : mine.length === 1 || mine.some((o) => o.paired));
-    if (mine.length && !b.isSafe(sq) && !friendlyShare) return null;
+  if (to !== board.home && !board.safeKeys[keys[to]]) {
+    const moving = pawnBit(player, a) | (pair ? pawnBit(player, b) : 0);
+    const mine = occ.cells[keys[to]] & playerMask(player) & ~moving;
+    if (mine) {
+      const minePaired = (mine & occ.paired) !== 0;
+      const one = (mine & (mine - 1)) === 0;
+      if (!(to >= board.pairSquare && (pair ? !minePaired : one || minePaired))) return -1;
+    }
   }
 
   if (!pair) {
     // An opposing single must land on a committed pair before passing it.
     // A friendly single can land on or pass its own pair freely.
-    for (let i = from + 1; i < to; i++) {
-      if (opponents(b, occ, b.square(p.seat, i), player).some((o) => o.paired)) return null;
+    const enemyPairs = occ.paired & ~playerMask(player);
+    if (enemyPairs) {
+      for (let i = from + 1; i < to; i++) {
+        const key = keys[i];
+        if (!board.safeKeys[key] && occ.cells[key] & enemyPairs) return -1;
+      }
     }
   }
   // A pair may land anywhere inside the outer ring: it hits only a pair there and
   // simply shares the square with any lone pawns.
-  return { player, pawns, value, steps, from, to };
+  return to;
 }
 
 export function legalMoves(s: State, player: number, value: number): Move[] {
@@ -290,21 +326,100 @@ export function legalMoves(s: State, player: number, value: number): Move[] {
   const p = s.players[player];
   const moves: Move[] = [];
   let waitingTried = false;
-  p.pawns.forEach((pos, pawn) => {
-    if (pos === WAITING) {
-      if (waitingTried) return; // waiting pawns are interchangeable
+  for (let pawn = 0; pawn < p.pawns.length; pawn++) {
+    const from = p.pawns[pawn];
+    if (from === WAITING) {
+      if (waitingTried) continue; // waiting pawns are interchangeable
       waitingTried = true;
     }
-    const m = tryMove(s, occ, player, [pawn], value);
-    if (m) moves.push(m);
-  });
-  p.partner.forEach((b, a) => {
-    if (b > a) {
-      const m = tryMove(s, occ, player, [a, b], value);
-      if (m) moves.push(m);
-    }
-  });
+    const to = checkMove(s, occ, player, pawn, -1, value);
+    if (to < 0) continue;
+    moves.push(from === WAITING
+      ? { player, pawns: s.entry === 'all' ? p.pawns.map((_, i) => i) : [pawn], value, steps: 0, from, to: 0 }
+      : { player, pawns: [pawn], value, steps: value, from, to });
+  }
+  for (let a = 0; a < p.partner.length; a++) {
+    const b = p.partner[a];
+    if (b <= a) continue;
+    const to = checkMove(s, occ, player, a, b, value);
+    if (to >= 0) moves.push({ player, pawns: [a, b], value, steps: value / 2, from: p.pawns[a], to });
+  }
   return moves;
+}
+
+/**
+ * Visits every legal move of `player` with `value` (waiting pawns once, as in
+ * legalMoves) without building it: destination, steps, pawns moved, and the
+ * hit pawns as bits (player * 6 + pawn).
+ */
+export function scanMoves(s: State, player: number, value: number,
+  visit: (to: number, steps: number, pawns: number, hits: number) => void): void {
+  const occ = occupancy(s);
+  const board = boardOf(s);
+  const p = s.players[player];
+  let waitingTried = false;
+  for (let pawn = 0; pawn < p.pawns.length; pawn++) {
+    const from = p.pawns[pawn];
+    if (from === WAITING) {
+      if (waitingTried) continue;
+      waitingTried = true;
+    }
+    const to = checkMove(s, occ, player, pawn, -1, value);
+    if (to < 0) continue;
+    if (from === WAITING) visit(0, 0, s.entry === 'all' ? p.pawns.length : 1, 0);
+    else visit(to, value, 1, hitBits(board, occ, p.seat, player, to, false));
+  }
+  for (let a = 0; a < p.partner.length; a++) {
+    const b = p.partner[a];
+    if (b <= a) continue;
+    const to = checkMove(s, occ, player, a, b, value);
+    if (to >= 0) visit(to, value / 2, 2, hitBits(board, occ, p.seat, player, to, true));
+  }
+}
+
+/** Bit layout of scanMoves' hits: the player and pawn behind each bit. */
+export const HIT_BITS_PER_PLAYER = PAWN_BITS;
+
+/** legalMoves(s, player, value).length, without building the moves. */
+export function moveCount(s: State, player: number, value: number): number {
+  const occ = occupancy(s);
+  const p = s.players[player];
+  let count = 0;
+  let waitingTried = false;
+  for (let pawn = 0; pawn < p.pawns.length; pawn++) {
+    if (p.pawns[pawn] === WAITING) {
+      if (waitingTried) continue;
+      waitingTried = true;
+    }
+    if (checkMove(s, occ, player, pawn, -1, value) >= 0) count++;
+  }
+  for (let a = 0; a < p.partner.length; a++) {
+    const b = p.partner[a];
+    if (b > a && checkMove(s, occ, player, a, b, value) >= 0) count++;
+  }
+  return count;
+}
+
+/** The players some legal move of `player` with `value` would hit, as a bitmask of player numbers. */
+export function victimMask(s: State, player: number, value: number): number {
+  const occ = occupancy(s);
+  const board = boardOf(s);
+  const p = s.players[player];
+  let bits = 0;
+  for (let pawn = 0; pawn < p.pawns.length; pawn++) {
+    if (p.pawns[pawn] === WAITING) continue; // entering never hits
+    const to = checkMove(s, occ, player, pawn, -1, value);
+    if (to > 0) bits |= hitBits(board, occ, p.seat, player, to, false);
+  }
+  for (let a = 0; a < p.partner.length; a++) {
+    const b = p.partner[a];
+    if (b <= a) continue;
+    const to = checkMove(s, occ, player, a, b, value);
+    if (to > 0) bits |= hitBits(board, occ, p.seat, player, to, true);
+  }
+  let victims = 0;
+  for (let q = 0; bits; q++, bits >>>= PAWN_BITS) if (bits & ((1 << PAWN_BITS) - 1)) victims |= 1 << q;
+  return victims;
 }
 
 // legalMoves lists every pawn so you can tap any of them. For search, pawns
@@ -314,13 +429,39 @@ export function legalMoves(s: State, player: number, value: number): Move[] {
 // per ply.
 export function distinctMoves(s: State, player: number, value: number): Move[] {
   const p = s.players[player];
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   return legalMoves(s, player, value).filter((m) => {
-    const key = `${m.pawns.length}:${m.from}:${m.pawns.length === 1 && p.partner[m.pawns[0]] !== SOLO ? 'split' : ''}`;
+    const key = (m.from + 2) * 4 + (m.pawns.length === 2 ? 2 : 0) + (m.pawns.length === 1 && p.partner[m.pawns[0]] !== SOLO ? 1 : 0);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+/**
+ * The pawns a move would send home, without making the move. Evaluation asks
+ * this for every move of every player on every throw, and copying the board
+ * each time was most of its cost; apply() uses the same rule.
+ */
+export function moveHits(start: State, move: Move): Hit[] {
+  const b = boardOf(start);
+  return bitsToHits(hitBits(b, occupancy(start), start.players[move.player].seat, move.player, move.to, move.pawns.length === 2));
+}
+
+/** How many pawns a move would send home, without building the list. */
+export function moveHitCount(start: State, move: Move): number {
+  let bits = hitBits(boardOf(start), occupancy(start), start.players[move.player].seat, move.player, move.to, move.pawns.length === 2);
+  let n = 0;
+  for (; bits; bits &= bits - 1) n++;
+  return n;
+}
+
+/** The players a move would hit, as a bitmask of player numbers. */
+export function moveVictims(start: State, move: Move): number {
+  let bits = hitBits(boardOf(start), occupancy(start), start.players[move.player].seat, move.player, move.to, move.pawns.length === 2);
+  let victims = 0;
+  for (let player = 0; bits; player++, bits >>>= PAWN_BITS) if (bits & ((1 << PAWN_BITS) - 1)) victims |= 1 << player;
+  return victims;
 }
 
 export function apply(start: State, move: Move): { state: State; hits: Hit[] } {
@@ -345,28 +486,15 @@ export function apply(start: State, move: Move): { state: State; hits: Hit[] } {
     }
   }
 
-  let hits: Hit[] = [];
-  if (move.to > 0 && move.to < b.home) {
-    const sq = b.square(p.seat, move.to);
-    if (!b.isSafe(sq)) {
-      const there = opponents(b, occupancy(start), sq, move.player);
-      // A pair takes out a pair. A single takes out every lone pawn on the
-      // square, never a pair.
-      hits =
-        move.pawns.length === 2
-          ? there.filter((o) => o.paired)
-          : there.filter((o) => !o.paired);
-      hits = hits.map(({ player, pawn }) => ({ player, pawn }));
-      hits.forEach((h) => {
-        const q = s.players[h.player];
-        const mate = q.partner[h.pawn];
-        if (mate !== SOLO) q.partner[mate] = SOLO;
-        q.pawns[h.pawn] = 0; // back to its home square, already in play
-        q.partner[h.pawn] = SOLO;
-      });
-      if (hits.length) p.hasHit = true;
-    }
-  }
+  const hits = moveHits(start, move);
+  hits.forEach((h) => {
+    const q = s.players[h.player];
+    const mate = q.partner[h.pawn];
+    if (mate !== SOLO) q.partner[mate] = SOLO;
+    q.pawns[h.pawn] = 0; // back to its home square, already in play
+    q.partner[h.pawn] = SOLO;
+  });
+  if (hits.length) p.hasHit = true;
   return { state: s, hits };
 }
 
@@ -385,8 +513,14 @@ export const frozen = (s: State) =>
 export const isBonus = (board: Board, value: number) => board.bonus.includes(value);
 export const throwValues = (board: Board) => board.throws.map((t) => t.value);
 // Each throw with its probability.
-export const throwOdds = (board: Board): [number, number][] =>
-  board.throws.map((t) => [t.value, t.ways / 2 ** board.cowries]);
+// Each board's throws and their chances, worked out once: the search and the
+// features ask for them at every position. Read-only.
+const oddsCache = new WeakMap<Board, [number, number][]>();
+export function throwOdds(board: Board): [number, number][] {
+  let odds = oddsCache.get(board);
+  if (!odds) oddsCache.set(board, odds = board.throws.map((t) => [t.value, t.ways / 2 ** board.cowries]));
+  return odds;
+}
 
 export function throwShells(board: Board): { up: boolean[]; value: number } {
   const up = Array.from({ length: board.cowries }, () => Math.random() < 0.5);

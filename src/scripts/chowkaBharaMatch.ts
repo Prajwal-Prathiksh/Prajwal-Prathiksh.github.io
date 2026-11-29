@@ -23,18 +23,17 @@ import {
   type Turn,
 } from './chowkaBhara';
 import {
-  acceptsOffer,
+  acceptProposal,
   advanceSocial,
-  canOffer,
-  makePact,
+  declineProposal,
   newSocial,
-  pactFor,
   recordHit,
   relayAllowed,
   threat,
   type SocialState,
 } from './chowkaBharaSocial';
-import { observeAction, predictedAcceptance } from './chowkaBharaOpponent';
+import { chooseProposal, wantsDeal, type Judge, type SocialPolicy } from './chowkaBharaDiplomacy';
+import { observeAction } from './chowkaBharaOpponent';
 
 export const copyTurn = (turn: Turn): Turn => ({ bank: [...turn.bank], owed: turn.owed });
 
@@ -118,6 +117,9 @@ export interface MatchOptions {
   onTurn?: (state: State, player: number, social: SocialState) => void;
   onDecision?: (context: MatchContext) => void;
   observeBehaviour?: boolean;
+  /** Per seat: the social policy and value judge behind that player's deals. */
+  socialPolicies?: (SocialPolicy | undefined)[];
+  judges?: (Judge | null)[];
 }
 
 const defaultSeats: Record<number, Seat[]> = { 2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] };
@@ -145,18 +147,15 @@ export function playMatch(options: MatchOptions): MatchResult {
     turns++;
     options.onTurn?.(state, current, social);
 
-    if (players >= 3 && !pactFor(social, current)) {
-      const offer = active
-        .filter((i) => i !== current)
-        .map((i) => ({ to: i, target: canOffer(social, state, current, i, active) }))
-        .filter((x): x is { to: number; target: number } => x.target !== null)
-        .filter((x) => threat(state, x.target) >= 55)
-        .sort((a, b) =>
-          predictedAcceptance(social, state, current, b.to, b.target)
-          - predictedAcceptance(social, state, current, a.to, a.target)
-          || social.trust[current][b.to] - social.trust[current][a.to])[0];
-      if (offer && acceptsOffer(social, state, current, offer.to, offer.target, styles[offer.to])) {
-        makePact(social, current, offer.to, offer.target);
+    // Each turn a player may make one offer: start or join a truce, invite
+    // someone into theirs, or, as a truce's target, offer one member peace.
+    if (players >= 3) {
+      const offer = chooseProposal(social, state, current, active, styles[current],
+        options.socialPolicies?.[current], options.judges?.[current] ?? null);
+      if (offer) {
+        if (wantsDeal(social, state, offer, styles[offer.to], options.socialPolicies?.[offer.to], options.judges?.[offer.to] ?? null)) {
+          acceptProposal(social, offer);
+        } else declineProposal(social, offer);
       }
     }
     const turnStartSocial = structuredClone(social);

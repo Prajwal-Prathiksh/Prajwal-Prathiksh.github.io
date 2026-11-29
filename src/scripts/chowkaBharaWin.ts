@@ -1,6 +1,6 @@
 import trainedModel5 from '../data/chowka-bhara-win-model.json';
 import trainedModel7 from '../data/chowka-bhara-win-model-7x7.json';
-import { apply, boardOf, distinctMoves, finished, recordSpend, throwOdds, type BoardSize, type State, type Turn } from './chowkaBhara';
+import { HIT_BITS_PER_PLAYER, boardOf, finished, scanMoves, recordSpend, throwOdds, type BoardSize, type State, type Turn } from './chowkaBhara';
 import { FEATURE_NAMES, decisionScore, relativeFeatures, turnFeatures } from './chowkaBharaModel';
 import { copyTurn, resolveTurn } from './chowkaBharaMatch';
 
@@ -36,51 +36,73 @@ export const WIN_MODEL_FILES: Record<BoardSize, string> = {
 };
 export const winModelFor = (state: State): WinModel => CHOWKA_WIN_MODELS[boardOf(state).size];
 
-function bestOption(state: State, player: number, turn: Turn, turnStart: State): number {
-  const base = decisionScore(state, player, turn, turnStart);
-  let best = base;
-  for (const value of new Set(turn.bank)) {
-    for (const move of distinctMoves(state, player, value)) {
-      const result = apply(state, move);
-      const after = copyTurn(turn);
-      recordSpend(after, value, result.hits.length > 0);
-      best = Math.max(best, decisionScore(result.state, player, after, turnStart));
-    }
+// The most a held throw can do right now: steps forward, pawns sent home, a
+// pawn reaching the centre. Read from the moves themselves, without scoring
+// the positions they lead to, because evaluation asks this at every searched
+// position.
+// The most a held throw can do right now: steps forward, pawns sent home, a
+// pawn reaching the centre. Read from the moves themselves, without scoring
+// the positions they lead to, because evaluation asks this at every searched
+// position.
+function bestOption(state: State, player: number, turn: Turn, _turnStart: State): number {
+  const b = boardOf(state);
+  let best = 0;
+  const seen: number[] = [];
+  for (const value of turn.bank) {
+    if (seen.includes(value)) continue;
+    seen.push(value);
+    scanMoves(state, player, value, (to, steps, pawns, hits) => {
+      let n = 0;
+      for (let bits = hits; bits; bits &= bits - 1) n++;
+      const gain = (steps * pawns) / b.home + n * 0.5 + (to === b.home ? 0.3 : 0);
+      if (gain > best) best = gain;
+    });
   }
-  return Math.max(-1, Math.min(1, (best - base) / 160));
+  return Math.min(1, best);
 }
 
-const impactCache = new WeakMap<State, Map<number, Map<number, number[]>>>();
+const impactCache = new WeakMap<State, Map<number, number[]>>();
 
-// Cache legal captures for each throw. winFeatures reads the same board for
-// every seat, and the state itself is immutable after a move.
+// What `current` could do to each player with this throw: 1 for `current`
+// if it can hit anyone, and for each victim minus the largest share of the
+// path it could lose (at least 0.25). Cached per state, current and throw:
+// winFeatures reads the same board for every seat, and states never change.
 function captureImpacts(state: State, current: number, value: number): number[] {
-  let byCurrent = impactCache.get(state);
-  if (!byCurrent) { byCurrent = new Map(); impactCache.set(state, byCurrent); }
-  let byValue = byCurrent.get(current);
-  if (!byValue) { byValue = new Map(); byCurrent.set(current, byValue); }
-  const cached = byValue.get(value);
+  let byKey = impactCache.get(state);
+  if (!byKey) { byKey = new Map(); impactCache.set(state, byKey); }
+  const key = current * 64 + value;
+  const cached = byKey.get(key);
   if (cached) return cached;
   const impact = state.players.map(() => 0);
-  for (const move of distinctMoves(state, current, value)) {
-    const { state: after, hits } = apply(state, move);
-    if (!hits.length) continue;
+  const home = boardOf(state).home;
+  scanMoves(state, current, value, (_to, _steps, _pawns, hits) => {
+    if (!hits) return;
     impact[current] = 1;
-    for (const player of new Set(hits.map((hit) => hit.player))) {
-      const lost = state.players[player].pawns.reduce((sum, pos) => sum + Math.max(0, pos), 0)
-        - after.players[player].pawns.reduce((sum, pos) => sum + Math.max(0, pos), 0);
-      impact[player] = Math.min(impact[player], -Math.max(0.25, Math.min(1, lost / boardOf(state).home)));
+    // A hit pawn goes back to the start of its path: it loses its position.
+    for (let player = 0; hits; player++, hits >>>= HIT_BITS_PER_PLAYER) {
+      const mine = hits & ((1 << HIT_BITS_PER_PLAYER) - 1);
+      if (!mine) continue;
+      let lost = 0;
+      for (let pawn = 0; pawn < HIT_BITS_PER_PLAYER; pawn++) {
+        if (mine & (1 << pawn)) lost += Math.max(0, state.players[player].pawns[pawn]);
+      }
+      impact[player] = Math.min(impact[player], -Math.max(0.25, Math.min(1, lost / home)));
     }
-  }
-  byValue.set(value, impact);
+  });
+  byKey.set(key, impact);
   return impact;
 }
 
 // Give the actor credit for an available capture and charge its actual victim.
 // This lets a roll change B's odds relative to C before the move is made.
-function hitImpact(state: State, player: number, current: number, values: number[]): number {
-  const impacts = [...new Set(values)].map((value) => captureImpacts(state, current, value)[player]);
-  return player === current ? Math.max(0, ...impacts) : Math.min(0, ...impacts);
+function hitImpact(state: State, player: number, current: number, values: readonly number[]): number {
+  let result = 0;
+  for (let i = 0; i < values.length; i++) {
+    if (values.indexOf(values[i]) !== i) continue;
+    const impact = captureImpacts(state, current, values[i])[player];
+    result = player === current ? Math.max(result, impact) : Math.min(result, impact);
+  }
+  return result;
 }
 
 export function winFeatures(

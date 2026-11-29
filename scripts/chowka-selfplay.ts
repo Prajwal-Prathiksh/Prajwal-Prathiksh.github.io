@@ -17,9 +17,9 @@ import {
   type EvaluationModel,
 } from '../src/scripts/chowkaBharaModel';
 import type { Action, BoardSize, EntryMode, State, Turn } from '../src/scripts/chowkaBhara';
-import { BOARD_SIZES, apply, boardFor, boardOf, legalMoves, newGame, newTurn, recordThrow, throwOdds } from '../src/scripts/chowkaBhara';
+import { BOARD_SIZES, apply, boardFor, boardOf, legalMoves, moveHits, newGame, newTurn, recordThrow, throwOdds, throwValues } from '../src/scripts/chowkaBhara';
 import { observeAction } from '../src/scripts/chowkaBharaOpponent';
-import { newSocial, styleBelief } from '../src/scripts/chowkaBharaSocial';
+import { acceptProposal, newSocial, normaliseSocial, proposal, recordHit, styleBelief, sworn, truceOf, type SocialState } from '../src/scripts/chowkaBharaSocial';
 import { WIN_FEATURE_NAMES, winFeatures, winProbabilities } from '../src/scripts/chowkaBharaWin';
 
 interface Trial {
@@ -392,7 +392,55 @@ if (!isMainThread) {
     if (winProbabilities(provisionalFinish, 0, blocked, provisionalStart)[0] === 1) {
       throw new Error('A provisional finish was reported as a certain win before rollback.');
     }
-    console.log(`Self-play smoke test passed: ${BOARD_SIZES.map((n) => `${n}x${n}`).join(' and ')} boards, rules, turn sequencing, opponent learning, and roll-aware win probabilities.`);
+    // moveHits() must name exactly the pawns apply() sends home.
+    for (const n of BOARD_SIZES) {
+      let checked = 0;
+      playMatch({
+        policies: [0, 1, 2, 3].map(() => policy(CHOWKA_MODELS[n], 0)), size: n, seed: 99, maxTurns: 120,
+        onDecision: ({ state }) => {
+          for (let player = 0; player < state.players.length; player++) {
+            for (const value of throwValues(boardFor(n))) {
+              for (const move of legalMoves(state, player, value)) {
+                if (JSON.stringify(moveHits(state, move)) !== JSON.stringify(apply(state, move).hits)) throw new Error(`${n}x${n} moveHits disagrees with apply.`);
+                checked++;
+              }
+            }
+          }
+        },
+      });
+      if (checked < 1000) throw new Error(`${n}x${n} moveHits check saw too few moves.`);
+    }
+    // Deals: three can gang up on a runaway leader, the leader can split them
+    // with a peace deal, and hitting a sworn partner is a betrayal.
+    {
+      const s4 = newGame([0, 1, 2, 3], 'home');
+      s4.players[3].pawns = [24, 24, 20, 18];
+      s4.players[3].hasHit = true;
+      const social4 = newSocial(4);
+      const all = [0, 1, 2, 3];
+      const first = proposal(social4, s4, 'truce', 0, 1, all);
+      if (!first || first.target !== 3) throw new Error('A truce against the clear leader was not offered.');
+      acceptProposal(social4, first);
+      const join = proposal(social4, s4, 'truce', 2, 0, all);
+      if (!join || join.target !== 3) throw new Error('A third player could not ask to join the truce.');
+      const group = acceptProposal(social4, join);
+      if (group.members.length !== 3 || social4.deals.length !== 1) throw new Error('Joining did not grow the truce to three.');
+      if (proposal(social4, s4, 'truce', 3, 0, all)) throw new Error('The target was allowed into the truce against itself.');
+      if (proposal(social4, s4, 'peace', 1, 0, all)) throw new Error('Someone other than the target offered peace.');
+      const peace = proposal(social4, s4, 'peace', 3, 1, all);
+      if (!peace) throw new Error('The target could not offer a member peace.');
+      acceptProposal(social4, peace);
+      if (truceOf(social4, 1) || truceOf(social4, 0)?.members.length !== 2 || !sworn(social4, 3, 1)) {
+        throw new Error('Peace did not take the member out of the truce.');
+      }
+      if (social4.trust[0][1] >= 0.6) throw new Error('Leaving a truce early cost no trust.');
+      if (recordHit(social4, 3, 1, false) !== 'betrayal' || sworn(social4, 3, 1) || social4.grudge[1][3] < 2) {
+        throw new Error('Hitting a peace partner was not a betrayal.');
+      }
+      const old = normaliseSocial({ ...newSocial(4), deals: undefined, pacts: [{ a: 0, b: 2, target: 3, until: 9 }] } as unknown as SocialState);
+      if (old.deals.length !== 1 || old.deals[0].members.join() !== '0,2') throw new Error('An old pair truce did not load.');
+    }
+    console.log(`Self-play smoke test passed: ${BOARD_SIZES.map((n) => `${n}x${n}`).join(' and ')} boards, rules, turn sequencing, opponent learning, deals, and roll-aware win probabilities.`);
   } else if (command === 'baseline') {
     if (players !== 4) throw new Error('The original baseline comparison is defined for four players.');
     const modes = [entry];

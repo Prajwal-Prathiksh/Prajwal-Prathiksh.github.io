@@ -47,7 +47,7 @@ Scores stay in the visitor's `localStorage` under keys prefixed `pp-games:`. The
 
 The game has two boards: the classic 5×5 with four pawns and four cowries each (throws 1–3, chowka 4, bhara 8), and the 7×7 with six pawns, six cowries (throws 1–5, chowka 6, bhara 12) and three rings. On the 7×7 board a pawn steps diagonally from the outer ring onto the middle ring's crossed corner, and both inner rings run clockwise. Chowka and bhara earn another throw on either board; there is no limit on how many in a row. One geometry module (`boardFor` in `src/scripts/chowkaBhara.ts`) defines each board's paths, rings, safe squares, pawn count and cowrie throws. The rules, bots, models, page, online lobby, thumbnail and training tools all read it, so neither board has separate code. Hand-tuned heuristics measure progress on the 5×5 scale (`classicSteps`), and model features are divided by pawn count and path length, so the same weights work on both boards.
 
-Chowka Bhara's Hard opponent combines bounded lookahead with a compact evaluator trained by self-play. It scores the board and the current turn, including held throws, capture and finishing options, owed throws, bonus streak risk, and likely follow-up captures. During a match, each player also maintains a small probability distribution over every opponent's playing style. Observed move choices update that profile, and reply search uses the inferred mixture instead of assuming balanced play. Trust, grudges, refusals, and betrayals remain separate relationship-specific memories.
+Chowka Bhara's Hard opponent combines bounded lookahead with an evaluator trained by self-play. Players can make deals: truces against the leader (three against one with four players), and peace offers with which the leader splits a truce. Trust, grudges, cooldowns and betrayals are kept per relationship, and a computer goes after whoever hurt it. Every kind of deal is an entry in one table, and every decision about a deal asks whether the player is better off with it than without. A value model, one small network trained by self-play, judges moves, deals and the win outlook once it beats what it replaces. During a match, each player also maintains a probability distribution over every opponent's playing style from the moves they make. [docs/chowka-bhara-ai.md](docs/chowka-bhara-ai.md) describes the modules, deals, value model, training and profiling.
 
 The simulator imports the same TypeScript rules as the browser game. Training and model comparisons use four players with every pawn starting at home. Worker threads run the training locally without Python or a GPU.
 
@@ -58,7 +58,10 @@ npm run selfplay:train -- --generations=3 --population=6 --games=96
 npm run selfplay:tournament -- --games=160
 npm run selfplay:baseline -- --games=180
 npm run winmodel:train -- --games=1500 --validation-games=300 --test-games=300 --epochs=40
+npm run value:train
 ```
+
+Training runs resume from checkpoints in `.training/` after a crash; `--fresh` starts over.
 
 Every command takes `--board=5` (the default) or `--board=7`. The smoke test checks both boards either way.
 

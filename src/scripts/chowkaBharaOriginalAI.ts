@@ -20,7 +20,10 @@ import {
   type State,
   type Turn,
 } from './chowkaBhara';
-import { allyOf, pactFor, relayValue, threat, type SocialState } from './chowkaBharaSocial';
+import { relayValue, threat, truceOf, type SocialState } from './chowkaBharaSocial';
+
+// The frozen baseline only ever knew pair truces; read a truce's other members as its ally.
+const isAlly = (pact: { members: number[] } | undefined, player: number, other: number) => !!pact && other !== player && pact.members.includes(other);
 
 export type Style = 'balanced' | 'aggressive' | 'cautious' | 'builder' | 'racer';
 export type Level = 'easy' | 'hard';
@@ -74,11 +77,11 @@ function boardScore(s: State, player: number, style: Style, social: SocialState,
   const others = s.players.map((_, i) => i).filter((i) => i !== player);
   if (!others.length) return own;
   const leader = others.reduce((best, i) => threat(s, i) > threat(s, best) ? i : best);
-  const pact = broken ? undefined : pactFor(social, player);
+  const pact = broken ? undefined : truceOf(social, player);
   let penalty = 0;
   for (const i of others) {
     let weight = WEIGHTS[style].opponent * (0.65 / others.length + (i === leader ? 0.35 : 0));
-    if (pact && i === allyOf(pact, player)) weight *= 0.12;
+    if (pact && isAlly(pact, player, i)) weight *= 0.12;
     if (pact && i === pact.target) weight *= 1.7;
     weight += social.grudge[player]?.[i] * 0.06;
     penalty += weight * playerScore(s, i, 'balanced');
@@ -91,8 +94,8 @@ function boardScore(s: State, player: number, style: Style, social: SocialState,
 function replyScore(s: State, player: number, style: Style, nextPlayer: number, social: SocialState, broken: boolean): number {
   const base = boardScore(s, player, style, social, broken);
   if (nextPlayer === player || finished(s, player) || finished(s, nextPlayer)) return base;
-  const pact = broken ? undefined : pactFor(social, player);
-  const allied = pact && allyOf(pact, player) === nextPlayer;
+  const pact = broken ? undefined : truceOf(social, player);
+  const allied = pact && isAlly(pact, player, nextPlayer);
   let expected = 0;
   for (const [value, chance] of throwOdds(boardOf(s))) {
     let bestForOpponent = -Infinity;
@@ -103,7 +106,7 @@ function replyScore(s: State, player: number, style: Style, nextPlayer: number, 
       let theirs = boardScore(after, nextPlayer, 'balanced', social, broken);
       let ours = boardScore(after, player, style, social, broken);
       if (allied && result.hits.some((h) => h.player === player)) {
-        const relay = threat(s, pact.target) >= 55 ? relayValue(after, nextPlayer, pact.target) : 0;
+        const relay = threat(s, pact.target!) >= 55 ? relayValue(after, nextPlayer, pact.target!) : 0;
         if (relay >= 12) {
           theirs += relay * 0.7;
           ours += relay * 0.7;
@@ -136,12 +139,12 @@ function nextPosition(s: State, t: Turn, action: Exclude<Action, { kind: 'throw'
 }
 
 function socialGain(s: State, after: State, actor: number, hits: Hit[], social: SocialState, broken: boolean) {
-  const pact = broken ? undefined : pactFor(social, actor);
+  const pact = broken ? undefined : truceOf(social, actor);
   let gain = 0;
   let broke = broken;
   for (const victim of new Set(hits.map((h) => h.player))) {
-    if (pact && victim === allyOf(pact, actor)) {
-      const relay = threat(s, pact.target) >= 55 ? relayValue(after, actor, pact.target) : 0;
+    if (pact && isAlly(pact, actor, victim)) {
+      const relay = threat(s, pact.target!) >= 55 ? relayValue(after, actor, pact.target!) : 0;
       if (relay >= 12) gain += relay * 0.3;
       else {
         gain -= 55 * social.trust[victim][actor];
@@ -158,18 +161,18 @@ function actionReason(s: State, action: Action, social: SocialState, nextPlayer:
   const m = action.move;
   const { home: HOME, isSafe, square } = boardOf(s);
   const { state: after, hits } = apply(s, m);
-  const pact = pactFor(social, m.player);
-  if (pact && hits.some((h) => h.player === allyOf(pact, m.player))) {
-    return threat(s, pact.target) >= 55 && relayValue(after, m.player, pact.target) >= 12
+  const pact = truceOf(social, m.player);
+  if (pact && hits.some((h) => isAlly(pact, m.player, h.player))) {
+    return threat(s, pact.target!) >= 55 && relayValue(after, m.player, pact.target!) >= 12
       ? `Take your ally's offered hit; the bonus throw may reach the leader.`
       : `Hit your ally for a bonus throw. This breaks the truce.`;
   }
   if (hits.length) return `Move ${m.value} to hit a pawn and earn another throw.`;
-  if (pact && allyOf(pact, m.player) === nextPlayer && throwValues(boardOf(s)).some((value) =>
+  if (pact && isAlly(pact, m.player, nextPlayer) && throwValues(boardOf(s)).some((value) =>
     legalMoves(after, nextPlayer, value).some((reply) => {
       const result = apply(after, reply);
       return result.hits.some((h) => h.player === m.player)
-        && relayValue(result.state, nextPlayer, pact.target) >= 12;
+        && relayValue(result.state, nextPlayer, pact.target!) >= 12;
     }))) return `Leave a pawn open for your ally: their hit could earn a throw that reaches the leader.`;
   if (m.to === HOME) return `Use ${m.value} to bring ${m.pawns.length === 2 ? 'the pair' : 'a pawn'} to the centre.`;
   if (m.from === WAITING) return `Use ${m.value} to bring ${m.pawns.length === 4 ? 'all four pawns' : 'a pawn'} onto the board.`;

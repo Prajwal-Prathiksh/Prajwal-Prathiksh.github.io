@@ -100,18 +100,3 @@ export function inferredStyleWeights(social: SocialState, observer: number, play
     probability: styleBelief(social, observer, player)[index],
   }));
 }
-
-export function predictedAcceptance(
-  social: SocialState,
-  state: State,
-  proposer: number,
-  recipient: number,
-  target: number,
-): number {
-  if (social.trust[recipient][proposer] < 0.36 || social.cooldown[recipient][proposer] > social.turn) return 0;
-  const lead = threat(state, target) - Math.max(threat(state, proposer), threat(state, recipient));
-  return inferredStyleWeights(social, proposer, recipient).reduce((chance, belief) => {
-    const needed = belief.style === 'racer' ? 15 : belief.style === 'cautious' ? 7 : 10;
-    return chance + (lead >= needed ? belief.probability : 0);
-  }, 0);
-}

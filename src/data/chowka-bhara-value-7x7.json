@@ -1,0 +1,4 @@
+{
+  "version": 0,
+  "note": "Untrained. npm run value:train writes a trained model here."
+}

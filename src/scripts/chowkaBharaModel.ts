@@ -1,6 +1,9 @@
 import {
   WAITING,
   apply,
+  moveCount,
+  moveHits,
+  victimMask,
   boardOf,
   isPaired,
   isBonus,
@@ -70,12 +73,11 @@ function tacticalFeatures(state: State) {
   const chanceByAttacker = Array.from({ length: state.players.length }, () => Array(state.players.length).fill(0));
   for (let actor = 0; actor < state.players.length; actor++) {
     for (const [value, chance] of throwOdds(boardOf(state))) {
-      const victims = new Set<number>();
-      for (const move of distinctMoves(state, actor, value)) {
-        apply(state, move).hits.forEach((hit) => victims.add(hit.player));
+      const victims = victimMask(state, actor, value);
+      if (victims) capture[actor] += chance;
+      for (let victim = 0; victim < state.players.length; victim++) {
+        if (victims & (1 << victim)) chanceByAttacker[actor][victim] += chance;
       }
-      if (victims.size) capture[actor] += chance;
-      victims.forEach((victim) => { chanceByAttacker[actor][victim] += chance; });
     }
   }
   const exposure = state.players.map((_, victim) =>
@@ -114,8 +116,7 @@ export function playerFeatures(state: State, player: number): number[] {
 
   let mobility = 0;
   for (const [value, chance] of throwOdds(b)) {
-    const moves = legalMoves(state, player, value);
-    mobility += chance * Math.min(1, moves.length / b.pawns);
+    mobility += chance * Math.min(1, moveCount(state, player, value) / b.pawns);
   }
   const tactical = tacticalFeatures(state);
   const n = b.pawns;
@@ -167,10 +168,9 @@ export function turnFeatures(state: State, player: number, turn: Turn, turnStart
   let capturing = 0;
   let finishing = 0;
   for (const value of turn.bank) {
-    const moves = legalMoves(state, player, value);
-    if (moves.length) usable++;
-    if (moves.some((move) => apply(state, move).hits.length)) capturing++;
-    if (moves.some((move) => move.to === boardOf(state).home)) finishing++;
+    if (moveCount(state, player, value)) usable++;
+    if (victimMask(state, player, value)) capturing++;
+    if (legalMoves(state, player, value).some((move) => move.to === board.home)) finishing++;
   }
   const bankSize = Math.min(1, turn.bank.length / 6);
   const gain = playerFeatures(state, player)[0] + playerFeatures(state, player)[1]

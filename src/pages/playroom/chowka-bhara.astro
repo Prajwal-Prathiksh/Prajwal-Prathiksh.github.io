@@ -167,6 +167,19 @@ const COLOURS = [
           <g id="marks"></g>
         </svg>
         <div id="pawns" class="pawns"></div>
+        <!-- Deals happen over the board, where the player is already looking. -->
+        <div id="diplomacy" class="diplomacy" aria-live="polite">
+          <div class="dip-top">
+            <div id="deal-strip" class="deal-strip"></div>
+            <button type="button" id="deals-button" class="deals-button" aria-expanded="false" aria-controls="deal-menu" hidden>🤝 Deals</button>
+          </div>
+          <div id="deal-menu" class="deal-menu" role="menu" hidden></div>
+          <div id="offer-card" class="offer-card" role="alertdialog" aria-labelledby="offer-text" hidden>
+            <p id="offer-text"></p>
+            <div class="offer-actions"><button type="button" id="social-accept" class="btn primary">Accept</button><button type="button" id="social-decline" class="btn">Decline</button></div>
+          </div>
+          <div id="toasts" class="toasts"></div>
+        </div>
         <div id="move-picker" class="move-picker" role="dialog" aria-label="Choose a throw for this pawn" hidden>
           <div class="move-picker-heading"><span>Use a throw</span><button type="button" id="move-picker-close" aria-label="Cancel move">×</button></div>
           <div id="choices" class="choices"></div>
@@ -197,10 +210,6 @@ const COLOURS = [
 
       <div class="side">
         <p id="status" class="status" aria-live="polite"></p>
-        <div id="social-offer" class="social-offer" hidden>
-          <span id="social-offer-text"></span>
-          <div><button type="button" id="social-accept" class="btn primary">Accept</button><button type="button" id="social-decline" class="btn">Decline</button></div>
-        </div>
         <p id="social-notice" class="social-notice" aria-live="polite"></p>
         <div id="history-controls" class="history-controls" hidden>
           <button type="button" id="history-back" class="icon-btn" aria-label="Previous board position" title="Previous position">
@@ -305,10 +314,13 @@ const COLOURS = [
       outer ring and of the middle ring are crossed safe squares too.
     </p>
     <p>
-      In games with three or four players, you can offer a short truce against a clear leader.
-      Allies try to avoid hitting each other, but may break their word. A hit on an ally can be
-      part of a relay when its bonus throw has a real chance to hit the leader. Recent betrayals
-      make another truce less likely.
+      In games with three or four players you can make deals, from the Deals button over the
+      board. A truce teams up against a clear leader: invite someone into yours or ask to join
+      theirs, so it can be three against one. The leader can fight back by offering one member
+      peace: leave the truce, and the two of you won't hit each other for a while. Partners try to
+      avoid hitting each other but may break their word, and a betrayal is remembered: trust
+      drops, and the victim tends to come after the betrayer. A hit on an ally can be a relay
+      when its bonus throw has a real chance to hit the leader.
     </p>
   </details>
 
@@ -346,8 +358,13 @@ const COLOURS = [
   } from '../../scripts/chowkaBhara';
   import { AI_TIME_LIMIT, chooseAction, type Level, type Style } from '../../scripts/chowkaBharaAI';
   import type { AIRequest, AIResponse } from '../../scripts/chowkaBharaAI.worker';
-  import { observeAction, predictedAcceptance } from '../../scripts/chowkaBharaOpponent';
-  import { acceptsOffer, advanceSocial, allyOf, canOffer, declineOffer, endPact, makePact, newSocial, pactFor, recordHit, relayAllowed, threat, type SocialState } from '../../scripts/chowkaBharaSocial';
+  import { observeAction } from '../../scripts/chowkaBharaOpponent';
+  import {
+    DEAL_RULES, acceptProposal, advanceSocial, declineProposal, dealsOf, leaveDeal, newSocial, normaliseSocial, proposal,
+    proposalsFrom, recordHit, relayAllowed, stillValid, truceOf, type Deal, type DealKind, type Proposal, type SocialState,
+  } from '../../scripts/chowkaBharaSocial';
+  import { chooseProposal, wantsDeal } from '../../scripts/chowkaBharaDiplomacy';
+  import { judgeFor, outlook as valueOutlook, valueModelFor } from '../../scripts/chowkaBharaValue';
   import { outlookStrength, winModelFor, winProbabilities } from '../../scripts/chowkaBharaWin';
   import { chalkBoard, unitsOf } from '../../scripts/chowkaBharaBoard';
   import { copyTurn, resolveTurn } from '../../scripts/chowkaBharaMatch';
@@ -371,7 +388,7 @@ const COLOURS = [
     phase: 'setup' | 'act' | 'pick' | 'busy' | 'over';
     placings: number[];
     social: SocialState;
-    pendingOffers: { from: number; to: number; target: number }[];
+    pendingOffers: Proposal[];
     watching: boolean;
     status: string;
     last: string;
@@ -429,8 +446,12 @@ const COLOURS = [
   const choicesEl = $('choices');
   const movePickerEl = $('move-picker');
   const statusEl = $('status');
-  const socialOfferEl = $('social-offer');
-  const socialOfferTextEl = $('social-offer-text');
+  const dealStripEl = $('deal-strip');
+  const dealsButtonEl = $<HTMLButtonElement>('deals-button');
+  const dealMenuEl = $('deal-menu');
+  const offerCardEl = $('offer-card');
+  const offerTextEl = $('offer-text');
+  const toastsEl = $('toasts');
   const socialNoticeEl = $('social-notice');
   const hintEl = $<HTMLButtonElement>('hint-button');
   const hintTextEl = $('hint-text');
@@ -479,7 +500,7 @@ const COLOURS = [
   const aiPending = new Map<number, { resolve: (response: AIResponse) => void; reject: (error: Error) => void }>();
   let social: SocialState = newSocial(2);
   let turnStartSocial: SocialState = structuredClone(social);
-  let pendingOffers: { from: number; to: number; target: number }[] = [];
+  let pendingOffers: Proposal[] = [];
   let outlookCache: { state: State; current: number; turn: string; placings: string; chances: number[] } | null = null;
   // One outlook sample per history step, for the race replay at the end.
   let outlookTrail: OutlookSample[] = [];
@@ -580,9 +601,131 @@ const COLOURS = [
     historyDescriptions.push(description);
   }
 
-  function announceSocial(description: string) {
+  // A deal event: shown over the board for a few seconds, kept in the board
+  // history, and repeated under the status line.
+  function announceSocial(description: string, tone: 'deal' | 'break' | 'info' = 'info') {
     socialNoticeEl.textContent = description;
     recordHistory(description);
+    toast(description, tone);
+  }
+
+  function toast(text: string, tone: 'deal' | 'break' | 'info' = 'info') {
+    const el = document.createElement('p');
+    el.className = `toast ${tone}`;
+    el.textContent = text;
+    toastsEl.append(el);
+    while (toastsEl.children.length > 3) toastsEl.firstElementChild!.remove();
+    const ms = Math.max(2600, 4200 * Number(speedEl.value));
+    window.setTimeout(() => { el.classList.add('leaving'); window.setTimeout(() => el.remove(), 400); }, ms);
+  }
+
+  // ---- Deals ----
+  const nameOf = (i: number) => seated[i].name;
+  const listNames = (ids: number[]) => {
+    const names = ids.map(nameOf);
+    return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  };
+  const rounds = (kind: DealKind) => `${DEAL_RULES[kind].rounds} rounds`;
+
+  /** What an offer says to the person receiving it. */
+  function offerText(p: Proposal): string {
+    const from = nameOf(p.from);
+    if (p.kind === 'peace') {
+      return `${from} offers you peace: leave the truce against them, and neither of you hits the other for ${rounds('peace')}.`;
+    }
+    const target = nameOf(p.target!);
+    const mine = truceOf(social, p.from);
+    if (mine) return `${from} invites you into their truce with ${listNames(mine.members.filter((m) => m !== p.from))} against ${target}.`;
+    if (truceOf(social, p.to)) return `${from} asks to join your truce against ${target}.`;
+    return `${from} offers a truce against ${target}: no hits between you for ${rounds('truce')} while you slow them down.`;
+  }
+
+  /** The menu wording for an offer the player can make. */
+  function offerLabel(p: Proposal): string {
+    const to = nameOf(p.to);
+    if (p.kind === 'peace') return `Offer ${to} peace, to leave the truce against you`;
+    const target = nameOf(p.target!);
+    if (truceOf(social, p.from)) return `Invite ${to} into your truce against ${target}`;
+    if (truceOf(social, p.to)) return `Ask to join ${to}'s truce against ${target}`;
+    return `Offer ${to} a truce against ${target}`;
+  }
+
+  function dealMadeText(p: Proposal, deal: Deal): string {
+    if (p.kind === 'peace') return `${nameOf(p.to)} leaves the truce and makes peace with ${nameOf(p.from)}.`;
+    return `${listNames(deal.members)} team up against ${nameOf(deal.target!)}.`;
+  }
+
+  function makeOffer(p: Proposal) {
+    if (!stillValid(social, state, p, activePlayers()) || pendingOffers.some((o) => o.from === p.from && o.to === p.to && o.kind === p.kind)) return;
+    if (seated[p.to].level !== null) {
+      if (wantsDeal(social, state, p, seated[p.to].style, undefined, judgeFor(valueModelFor(state)))) {
+        const deal = acceptProposal(social, p);
+        pendingOffers = pendingOffers.filter((o) => stillValid(social, state, o, activePlayers()));
+        announceSocial(dealMadeText(p, deal), 'deal');
+      } else {
+        declineProposal(social, p);
+        announceSocial(`${nameOf(p.to)} turns down ${nameOf(p.from)}'s ${p.kind === 'peace' ? 'peace offer' : 'truce'}.`);
+      }
+    } else {
+      pendingOffers.push(p);
+      announceSocial(`${nameOf(p.from)} made ${nameOf(p.to)} an offer.`);
+    }
+    render();
+  }
+
+  function leaveDealBy(player: number, deal: Deal) {
+    if (!deal.members.includes(player)) return;
+    const rest = deal.members.filter((m) => m !== player);
+    leaveDeal(social, deal, player, true);
+    announceSocial(deal.kind === 'peace'
+      ? `${nameOf(player)} ended the peace with ${listNames(rest)}.`
+      : rest.length >= 2 ? `${nameOf(player)} left the truce; ${listNames(rest)} carry on.` : `${nameOf(player)} ended the truce with ${listNames(rest)}.`, 'break');
+    render();
+  }
+
+  // The deal layer over the board: current deals, an offer waiting for the
+  // person to move, and the Deals menu on their turn.
+  function renderDiplomacy(human: boolean, reviewing: boolean) {
+    const live = phase !== 'setup' && phase !== 'over' && !reviewing;
+    dealStripEl.innerHTML = live ? social.deals.map((d) => {
+      const dots = d.members.map((m) => `<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#pawn-${seated[m].colour}"/></svg>`).join('');
+      const vs = d.target !== null ? `<span class="vs">vs</span><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#pawn-${seated[d.target].colour}"/></svg>` : '';
+      const label = d.kind === 'peace' ? `Peace between ${listNames(d.members)}` : `Truce: ${listNames(d.members)} against ${nameOf(d.target!)}`;
+      return `<span class="deal-chip ${d.kind}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${d.kind === 'peace' ? '☮' : '🤝'}${dots}${vs}</span>`;
+    }).join('') : '';
+    const offer = live && human ? pendingOffers.find((o) => o.to === current && stillValid(social, state, o, activePlayers())) : undefined;
+    offerCardEl.hidden = !offer;
+    offerCardEl.classList.toggle('peace', offer?.kind === 'peace');
+    if (offer) offerTextEl.textContent = offerText(offer);
+    const options = live && human && seated.length >= 3 ? dealOptions() : [];
+    dealsButtonEl.hidden = !options.length;
+    if (!options.length) closeDealMenu();
+  }
+
+  type DealOption = { label: string; offer?: Proposal; leave?: Deal };
+  function dealOptions(): DealOption[] {
+    const offers = proposalsFrom(social, state, current, activePlayers())
+      .filter((p) => !pendingOffers.some((o) => o.from === p.from && o.to === p.to && o.kind === p.kind))
+      .map((p) => ({ label: offerLabel(p), offer: p }));
+    const leaves = dealsOf(social, current).map((d) => ({
+      label: d.kind === 'peace' ? `End the peace with ${listNames(d.members.filter((m) => m !== current))}` : 'Leave your truce',
+      leave: d,
+    }));
+    return [...offers, ...leaves];
+  }
+
+  function openDealMenu() {
+    const options = dealOptions();
+    dealMenuEl.innerHTML = options.map((o, i) =>
+      `<button type="button" role="menuitem" class="${o.leave ? 'leave' : o.offer?.kind ?? ''}" data-option="${i}">${escapeHtml(o.label)}</button>`).join('')
+      + '<p class="deal-menu-note">Computers answer at once; people answer on their turn.</p>';
+    dealMenuEl.hidden = false;
+    dealsButtonEl.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeDealMenu() {
+    dealMenuEl.hidden = true;
+    dealsButtonEl.setAttribute('aria-expanded', 'false');
   }
 
   // ---- Setup ----
@@ -1086,31 +1229,22 @@ const COLOURS = [
       }).join('');
     }
 
-    const offer = human
-      ? pendingOffers.find((o) => o.to === current && canOffer(social, state, o.from, o.to, activePlayers()) === o.target)
-      : undefined;
-    socialOfferEl.hidden = !offer || reviewing;
-    if (offer) socialOfferTextEl.textContent = `${seated[offer.from].name} offers a truce against ${seated[offer.target].name}. Avoid hits for a few rounds?`;
+    renderDiplomacy(human, reviewing);
     playersEl.innerHTML = seated
       .map((p, i) => {
         const pl = viewState.players[i];
         const tag = p.level ? `${p.level === 'easy' ? 'Easy' : 'Hard'} · ${STYLES.find((x) => x.id === p.style)!.name}` : '';
         const place = reviewing ? -1 : placings.indexOf(i);
-        const pact = pactFor(social, i);
-        const ally = pact ? allyOf(pact, i) : -1;
-        const canInvite = human && i !== current
-          && canOffer(social, state, current, i, activePlayers()) !== null
-          && !pendingOffers.some((o) => o.from === current && o.to === i);
-        const canEnd = human && i !== current && ally === current;
+        const truce = truceOf(social, i);
+        const peace = social.deals.filter((d) => d.kind === 'peace' && d.members.includes(i));
         const wary = !reviewing && seated[current]?.level === null && i !== current && social.trust[current]?.[i] < 0.36;
         return `<li class="${!reviewing && i === current && phase !== 'over' && phase !== 'setup' ? 'now' : ''}">
           <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#pawn-${p.colour}"/></svg>
           <span class="pname">${escapeHtml(p.name)}${tag ? ` <small>${tag}</small>` : ''}${place >= 0 ? ` <em class="place">${ordinal(place + 1)}</em>` : ''}</span>
           <span class="pinfo">${showOutlook && !placed.has(i) ? `<span class="win-chance" title="Estimated chance to finish ${target}">${winPercents[i]}%</span>` : ''}${pl.hasHit ? '<b title="Has hit someone, so the inner ring is open">hit ✓</b>' : ''}
-          ${pact && !reviewing ? `<span class="truce-tag" title="Truce with ${escapeHtml(seated[ally].name)} against ${escapeHtml(seated[pact.target].name)}">🤝 ${escapeHtml(seated[ally].name)} · vs ${escapeHtml(seated[pact.target].name)}</span>` : ''}
-          ${wary ? '<span class="wary-tag" title="Recent betrayal makes a truce unlikely">wary</span>' : ''}
-          ${canInvite ? `<button type="button" class="social-action" data-social="offer" data-player="${i}" title="Offer a short truce against the leader">Truce</button>` : ''}
-          ${canEnd ? `<button type="button" class="social-action" data-social="end" data-player="${i}" title="End this truce early">End</button>` : ''}</span>
+          ${truce && !reviewing ? `<span class="truce-tag" title="Truce with ${escapeHtml(listNames(truce.members.filter((m) => m !== i)))} against ${escapeHtml(nameOf(truce.target!))}">🤝 vs ${escapeHtml(nameOf(truce.target!))}</span>` : ''}
+          ${peace.length && !reviewing ? `<span class="truce-tag peace" title="Peace with ${escapeHtml(listNames(peace.flatMap((d) => d.members).filter((m) => m !== i)))}">☮ ${escapeHtml(listNames(peace.flatMap((d) => d.members).filter((m) => m !== i)))}</span>` : ''}
+          ${wary ? '<span class="wary-tag" title="Recent betrayal makes a deal unlikely">wary</span>' : ''}</span>
         </li>`;
       })
       .join('');
@@ -1136,8 +1270,11 @@ const COLOURS = [
   function outlookChances(s: State, player: number, t: Turn, tStart: State, placed: number[]): number[] {
     const predictionCurrent = placed.includes(player) ? nextRival(player, placed) : player;
     const predictionTurn = predictionCurrent === player ? t : newTurn();
-    const chances = winProbabilities(s, predictionCurrent, predictionTurn,
-      predictionCurrent === player ? tStart : s, placed);
+    const value = valueModelFor(s);
+    const chances = value?.outlook
+      ? valueOutlook(value, resolveTurn(s, predictionCurrent, predictionTurn, predictionCurrent === player ? tStart : s).state,
+        social, predictionCurrent, predictionTurn, predictionCurrent === player ? tStart : s, placed).next
+      : winProbabilities(s, predictionCurrent, predictionTurn, predictionCurrent === player ? tStart : s, placed);
     const total = chances.reduce((sum, chance) => sum + chance, 0);
     const active = seated.map((_, i) => !placed.includes(i));
     return Number.isFinite(total) && total > 0
@@ -1312,36 +1449,11 @@ const COLOURS = [
   };
   const activePlayers = () => seated.map((_, i) => i).filter((i) => !placings.includes(i));
 
-  function offerTruce(from: number, to: number) {
-    const target = canOffer(social, state, from, to, activePlayers());
-    if (target === null || pendingOffers.some((o) => o.from === from && o.to === to)) return;
-    if (seated[to].level !== null) {
-      if (acceptsOffer(social, state, from, to, target, seated[to].style)) {
-        makePact(social, from, to, target);
-        pendingOffers = pendingOffers.filter((o) => o.from !== from && o.to !== from && o.from !== to && o.to !== to);
-        announceSocial(`${seated[to].name} and ${seated[from].name} agree to slow ${seated[target].name}.`);
-      } else {
-        declineOffer(social, to, from);
-        announceSocial(`${seated[to].name} declines the truce.`);
-      }
-    } else {
-      pendingOffers.push({ from, to, target });
-      announceSocial(`${seated[from].name} offered ${seated[to].name} a truce against ${seated[target].name}.`);
-    }
-    render();
-  }
-
+  // A computer's offer for this turn, if it sees a deal worth making.
   function computerOffer() {
-    if (seated[current].level === null || seated.length < 3 || pactFor(social, current)) return;
-    const options = activePlayers().filter((i) => i !== current && !pendingOffers.some((o) => o.from === current && o.to === i))
-      .map((i) => ({ player: i, target: canOffer(social, state, current, i, activePlayers()) }))
-      .filter((x): x is { player: number; target: number } => x.target !== null)
-      .filter((x) => threat(state, x.target) >= 55)
-      .sort((a, b) =>
-        predictedAcceptance(social, state, current, b.player, b.target)
-        - predictedAcceptance(social, state, current, a.player, a.target)
-        || social.trust[current][b.player] - social.trust[current][a.player]);
-    if (options.length) offerTruce(current, options[0].player);
+    if (seated[current].level === null || seated.length < 3) return;
+    const offer = chooseProposal(social, state, current, activePlayers(), seated[current].style, undefined, judgeFor(valueModelFor(state)));
+    if (offer) makeOffer(offer);
   }
 
   function startTurn() {
@@ -1361,10 +1473,12 @@ const COLOURS = [
       return;
     }
     turn = newTurn();
-    for (const pact of advanceSocial(social, state, activePlayers())) {
-      announceSocial(`${seated[pact.a].name} and ${seated[pact.b].name}'s truce has ended.`);
+    for (const deal of advanceSocial(social, state, activePlayers())) {
+      announceSocial(deal.kind === 'peace'
+        ? `The peace between ${listNames(deal.members)} has ended.`
+        : `The truce against ${nameOf(deal.target!)} has ended.`);
     }
-    pendingOffers = pendingOffers.filter((o) => canOffer(social, state, o.from, o.to, activePlayers()) === o.target);
+    pendingOffers = pendingOffers.filter((o) => stillValid(social, state, o, activePlayers()));
     // apply() creates a new board for every move, so this remains the turn's original board.
     turnStartState = state;
     selectedPawn = null;
@@ -1550,37 +1664,44 @@ const COLOURS = [
     winHelpToggleEl.setAttribute('aria-expanded', String(!winHelpEl.hidden));
   });
 
-  playersEl.addEventListener('click', (event) => {
-    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-social]');
-    if (!button || phase !== 'act' || historyIndex !== null || seated[current].level !== null || (onlineMode && current !== onlineSeat)) return;
-    const other = Number(button.dataset.player);
+  // The Deals menu over the board. Online guests send their choice to the host.
+  const mayDeal = () => phase === 'act' && historyIndex === null && seated[current].level === null && (!onlineMode || current === onlineSeat);
+  dealsButtonEl.addEventListener('click', () => {
+    if (!dealMenuEl.hidden) { closeDealMenu(); return; }
+    if (mayDeal()) openDealMenu();
+  });
+  dealMenuEl.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-option]');
+    if (!button || !mayDeal()) return;
+    const option = dealOptions()[Number(button.dataset.option)];
+    closeDealMenu();
+    if (!option) return;
     if (onlineMode && !onlineHosting) {
-      sendOnline('command', { command: { type: button.dataset.social === 'offer' ? 'offer' : 'end-truce', other } });
+      sendOnline('command', { command: option.offer
+        ? { type: 'offer', kind: option.offer.kind, other: option.offer.to }
+        : { type: 'leave-deal', id: option.leave!.id } });
       return;
     }
-    if (button.dataset.social === 'offer') offerTruce(current, other);
-    else if (button.dataset.social === 'end') {
-      const pact = pactFor(social, current);
-      if (!pact || allyOf(pact, current) !== other) return;
-      endPact(social, pact, current);
-      announceSocial(`${seated[current].name} ended the truce with ${seated[other].name}.`);
-      render();
-    }
+    if (option.offer) makeOffer(option.offer);
+    else leaveDealBy(current, option.leave!);
+  });
+  document.addEventListener('click', (event) => {
+    if (!dealMenuEl.hidden && !(event.target as HTMLElement).closest('#deal-menu, #deals-button')) closeDealMenu();
   });
 
   function answerOffer(accept: boolean, fromRemote = false) {
     if (phase !== 'act' || (!fromRemote && historyIndex !== null) || seated[current].level !== null || (onlineMode && current !== onlineSeat && !fromRemote)) return;
     if (onlineMode && !onlineHosting) { sendOnline('command', { command: { type: 'answer-truce', accept } }); return; }
-    const index = pendingOffers.findIndex((o) => o.to === current && canOffer(social, state, o.from, o.to, activePlayers()) === o.target);
+    const index = pendingOffers.findIndex((o) => o.to === current && stillValid(social, state, o, activePlayers()));
     if (index < 0) return;
     const [offer] = pendingOffers.splice(index, 1);
     if (accept) {
-      makePact(social, offer.from, offer.to, offer.target);
-      pendingOffers = pendingOffers.filter((o) => o.from !== offer.from && o.to !== offer.from && o.from !== offer.to && o.to !== offer.to);
-      announceSocial(`${seated[offer.from].name} and ${seated[offer.to].name} agree to slow ${seated[offer.target].name}.`);
+      const deal = acceptProposal(social, offer);
+      pendingOffers = pendingOffers.filter((o) => stillValid(social, state, o, activePlayers()));
+      announceSocial(dealMadeText(offer, deal), 'deal');
     } else {
-      declineOffer(social, offer.to, offer.from);
-      announceSocial(`${seated[offer.to].name} declined ${seated[offer.from].name}'s offer.`);
+      declineProposal(social, offer);
+      announceSocial(`${nameOf(offer.to)} turns down ${nameOf(offer.from)}'s ${offer.kind === 'peace' ? 'peace offer' : 'truce'}.`);
     }
     render();
   }
@@ -1658,7 +1779,7 @@ const COLOURS = [
     const socialEvents: string[] = [];
     for (const victim of new Set(hits.map((h) => h.player))) {
       const outcome = recordHit(social, move.player, victim, relayAllowed(state, social, move.player, victim));
-      if (outcome === 'betrayal') socialEvents.push(`${who.name} broke the truce by hitting ${seated[victim].name}. ${seated[victim].name} will remember.`);
+      if (outcome === 'betrayal') socialEvents.push(`${who.name} broke their word and hit ${seated[victim].name}. ${seated[victim].name} will remember.`);
       if (outcome === 'relay') socialEvents.push(`${seated[victim].name} gave ${who.name} a bonus throw that could reach the leader.`);
     }
     if (move.from === WAITING) lastEl.textContent = move.pawns.length > 1 ? `${who.name} brought all ${pawnWord(move.pawns.length)} pawns in.` : `${who.name} brought a pawn in.`;
@@ -1671,7 +1792,7 @@ const COLOURS = [
     } else if (move.to === boardOf(state).home) lastEl.textContent = `${who.name} reached the centre.`;
     else lastEl.textContent = `${who.name} moved ${move.steps}${move.pawns.length === 2 ? ' as a pair' : ''}.`;
     recordHistory(lastEl.textContent);
-    socialEvents.forEach(announceSocial);
+    socialEvents.forEach((event) => announceSocial(event, event.includes('broke their word') ? 'break' : 'info'));
     render();
 
   }
@@ -1860,8 +1981,8 @@ const COLOURS = [
     turn = saved.turn;
     turnStartState = saved.turnStartState;
     placings = saved.placings;
-    social = saved.social;
-    turnStartSocial = structuredClone(saved.turnStartSocial ?? saved.social);
+    social = normaliseSocial(saved.social);
+    turnStartSocial = normaliseSocial(structuredClone(saved.turnStartSocial ?? saved.social));
     pendingOffers = saved.pendingOffers;
     watching = saved.watching;
     positions = [...saved.historyStates];
@@ -1903,8 +2024,8 @@ const COLOURS = [
     turnStartState = snapshot.turnStartState;
     phase = snapshot.phase;
     placings = snapshot.placings;
-    social = snapshot.social;
-    pendingOffers = snapshot.pendingOffers;
+    social = normaliseSocial(snapshot.social);
+    pendingOffers = (snapshot.pendingOffers ?? []).filter((o) => typeof o.kind === 'string');
     watching = snapshot.watching;
     statusEl.textContent = snapshot.status;
     lastEl.textContent = snapshot.last;
@@ -1934,14 +2055,13 @@ const COLOURS = [
       if (move) act({ kind: 'move', move });
       return;
     }
-    if (command.type === 'offer' && Number.isInteger(command.other)) offerTruce(current, command.other as number);
-    else if (command.type === 'answer-truce' && typeof command.accept === 'boolean') answerOffer(command.accept, true);
-    else if (command.type === 'end-truce' && Number.isInteger(command.other)) {
-      const pact = pactFor(social, current);
-      if (!pact || allyOf(pact, current) !== command.other) return;
-      endPact(social, pact, current);
-      announceSocial(`${seated[current].name} ended the truce with ${seated[command.other as number].name}.`);
-      render();
+    if (command.type === 'offer' && Number.isInteger(command.other) && (command.kind === 'truce' || command.kind === 'peace')) {
+      const offer = proposal(social, state, command.kind, current, command.other as number, activePlayers());
+      if (offer) makeOffer(offer);
+    } else if (command.type === 'answer-truce' && typeof command.accept === 'boolean') answerOffer(command.accept, true);
+    else if (command.type === 'leave-deal' && Number.isInteger(command.id)) {
+      const deal = social.deals.find((d) => d.id === command.id);
+      if (deal) leaveDealBy(current, deal);
     }
   }
 
@@ -2060,6 +2180,33 @@ const COLOURS = [
   });
 
   $('debug-row').hidden = !debugAllowed;
+  // Testing only: put a running four-player game (you first) into a deal
+  // situation, for checking the deals layer without playing up to it.
+  if (debugAllowed) {
+    (window as unknown as { chowkaDemo: (name: string) => void }).chowkaDemo = (name: string) => {
+      if (seated.length !== 4) return;
+      const b = boardOf(state);
+      const leader = name === 'menu' ? 0 : 3;
+      state = structuredClone(state);
+      state.players[leader].pawns = state.players[leader].pawns.map((_, i) => i < 2 ? b.home : b.lastOuter - i);
+      state.players[leader].hasHit = true;
+      social.deals = [];
+      pendingOffers = [];
+      const deal = (members: number[], target: number | null, kind: DealKind = 'truce') =>
+        social.deals.push({ id: social.nextId++, kind, members, target, until: social.turn + 12 });
+      if (name === 'truce-offer') pendingOffers = [{ kind: 'truce', from: 1, to: 0, target: 3 }];
+      if (name === 'invite') { deal([1, 2], 3); pendingOffers = [{ kind: 'truce', from: 1, to: 0, target: 3 }]; }
+      if (name === 'peace-offer') { deal([0, 1, 2], 3); pendingOffers = [{ kind: 'peace', from: 3, to: 0, target: null }]; }
+      if (name === 'menu') deal([1, 2, 3], 0);
+      if (name === 'betrayal') {
+        deal([0, 1], 3);
+        announceSocial('Yellow leaves the truce and makes peace with Green.', 'deal');
+        announceSocial('Green broke their word and hit Yellow. Yellow will remember.', 'break');
+      }
+      render();
+      if (name === 'menu') openDealMenu();
+    };
+  }
   showSetup();
   if (onlineMode) {
     document.documentElement.dataset.onlineGame = 'true';
@@ -2800,19 +2947,221 @@ const COLOURS = [
     font-weight: 600;
   }
 
-  .social-offer {
+  /* ---- Deals over the board ----
+     A layer pinned to the top of the board: the deals in force, the Deals
+     menu, an offer waiting for an answer, and short notices of what just
+     happened. It sits over the top player's waiting area, never over the
+     path, and lets taps through to the board except on its own controls. */
+  .diplomacy {
+    position: absolute;
+    inset: 0.5rem 0.5rem auto;
+    z-index: 6;
     display: grid;
-    gap: 0.5rem;
-    padding: 0.7rem;
-    border: 1px solid var(--accent);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-    font-size: 0.85rem;
+    justify-items: center;
+    gap: 0.4rem;
+    pointer-events: none;
   }
 
-  .social-offer[hidden] { display: none; }
-  .social-offer > div { display: flex; gap: 0.4rem; }
-  .social-offer .btn { padding: 0.25rem 0.65rem; font-size: 0.82rem; }
+  .diplomacy > *,
+  .dip-top > * {
+    pointer-events: auto;
+  }
+
+  .dip-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.35rem;
+    width: 100%;
+    pointer-events: none;
+  }
+
+  .deal-strip {
+    display: contents;
+  }
+
+  .deal-strip :global(.deal-chip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+    padding: 0.15rem 0.45rem 0.15rem 0.35rem;
+    border-radius: 999px;
+    background: rgb(28 12 6 / 0.78);
+    color: #fff3e6;
+    font-size: 0.85rem;
+    line-height: 1;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+    backdrop-filter: blur(4px);
+  }
+
+  .deal-strip :global(.deal-chip.peace) {
+    background: rgb(18 52 40 / 0.82);
+  }
+
+  .deal-strip :global(.deal-chip svg) {
+    width: 1.05rem;
+    height: 1.05rem;
+    margin-left: -0.15rem;
+  }
+
+  .deal-strip :global(.deal-chip svg:first-of-type) {
+    margin-left: 0.15rem;
+  }
+
+  .deal-strip :global(.vs) {
+    margin: 0 0.25rem 0 0.15rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    opacity: 0.8;
+  }
+
+  .deals-button {
+    padding: 0.3rem 0.75rem;
+    border: 1px solid rgb(255 236 210 / 0.5);
+    border-radius: 999px;
+    background: rgb(255 248 238 / 0.94);
+    color: #3a1d0e;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 700;
+    box-shadow: 0 3px 10px rgb(0 0 0 / 0.3);
+    cursor: pointer;
+  }
+
+  .deals-button[hidden],
+  .deal-menu[hidden],
+  .offer-card[hidden] {
+    display: none;
+  }
+
+  .deal-menu,
+  .offer-card {
+    width: min(100%, 24rem);
+    padding: 0.65rem;
+    border-radius: 14px;
+    background: rgb(255 250 244 / 0.97);
+    color: #2a160b;
+    box-shadow: 0 10px 28px rgb(0 0 0 / 0.38);
+  }
+
+  .deal-menu {
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .deal-menu :global(button) {
+    padding: 0.5rem 0.65rem;
+    border: 1px solid #ead8c6;
+    border-radius: 10px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    font-size: 0.88rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .deal-menu :global(button:hover),
+  .deal-menu :global(button:focus-visible) {
+    border-color: #c77b3f;
+    background: #fff4e8;
+  }
+
+  .deal-menu :global(button.peace) {
+    border-color: #b9dcc9;
+  }
+
+  .deal-menu :global(button.leave) {
+    color: #8b2f1f;
+  }
+
+  .deal-menu :global(.deal-menu-note) {
+    margin: 0.15rem 0 0;
+    font-size: 0.75rem;
+    color: #7a6252;
+  }
+
+  .offer-card {
+    border: 2px solid #e0a43a;
+    animation: offer-in 0.25s ease-out;
+  }
+
+  .offer-card.peace {
+    border-color: #3f9d6d;
+  }
+
+  .offer-card p {
+    margin: 0 0 0.55rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .offer-actions {
+    display: flex;
+    gap: 0.45rem;
+  }
+
+  .offer-actions .btn {
+    flex: 1;
+    padding: 0.45rem 0.7rem;
+  }
+
+  .toasts {
+    display: grid;
+    justify-items: center;
+    gap: 0.3rem;
+    width: 100%;
+    pointer-events: none;
+  }
+
+  .toasts :global(.toast) {
+    max-width: min(100%, 26rem);
+    margin: 0;
+    padding: 0.45rem 0.8rem;
+    border-radius: 12px;
+    background: rgb(28 12 6 / 0.86);
+    color: #fff3e6;
+    font-size: 0.86rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: center;
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.35);
+    animation: offer-in 0.25s ease-out;
+    transition: opacity 0.4s, translate 0.4s;
+  }
+
+  .toasts :global(.toast.deal) {
+    background: rgb(22 70 50 / 0.9);
+  }
+
+  .toasts :global(.toast.break) {
+    background: rgb(120 28 18 / 0.92);
+  }
+
+  .toasts :global(.toast.leaving) {
+    opacity: 0;
+    translate: 0 -0.4rem;
+  }
+
+  @keyframes offer-in {
+    from {
+      opacity: 0;
+      translate: 0 -0.5rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .offer-card,
+    .toasts :global(.toast) {
+      animation: none;
+    }
+  }
+
+  .players :global(.truce-tag.peace) {
+    background: color-mix(in srgb, #3f9d6d 18%, var(--surface));
+  }
 
   .social-notice {
     margin: 0;

@@ -38,7 +38,7 @@ Push to `main` and the [Deploy workflow](.github/workflows/deploy.yml) builds an
 ## Adding a game
 
 1. Create `src/games/<name>/` with the page as a component (`<Name>.astro`), using `src/games/tic-tac-toe/TicTacToe.astro` as a template. A small game keeps its logic in the component's `<script>`; a bigger one adds modules beside it (rules, computer player, data, tools).
-2. Add a route, `src/pages/playroom/<name>.astro`, that only renders the component.
+2. Add a route, `src/pages/playroom/<name>/index.astro`, that only renders the component.
 3. Add an entry to `src/games/catalog.ts`.
 4. Keep scores with `loadScores` and `saveScores` from `src/shared/scores.ts`. They stay in the visitor's `localStorage` under `pp-games:` keys; the site uses no cookies or analytics, and `/playroom/` has a button that clears them.
 

@@ -24,7 +24,7 @@ Everything lives in `src/games/chowka-bhara/`:
 
 | File | What it does |
 | --- | --- |
-| `ChowkaBhara.astro` | The game page: setup, board, turns, deals over the board, history and race replay (routed from `src/pages/playroom/chowka-bhara.astro`). |
+| `ChowkaBhara.astro` | The game page: setup, board, turns, deals over the board, history and race replay (routed from `src/pages/playroom/chowka-bhara/index.astro`). |
 | `PlayWithFriends.astro` | The online and nearby rooms page (routed from `src/pages/playroom/chowka-bhara/online.astro`). |
 | `rules.ts` | Rules: boards, throws, legal moves, hits (`moveHits`, `apply`). |
 | `net.ts` | The value network: a player's expected placing from an end-of-turn position. |

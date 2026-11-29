@@ -155,6 +155,117 @@ in the same arena before anything replaces it.
 Expected: Hard decisions in a few milliseconds, training throughput around
 100 games/s, and, judging by backgammon, a clearly stronger bot.
 
+## 4. A low-noise arena (done)
+
+`npm run arena -- --a=<engine> --b=<engine>` (`scripts/chowka-arena.ts`).
+Each dice seed is played four times with A in a different seat, B in the
+other three; A's placement is corrected for luck (at every throw, the value
+after that throw minus the value of an average throw, judged by the value
+network) and the per-seed means feed an SPRT (even share against +2 points).
+Engines are listed in the script; `name@budget` sets a search budget.
+
+| Match (5×5) | Games | Raw | Luck-corrected | ms/decision |
+| --- | --- | --- | --- | --- |
+| Hard vs Hard | 120 | 50.0% ± 0.0 | 50.0% ± 0.0 | 2.1 |
+| Hard@32 vs Hard@8 | 600 | 49.5% ± 3.1 | 48.9% ± 2.7 | 2.0 / 0.9 |
+| Hard@8 vs Hard@2 | 600 | 49.3% ± 3.3 | 50.6% ± 2.8 | 0.9 / 0.5 |
+| Exact turn planner (Hard leaves) vs Hard@32 | 600 | 48.6% ± 3.0 | 48.3% ± 2.6 | 15.0 / 1.9 |
+
+**Learnings.**
+- Identical engines give exactly 50% on rotated seats: the rotation is fair.
+- The luck correction cut variance only 1.3–1.4×, far from poker's 10×. The
+  value estimate (the ES-tuned network) is rough; a better network should
+  sharpen it.
+- **Search depth adds almost nothing**: Hard at budget 32, 8 and 2 are level.
+  Hard's strength is in its evaluator, so that is where to invest.
+- **Exact turn planning adds no strength** with Hard's evaluator and is 7.5×
+  slower, because it scores many more end-of-turn positions and Hard's leaf
+  (with its look at the next player's reply) is expensive. The planner
+  (`src/scripts/chowkaBharaPlan.ts`: throw while owed, then every spending
+  order, with bonus throws from hits as chance nodes) is only worth it with
+  a cheap evaluator.
+
+## 5. Raw-input network trained by TD self-play (first to beat Hard)
+
+Following the literature (TD-Gammon, PureTD, 2048) and step 4's lesson that
+the evaluator decides strength:
+
+- **Network** (`src/scripts/chowkaBharaNet.ts`). Judges end-of-turn positions
+  from one player's view: the board turned so their home is at the bottom,
+  players in turn order from them; per square and player, on/off inputs for
+  one pawn, two or more, a committed pair; a few numbers per player
+  (waiting, home, hit, finished, progress, inner ring); who moves next;
+  deals and grudges with each player; the setup. 359 inputs on 5×5, about
+  80 on at once, so the first layer only sums those columns (no move
+  generation). 64 ReLU hidden units, a sigmoid output: expected placing.
+- **Player** (`netEngine`). Throw while owed, then the exact turn planner
+  with the network judging end-of-turn positions.
+- **Training** (`scripts/chowka-td.ts`, `npm run td:train`). Rounds of 240
+  self-play games (3% random first moves); each game's end-of-turn positions
+  get TD(λ = 0.7) targets from every player's view, computed back from the
+  real placings; one Adam epoch over the last 3 rounds; a check against
+  Hard@8 every 10 rounds (60 seeds × 4 rotated seats). Starts from random
+  weights. Checkpointed every round.
+- **Speed.** A self-play game with an untrained network takes about 0.9 s on
+  one core (numeric position hashes in the planner and reused encode buffers
+  halved it from 1.8 s).
+
+### Results
+
+**From random weights**, TD barely learned: 6.0% ± 1.9 against Hard@8 at
+round 10, 7.8% ± 2.5 at round 20 (about 9,600 games). For reference, random
+legal moves score 2.8% and "go furthest, hit first" 33.3%. The value did
+correlate with final placing (0.36) and picked the eventual winner 36% of the
+time (chance 25%), so it was learning, just far too slowly: with ~100 turns a
+game and λ = 0.7, the final result's signal fades within a few turns.
+
+**Speed fix.** The planner expanded up to 3 nested bonus throws after hits:
+232 end-of-turn positions per decision, 2 s a game. One level is 10 positions,
+0.05 s a game (40×), and barely changes decisions. Rounds of 480 games now
+take about 5 seconds.
+
+**Distillation, then TD.** First fit the network to Hard's evaluator score
+(squashed by a sigmoid, temperature 60) on every player's view of positions
+from 3,000 Hard-vs-Hard games (1.3M samples, 8 epochs, 159 s), then continue
+with TD self-play:
+
+| Stage | vs Hard@8 (240 games) |
+| --- | --- |
+| Distilled, before TD | 41.1% ± 4.6 |
+| TD round 10 (4,800 games) | 57.8% ± 4.2 |
+| Rounds 20–130 | 54.4–62.1% |
+| TD round 140 (67,000 games) | **66.1% ± 3.7** (best, saved) |
+| Rounds 150–200 | 58.3–64.9% |
+
+The whole 200-round run took about 20 minutes after distillation (each
+round: about 3.5 s of self-play, 2 s of fitting, ~700,000 samples in the
+window). The checks hover around 60–65% after round 40; their ±4 margins
+make the differences between rounds mostly noise.
+
+**Full arena against Hard as the browser runs it** (budget 96, rotated
+seats, same dice, luck correction):
+
+| Match | Games | Raw | Luck-corrected | ms per decision |
+| --- | --- | --- | --- | --- |
+| Network (1 seat) vs Hard@96 (3 seats) | 1,200 | 63.6% ± 2.0 | **64.0% ± 2.0** | 0.06 vs 4.3 |
+| Hard@96 (1 seat) vs network (3 seats) | 600 | 42.1% ± 3.0 | **41.0% ± 3.0** | 4.9 vs 0.05 |
+
+SPRT already called the first match after 30 seeds. Both directions agree:
+the network is clearly stronger than Hard and about **70× faster** per
+decision.
+
+**Learnings.**
+- Raw inputs plus a cheap network can carry most of Hard's judgement (41%)
+  after a few minutes of copying it.
+- TD on top of that start improves on Hard quickly; from scratch it would
+  need far more games than we can spend. This matches the literature's
+  advice to start from an expert.
+- Hard's deeper browser search (budget 96 vs 8) does not close the gap,
+  consistent with step 4: search depth adds little in this game.
+- The luck correction no longer helps (1.0×): its value estimate is the old
+  network, which judges these games poorly. The new network could replace it.
+- Next: 7×7 with the same recipe, then make the network the only engine.
+
 ## Literature review
 
 Done: [chowka-bhara-literature.md](chowka-bhara-literature.md). In short:
@@ -170,10 +281,10 @@ Done: [chowka-bhara-literature.md](chowka-bhara-literature.md). In short:
 | # | Experiment | Decides | Status |
 | --- | --- | --- | --- |
 | 3 | ES on the seeded network | Does direct tuning beat Hard? | done: level (best 51.7% ± 3.8) |
-| 4 | Low-noise arena (same dice, rotated seats, luck correction, SPRT) | Can we see 1–2% gains? | next |
-| 5 | Afterstate engine with Hard's evaluator (worktree) | No worse than Hard, at least 5× faster? | planned |
-| 6 | Distil Hard into the network | Parity with Hard? | planned |
-| 7 | On-policy afterstate TD (λ 0 / 0.5 / 0.7), then expected targets | +2% over Hard? | planned |
+| 4 | Low-noise arena (same dice, rotated seats, luck correction, SPRT) | Can we see 1–2% gains? | done: fair, 1.3–1.4× less variance |
+| 5 | Afterstate engine with Hard's evaluator (worktree) | No worse than Hard, at least 5× faster? | done: level, but 7.5× slower with Hard's leaf |
+| 6 | Distil Hard into the network | Parity with Hard? | done: 41.1%, a good start for TD |
+| 7 | On-policy afterstate TD (λ 0.7) | +2% over Hard? | 5×5 done: **64.0% ± 2.0** vs Hard@96, 70× faster |
 | 8 | Selective one-move lookahead (top 3–5) | Gain within 50 ms? | planned |
 | 9 | Deals: sanctions + value-based acceptance, mixed-population tuning | Robust, unexploitable? | planned |
-| 10 | 7×7 and 2-player networks | Same gains? | planned |
+| 10 | 7×7 and 2-player networks | Same gains? | 7×7 running |

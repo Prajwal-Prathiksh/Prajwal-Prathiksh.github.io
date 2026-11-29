@@ -1,4 +1,4 @@
-// Data for the Playroom index page (src/pages/playroom/index.astro).
+// Data for the Playroom index page (src/pages/playroom/index.astro): one entry per game, in display order.
 
 /**
  * One card per game, in display order. `slug` is both the page path under `/playroom/` and the

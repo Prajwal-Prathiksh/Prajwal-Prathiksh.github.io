@@ -1,5 +1,5 @@
 // Logo Lagaan page script: three versions of a logo per round, one original, and the players
-// spot it. Imported for its side effects by src/pages/playroom/logo-lagaan.astro and drives that
+// spot it. Imported for its side effects by LogoLagaan.astro and drives that
 // page's markup by id. Solo mode counts correct picks; party mode has every team lock a pick,
 // worth 3 points, or 1 after the hint is shown, and scores them on the race scoreboard.
 

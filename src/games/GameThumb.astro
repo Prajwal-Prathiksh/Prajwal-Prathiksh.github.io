@@ -3,10 +3,10 @@
 // game's own board. The Ali Guli Mane and Chowka Bhara pictures use the cowrie
 // shells from <CowrieSprite />, which the page includes once. An unknown slug
 // renders an empty SVG.
-import { boardFor } from '../games/chowka-bhara/rules';
+import { boardFor } from './chowka-bhara/rules';
 
 interface Props {
-  /** A game's slug from src/data/games.ts; it picks the picture. */
+  /** A game's slug from ./catalog.ts; it picks the picture. */
   slug: string;
 }
 const { slug } = Astro.props;

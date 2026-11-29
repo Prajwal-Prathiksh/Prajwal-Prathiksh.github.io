@@ -1,5 +1,5 @@
 // Filmi Phuljhadi page script: guess the movie from an emoji clue. Imported for its side effects
-// by src/pages/playroom/filmi-phuljhadi.astro and drives that page's markup by id. There are no
+// by FilmiPhuljhadi.astro and drives that page's markup by id. There are no
 // typed answers: the host (or the solo player) marks who got it first, for 3 points, or 1 once
 // the hint has been shown. Points count towards the scores only when the answer is revealed.
 

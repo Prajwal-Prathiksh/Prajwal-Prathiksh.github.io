@@ -1,5 +1,5 @@
 // Exact counts of the possible gift exchange draws, for the "How many draws are possible?" panel
-// of src/pages/tools/gift-exchange/index.astro. Counts are bigints: they pass 2^53 at 19 people.
+// of GiftExchange.astro. Counts are bigints: they pass 2^53 at 19 people.
 import type { Exclusion } from './exchange';
 
 // Counting a group of n people linked by exclusions takes time proportional to 2^n times the

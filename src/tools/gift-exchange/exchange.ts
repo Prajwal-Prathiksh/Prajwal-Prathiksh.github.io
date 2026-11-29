@@ -1,5 +1,5 @@
 // Gift exchange draw: a random giver-to-recipient assignment that respects exclusions. Used by
-// src/pages/tools/gift-exchange/index.astro; participants are identified by index.
+// GiftExchange.astro; participants are identified by index.
 
 /** Two participant indices that must not be paired, in either direction. */
 export type Exclusion = readonly [number, number];

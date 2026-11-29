@@ -1,4 +1,7 @@
 ---
+// Ali Guli Mane page: the match setup form, the wooden board with cowrie shells, and the client
+// script that runs a match of rounds against the computer or between two people on one device.
+// Rules and the computer player live in src/games/ali-guli-mane/game.ts.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 import CowrieSprite from '../../components/CowrieSprite.astro';
@@ -148,6 +151,10 @@ const planks = [
 </Base>
 
 <script>
+  // Match flow on the page, in this order: drawing shells and the board, animating a move's
+  // events, turns and round ends, then setup and controls. `state` is the rules' position and
+  // `shown` is what the board displays, which lags behind while a move animates. Every
+  // asynchronous step checks `gameId` so a new round or match cancels whatever was in flight.
   import {
     canPlayRound,
     computerMove,
@@ -167,8 +174,10 @@ const planks = [
 
   const YOU: Player = 0;
   const COMPUTER: Player = 1;
+  /** Most shells drawn in one hole, and in one player's store; the number beside them always shows the true count. */
   const MAX_SHELLS_DRAWN = 36;
   const PILE_SHELLS_DRAWN = 48;
+  /** Pause after each move event, in ms at normal speed; the speed menu multiplies it. */
   const DELAY = { pick: 420, drop: 230, four: 650, capture: 900, miss: 700, think: 700 };
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -189,17 +198,23 @@ const planks = [
 
   let cfg: Config = { perHole: 5, direction: 1, fourRule: false };
   let level: 'easy' | 'hard' | 'pvp' = 'easy';
-  let current: Player = YOU; // whose turn it is when a person is to move
+  /** Whose turn it is while a person is to move. */
+  let current: Player = YOU;
   let state: State = newRound(5);
-  let shown: State = state; // what the board currently shows, which lags during animation
+  /** What the board currently shows, which lags behind `state` while a move animates. */
+  let shown: State = state;
   let phase: 'setup' | 'human' | 'busy' | 'round-over' | 'match-over' = 'setup';
   let round = 1;
+  /** Set by Skip: the rest of the current move plays without pauses. */
   let skipping = false;
+  /** Bumped by every new round or match; pending animations and computer moves stop when it changes. */
   let gameId = 0;
+  /** The hole being picked up from or sown into, highlighted on the board. */
   let active: number | null = null;
+  /** The hole that just received a shell, whose top shell is drawn arriving. */
   let freshHole: number | null = null;
 
-  // Stable pseudo-random numbers, so a hole's shells don't jump around on every redraw.
+  /** Stable pseudo-random numbers in [0, 1), so a hole's shells don't jump around on every redraw. */
   const noise = (a: number, b: number) => {
     const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
     return x - Math.floor(x);
@@ -273,7 +288,7 @@ const planks = [
   const possessive = (p: Player) => (pvp() ? `${who(p)}'s` : p === YOU ? 'Your' : "Computer's");
   const ai = () => computerMove(state, COMPUTER, cfg, level === 'hard' ? 'hard' : 'easy');
 
-  // Replays a move's events on the board, one shell at a time.
+  /** Replays a move's events on the board, one shell at a time; stops if `id` is no longer the current game. */
   async function animate(events: Event[], player: Player, id: number) {
     let hand = 0;
     const board = { pits: [...shown.pits], closed: shown.closed, captured: [...shown.captured] as [number, number] };
@@ -325,6 +340,7 @@ const planks = [
     el.addEventListener('animationend', () => el.classList.remove(cls), { once: true });
   };
 
+  /** Plays and animates one move, then ends the round or hands over to the next player, scheduling the computer's move when it is next. */
   async function turn(player: Player, hole: number) {
     const id = gameId;
     phase = 'busy';
@@ -355,6 +371,10 @@ const planks = [
     render();
   };
 
+  /**
+   * Scores the round. The match ends when a player cannot fill a single hole for the next round;
+   * a match against the computer is then added to the level's record in localStorage.
+   */
   const endRound = () => {
     const totals = finishRound(state);
     shown = { pits: Array(14).fill(0), closed: state.closed, captured: totals };
@@ -391,6 +411,7 @@ const planks = [
     render();
   };
 
+  /** Starts a round from each player's totals (a full board without them); the first move alternates between players by round. */
   const startRound = (totals?: [number, number]) => {
     gameId++;
     state = newRound(cfg.perHole, totals);

@@ -1,11 +1,17 @@
 ---
+// The layout every page uses: head metadata (title, canonical and Open Graph tags, PWA manifest
+// and icons), the site header with navigation and theme menu, the footer, and, in production
+// builds only, service worker registration with its "new version" notice.
 import '../styles/global.css';
 import { person } from '../data/site';
 import ThemeToggle from '../components/ThemeToggle.astro';
 
 interface Props {
+  /** Page name, shown as "<title> · <site owner>"; omit for the owner's name alone (the About page). */
   title?: string;
+  /** Meta and Open Graph description; defaults to the owner's role summary. */
   description?: string;
+  /** Use the wider content column (game and card pages) for header, main and footer. */
   wide?: boolean;
 }
 
@@ -37,7 +43,8 @@ const path = Astro.url.pathname;
     <link rel="sitemap" href="/sitemap-index.xml" />
     <meta name="theme-color" content="#fbfaf8" />
     <script is:inline>
-      // Apply saved preferences before the first paint on every page.
+      // Apply the saved theme before first paint so a dark-theme page never flashes light. Keep
+      // the storage key and the two theme-color values in step with src/shared/theme.ts.
       (() => {
         let theme = 'auto';
         try { theme = localStorage.getItem('site-theme') || 'auto'; } catch {}

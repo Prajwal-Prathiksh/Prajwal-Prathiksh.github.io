@@ -189,8 +189,7 @@ test that stops as soon as the answer is clear. Engines: `hard`, `easy`
 `npm run chowka:smoke` checks the rules on both boards, seeded games,
 `moveHits` against `apply` on thousands of moves, both networks and their
 packing, Hard's capture-first choice, opponent reading, deals (three against
-one, peace splitting a truce, betrayal, loading saves from before deals
-existed) and the outlook. The page's deals layer can be tried without
+one, peace splitting a truce, betrayal) and the outlook. The page's deals layer can be tried without
 playing up to it: open `/playroom/chowka-bhara/?debug`, start a four-player
 game, and run `chowkaDemo('truce-offer')` in the console (also `invite`,
 `peace-offer`, `menu`, `betrayal`).

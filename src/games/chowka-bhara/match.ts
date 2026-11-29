@@ -1,5 +1,7 @@
-// Shared turn transitions and a deterministic headless match runner. The UI,
-// AI search, tests, and self-play tooling all use these same rule operations.
+// Shared turn transitions and a headless match runner. The page uses the turn
+// transitions; the training and comparison tools, the smoke test and the debug
+// endgame jump play whole games with playMatch, under the same rules and deal
+// decisions as the page.
 
 import {
   apply,
@@ -35,16 +37,22 @@ import {
 import { chooseProposal, netJudge, wantsDeal, type Judge } from './diplomacy';
 import { observeAction } from './opponent';
 
+/** An independent copy of a turn, safe to pass to the mutating `recordThrow` and `recordSpend`. */
 export const copyTurn = (turn: Turn): Turn => ({ bank: [...turn.bank], owed: turn.owed });
 
-// A stranded bank voids the entire turn, including moves already made. Resolve
-// this before checking whether the player has finished or the turn is over.
+/**
+ * Where a turn stands after its latest action. A stranded bank (values held, none usable) voids
+ * the entire turn, including moves already made, even with throws still owed: `state` is then
+ * `turnStart` and `over` is true. Resolve this before checking whether the player has finished
+ * or the turn is over.
+ */
 export function resolveTurn(state: State, player: number, turn: Turn, turnStart: State) {
   const rolledBack = stranded(state, player, turn);
   const board = rolledBack ? turnStart : state;
   return { state: board, rolledBack, over: rolledBack || turnOver(board, player, turn) };
 }
 
+/** Every distinct move for each held value, plus a throw when one is owed. */
 export function possibleActions(state: State, player: number, turn: Turn): Action[] {
   const moves: Action[] = [...new Set(turn.bank)].flatMap((value) =>
     distinctMoves(state, player, value).map((move) => ({ kind: 'move' as const, move })),
@@ -53,6 +61,7 @@ export function possibleActions(state: State, player: number, turn: Turn): Actio
   return moves;
 }
 
+/** Plays a move and spends its value: returns the new state, a new turn (the input `turn` is not changed) and the hits. */
 export function applyKnownAction(
   state: State,
   turn: Turn,
@@ -64,7 +73,7 @@ export function applyKnownAction(
   return { state: result.state, turn: nextTurn, hits: result.hits };
 }
 
-// Mulberry32 is small, reproducible, and sufficient for paired AI tournaments.
+/** A reproducible random source in [0, 1) (Mulberry32): small, fast, and good enough for seeded games and tournaments. */
 export function seededRandom(seed: number): () => number {
   let value = seed >>> 0;
   return () => {
@@ -75,8 +84,7 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-// Walks the board's throws in order, so a given random number always gives
-// the same throw.
+/** A throw drawn with the cowries' odds from one random number; the same number always gives the same throw. */
 export function randomThrow(board: Board, random: () => number): number {
   let roll = Math.floor(random() * 2 ** board.cowries);
   for (const { value, ways } of board.throws) {
@@ -86,36 +94,55 @@ export function randomThrow(board: Board, random: () => number): number {
   return board.throws[board.throws.length - 1].value;
 }
 
+/** What a policy sees when asked for its next action. The objects are live: read them, do not change them. */
 export interface MatchContext {
   state: State;
   player: number;
   turn: Turn;
   turnStart: State;
+  /** The next active player in turn order, who moves after this turn. */
   nextPlayer: number;
   social: SocialState;
+  /** The match's seeded random source; use it to keep games reproducible. */
   random: () => number;
 }
 
+/** Chooses one action (a throw or a move); null gives up the rest of the turn. */
 export type MatchPolicy = (context: MatchContext) => Action | null;
 
 export interface MatchResult {
+  /** Every player, best first: the finishers in order, then the rest by `threat`. */
   places: number[];
+  /** The final position. */
   state: State;
+  /** Player turns played. */
   turns: number;
+  /** Policy decisions taken. */
   actions: number;
+  /** True when the game stopped before all but one player finished (frozen board or a turn or action cap). */
   draw: boolean;
 }
 
 export interface MatchOptions {
+  /** One per player, in turn order: two to four. */
   policies: MatchPolicy[];
+  /** Per player: the personality behind its deal decisions (default `'balanced'`). Moves come from the policy. */
   styles?: string[];
+  /** Per player (default: seats 0 and 2 for two players, otherwise 0, 1, 2 and 3 in order). */
   seats?: Seat[];
+  /** Default `'home'`. */
   entry?: EntryMode;
+  /** Default 5. */
   size?: BoardSize;
+  /** Seeds the throws and `MatchContext.random` (default 1). */
   seed?: number;
+  /** Player turns before the game is called a draw (default 1200); actions are capped at 40 times this. */
   maxTurns?: number;
+  /** Called at the start of each turn, after the social clock moves and before any offer. */
   onTurn?: (state: State, player: number, social: SocialState) => void;
+  /** Called before each policy decision. */
   onDecision?: (context: MatchContext) => void;
+  /** Update the players' beliefs about one another's styles after every move (default true). */
   observeBehaviour?: boolean;
   /** Per seat: the judge behind that player's deals (default: the shipped network). */
   judges?: Judge[];
@@ -123,8 +150,13 @@ export interface MatchOptions {
 
 const defaultSeats: Record<number, Seat[]> = { 2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] };
 
-// Plays the same core turn rules and deal decisions as the browser, without
-// animation.
+/**
+ * Plays a whole game headlessly with the same turn rules and deal decisions as the page: at the
+ * start of each turn (with three or more players) the mover may make one offer, judged by the
+ * players' judges and styles. Throws come from the seeded random source, so a game repeats
+ * exactly when its policies are deterministic or use `MatchContext.random`.
+ * @throws when there are not two to four policies.
+ */
 export function playMatch(options: MatchOptions): MatchResult {
   const players = options.policies.length;
   if (players < 2 || players > 4) throw new Error('A match needs two to four policies.');

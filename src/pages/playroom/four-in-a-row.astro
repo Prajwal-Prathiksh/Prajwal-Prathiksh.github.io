@@ -1,4 +1,8 @@
 ---
+// Four in a Row page: setup form, the wooden rack, the coach panel and the
+// rules. The frontmatter only builds the rack's static artwork; everything
+// interactive is in the client script below, with the engines in
+// src/games/four-in-a-row/.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 
@@ -6,7 +10,8 @@ const COLS = 7;
 const ROWS = 6;
 // Front plate geometry, in a 700 x 600 viewBox: one 100-unit cell per slot.
 const holes = Array.from({ length: COLS * ROWS }, (_, i) => ({ x: 50 + (i % COLS) * 100, y: 50 + Math.floor(i / COLS) * 100 }));
-// Wood grain: long faint strokes, the same on every build.
+// Wood grain: long faint strokes from a seeded generator, so the plate looks
+// the same on every build.
 let seed = 11;
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const grain = Array.from({ length: 46 }, () => {
@@ -212,6 +217,20 @@ const grain = Array.from({ length: 46 }, () => {
 </Base>
 
 <script>
+  // The game page's client code, in sections:
+  // - Game state: the move list `seq` is the single source of truth; the
+  //   board, heights and winner are derived from it.
+  // - Drawing: coins as absolutely placed elements over the rack, the win
+  //   line and the waiting "ghost" coin.
+  // - The computer: moves come from ai.worker.ts, or from chooseMove on the
+  //   page when workers are unavailable.
+  // - Hints and moves: the Hard computer's choice on request; drop() plays a
+  //   move, animates it and hands the turn on.
+  // - Coach: an SVG overlay on the rack, per-column verdicts and played-out
+  //   lines from coach.worker.ts, the rule of thumb and move notes.
+  // - Setup and input wiring.
+  // The game's asynchronous steps (computer moves, hints, falling coins)
+  // check `gameId`, so a reply arriving after a new game or an undo is dropped.
   import { recordResult, renderRecord } from '../../shared/scores';
   import { chooseMove, type Choice, type Level } from '../../games/four-in-a-row/ai';
   import { Solver } from '../../games/four-in-a-row/rules';
@@ -222,6 +241,7 @@ const grain = Array.from({ length: 46 }, () => {
   const W = 7;
   const H = 6;
   type Coin = 'brass' | 'silver';
+  /** One seat at the table; `name` is shown in status lines and coach notes ('You' gets second-person wording). */
   type Who = { coin: Coin; computer: boolean; name: string };
 
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -249,7 +269,9 @@ const grain = Array.from({ length: 46 }, () => {
   };
 
   // ---- Game state ----
+  /** Columns played so far, first move first; everything on the board is derived from it. */
   let seq: number[] = [];
+  /** Seats in move order: players[0] moves first. */
   let players: [Who, Who] = [
     { coin: 'brass', computer: false, name: 'You' },
     { coin: 'silver', computer: true, name: 'Computer' },
@@ -257,12 +279,19 @@ const grain = Array.from({ length: 46 }, () => {
   let level: Level = 'medium';
   let vsComputer = true;
   let over = false;
+  /** True while the computer chooses or a coin falls: no input is taken. */
   let thinking = false;
+  /** False while the setup form is showing. */
   let started = false;
+  /** Bumped by a new game or an undo, so async work from before can tell it is stale. */
   let gameId = 0;
+  /** Who starts the next game when "Take turns" is chosen. */
   let alternateNext: 'you' | 'computer' = 'you';
+  /** Column under the pointer or focus, where the waiting coin is drawn. */
   let hover: number | null = null;
+  /** The computer's last Choice.proof; 1 shows "Hard has found a forced win". */
   let lastProof: number | null = null;
+  /** Column suggested by the last hint, highlighted until the next move. */
   let hintCol: number | null = null;
   let hintsUsed = 0;
   let hinting = false;
@@ -273,7 +302,7 @@ const grain = Array.from({ length: 46 }, () => {
     seq.forEach((c) => h[c]++);
     return h;
   };
-  // owner[c][r]: 0 or 1 for the player who placed it, -1 empty.
+  /** grid[c][r] for the current game: 0 or 1 for the player who placed the coin (move order), -1 empty. */
   const owners = () => {
     const grid = Array.from({ length: W }, () => Array(H).fill(-1));
     const h = Array(W).fill(0);
@@ -281,6 +310,7 @@ const grain = Array.from({ length: 46 }, () => {
     return grid;
   };
 
+  /** The cells of a line of four or more through the coin at (c, r), in line order from one end; null when there is none. */
   function fourAt(grid: number[][], c: number, r: number): [number, number][] | null {
     const who = grid[c][r];
     for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
@@ -307,6 +337,7 @@ const grain = Array.from({ length: 46 }, () => {
   const markFor = (coin: Coin) => (coin === 'brass' ? '#mark-sun' : '#mark-moon');
   const coinHtml = (coin: Coin) => `<span class="face"><svg><use href="${markFor(coin)}"/></svg></span>`;
 
+  /** Adds a coin element at (c, r), positioned by the CSS variables --c and --r. */
   function placeCoin(c: number, r: number, coin: Coin): HTMLElement {
     const el = document.createElement('div');
     el.className = `coin ${coin}`;
@@ -329,6 +360,7 @@ const grain = Array.from({ length: 46 }, () => {
     el.querySelector('use')!.setAttribute('href', markFor(coin));
   }
 
+  /** Animates a placed coin falling from the lane into row `r` with a small bounce; resolves at once under reduced motion. */
   async function dropAnimation(el: HTMLElement, r: number) {
     if (reducedMotion.matches) return;
     const cell = el.getBoundingClientRect().height;
@@ -347,6 +379,7 @@ const grain = Array.from({ length: 46 }, () => {
     ).finished;
   }
 
+  /** Highlights the winning coins, dims the rest and draws a line through them in the plate's 700 x 600 viewBox (row 0 at y = 550). */
   function drawWin(cells: [number, number][]) {
     const set = new Set(cells.map(([c, r]) => `${c}-${r}`));
     coinsEl.querySelectorAll<HTMLElement>('.coin').forEach((el) => {
@@ -374,6 +407,7 @@ const grain = Array.from({ length: 46 }, () => {
     }
   }
 
+  /** Syncs every control and the coach with the current state; safe to call after any change. */
   function render() {
     const h = heights();
     const who = toMove();
@@ -397,6 +431,7 @@ const grain = Array.from({ length: 46 }, () => {
     if (coin) setCoinIcon(statusCoinEl, coin);
   }
 
+  /** Status line for the player to move, and the forced-win note when Hard has proven one. */
   function turnStatus() {
     const who = toMove();
     if (vsComputer) {
@@ -413,9 +448,15 @@ const grain = Array.from({ length: 46 }, () => {
   // ---- The computer, in a worker so the page never stalls ----
   let worker: Worker | null = null;
   let requestId = 0;
+  /** Resolvers for requests the worker has not answered yet, by request id. */
   const pending = new Map<number, (choice: Choice) => void>();
   let fallbackSolver: Solver | null = null;
 
+  /**
+   * The computer's move for the current position at level `as`, from the worker, created on first
+   * use. If the worker fails, it is discarded and outstanding requests are answered on the page;
+   * a later request starts a new worker.
+   */
   function askComputer(as: Level = level): Promise<Choice> {
     const request: MoveRequest = { id: ++requestId, seq: [...seq], level: as };
     try {
@@ -439,7 +480,7 @@ const grain = Array.from({ length: 46 }, () => {
     }
   }
 
-  // Without workers the page thinks for itself, more briefly.
+  /** Without workers the page thinks for itself, with a shorter time limit since it blocks the page. */
   function onPage(as: Level): Choice {
     fallbackSolver ??= new Solver();
     return chooseMove(seq, as, fallbackSolver, { thinkMs: 1200 });
@@ -458,6 +499,7 @@ const grain = Array.from({ length: 46 }, () => {
     if (!over) insightEl.textContent = '';
   }
 
+  /** Asks the Hard computer for the human's best column and shows it; ignored if the position changed meanwhile. */
   async function askHint() {
     if (hinting || over || thinking || toMove().computer) return;
     const id = gameId;
@@ -486,6 +528,7 @@ const grain = Array.from({ length: 46 }, () => {
       : 'Two players') + hints;
   }
 
+  /** Gets the computer's move and plays it, waiting at least 450 ms in all so a reply never looks instant. */
   async function computerTurn() {
     const id = gameId;
     thinking = true;
@@ -503,6 +546,11 @@ const grain = Array.from({ length: 46 }, () => {
   }
 
   // ---- Moves ----
+  /**
+   * Plays column `c` for the player to move: records the coach's note on it, animates the coin,
+   * then finishes the game or hands the turn on (starting the computer's turn if it is next).
+   * Ignored when the game is over or the column is full.
+   */
   async function drop(c: number) {
     const h = heights();
     if (over || h[c] >= H) return;
@@ -530,6 +578,7 @@ const grain = Array.from({ length: 46 }, () => {
     if (toMove().computer) computerTurn();
   }
 
+  /** Ends the game: `winner` by move order, or null for a draw; records the result against the computer. */
   function finish(winner: 0 | 1 | null, four: [number, number][] | null) {
     over = true;
     if (four) drawWin(four);
@@ -546,6 +595,7 @@ const grain = Array.from({ length: 46 }, () => {
     render();
   }
 
+  /** Takes back the last move, and against the computer back to the human's previous turn. */
   function undo() {
     if (thinking || !seq.length) return;
     gameId++;
@@ -574,7 +624,8 @@ const grain = Array.from({ length: 46 }, () => {
   // ---- Coach ----
   // Marks threats and odd/even rows on the rack, shows how every column turns
   // out under perfect play, plays out the rest of the game for any column, and
-  // comments on each move. Its solver runs in a worker of its own.
+  // comments on each move. Its solver runs in a worker of its own, separate
+  // from the computer player's so neither waits on the other.
   const coachEl = $<HTMLButtonElement>('coach');
   const coachPanelEl = $('coach-panel');
   const coachNotesEl = $('coach-notes');
@@ -592,16 +643,29 @@ const grain = Array.from({ length: 46 }, () => {
   const showCountsEl = $<HTMLInputElement>('show-counts');
   const thumbEl = $('thumb');
   let coachWorker: Worker | null = null;
+  /** True until the worker finishes the latest request (its 'line' or 'verdicts-done'). */
   let coachBusy = false;
   let coachId = 0;
   const coachHandlers = new Map<number, (response: CoachResponse) => void>();
-  // Verdicts by position (the move sequence joined), so a position is solved once.
+  /**
+   * Verdicts by position (keyOf the move sequence), indexed by column, null until that column's
+   * verdict arrives; kept for the whole page so a position is solved once.
+   */
   const verdictCache = new Map<string, (Verdict | null)[]>();
+  /** Positions whose verdicts are complete, so they are never asked for again. */
   const verdictDone = new Set<string>();
+  /** Notes on the last two moves, newest first. */
   let coachNotes: { who: string; notes: string[] }[] = [];
+  /**
+   * A played-out line shown on the rack. `base` is the position it starts from and `moves` the
+   * line itself, its first move the column the player chose; `guessed[i]` marks moves chosen
+   * without proof. `end` is 'pending' until the worker answers.
+   */
   interface Line { base: number[]; moves: number[]; guessed: boolean[]; end: 'win' | 'draw' | 'open' | 'pending' }
   let line: Line | null = null;
+  /** How many of the line's moves are drawn on the rack. */
   let lineStep = 0;
+  /** Index of the line move being branched from, whose alternatives are offered; null when not branching. */
   let branchAt: number | null = null;
 
   const keyOf = (moves: readonly number[]) => moves.join('');
@@ -610,6 +674,11 @@ const grain = Array.from({ length: 46 }, () => {
   // What the worker is busy with, so a repeat of the same question is not resent.
   let coachAsking = '';
 
+  /**
+   * Sends one question to the coach worker. A repeat of the question in progress is dropped; any
+   * other question terminates a busy worker (its solver cannot be interrupted) and starts a fresh
+   * one, losing its transposition table.
+   */
   function askCoach(request: CoachAsk, onMessage: (response: CoachResponse) => void) {
     const asking = `${request.kind}:${keyOf(request.seq)}:${request.kind === 'line' ? request.col : ''}`;
     if (coachBusy && asking === coachAsking) return;
@@ -635,6 +704,7 @@ const grain = Array.from({ length: 46 }, () => {
     coachWorker.postMessage({ id, ...request } as CoachRequest);
   }
 
+  /** Fills verdictCache for the position after `moves` and redraws the coach as each verdict arrives; `then` runs on every update. */
   function requestVerdicts(moves: number[], then?: () => void) {
     const key = keyOf(moves);
     if (verdictDone.has(key)) { then?.(); return; }
@@ -647,7 +717,11 @@ const grain = Array.from({ length: 46 }, () => {
     });
   }
 
-  // "Win in 3": the mover needs three more coins. "Lose in 5": the other side wins with its fifth coin from now.
+  /**
+   * Label, tooltip and CSS class for a verdict chip, for the player to move after `moves`.
+   * "Win in 3": the mover needs three more coins. "Lose in 5": the other side wins with its fifth
+   * coin from now. Both come from the solver score, which counts coins from the start of the game.
+   */
   function verdictText(v: Verdict | null | undefined, moves: readonly number[]): { text: string; title: string; cls: string } {
     if (!v) return { text: '…', title: 'Working it out', cls: 'pending' };
     if (v.outcome === null) return { text: '?', title: 'Too early to prove in the browser. Play a few more coins.', cls: 'unknown' };
@@ -674,9 +748,10 @@ const grain = Array.from({ length: 46 }, () => {
 
   const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 
-  // Who the coach is talking to: in a computer game, only your own turns.
+  /** Whether the coach is advising now: coach on, game running, and a human to move (in a computer game, only your own turns). */
   const coachTurn = () => coachOn && started && !over && !thinking && !toMove().computer;
 
+  /** Fills a row of verdict chips for the position after `moves`, marking the best; `active` makes them clickable. */
   function fillVerdicts(container: HTMLElement, buttons: HTMLButtonElement[], moves: number[], active: boolean) {
     const verdicts = verdictCache.get(keyOf(moves)) ?? [];
     const { heights } = gridOf(moves);
@@ -695,11 +770,17 @@ const grain = Array.from({ length: 46 }, () => {
     container.hidden = false;
   }
 
+  /** Where each of `moves` lands when played after `base`, and who plays it (by move order). */
   function placements(base: readonly number[], moves: readonly number[]) {
     const { heights } = gridOf(base);
     return moves.map((c, i) => ({ c, r: heights[c]++, player: (base.length + i) % 2 }));
   }
 
+  /**
+   * Redraws the coach's SVG overlay in the plate's 700 x 600 viewBox: row numbers and threat
+   * rings for the position shown, plus open-line glows, the rule-of-thumb ring and warning
+   * crosses on the coached player's turn, or the numbered coins of an open line.
+   */
   function renderMarks() {
     const parts: string[] = [];
     const x = (c: number) => 50 + c * 100;
@@ -762,6 +843,7 @@ const grain = Array.from({ length: 46 }, () => {
     marksEl.innerHTML = parts.join('');
   }
 
+  /** Updates the line panel: title, outcome, the step list and, when branching, the alternative chips. */
   function renderLine() {
     lineBoxEl.hidden = !line;
     if (!line) return;
@@ -805,6 +887,7 @@ const grain = Array.from({ length: 46 }, () => {
       : '<p class="muted">Notes on each move appear here as you play.</p>';
   }
 
+  /** Redraws everything the coach shows, or clears it when the coach is off. */
   function renderCoach() {
     coachEl.setAttribute('aria-pressed', String(coachOn));
     coachEl.classList.toggle('on', coachOn);
@@ -823,7 +906,7 @@ const grain = Array.from({ length: 46 }, () => {
     renderThumb();
   }
 
-  // The rule of thumb's choice, and whether perfect play agrees with it.
+  /** The rule of thumb's choice, and whether perfect play agrees with it once verdicts are in. */
   function renderThumb() {
     const { grid, heights } = gridOf(seq);
     const pick: ThumbPick | null = coachTurn() ? ruleOfThumb(grid, heights, seq.length % 2) : null;
@@ -850,12 +933,16 @@ const grain = Array.from({ length: 46 }, () => {
     thumbEl.innerHTML = text;
   }
 
-  // Ask for verdicts on your turn, or follow up a finished line's branch.
+  /** Asks for verdicts on the current position when the coach is advising and no line is open, then redraws the coach. */
   function coachUpdate() {
     if (coachTurn() && !line) requestVerdicts([...seq]);
     renderCoach();
   }
 
+  /**
+   * Shows best play after `base`, then `prefix` (moves kept from a line being branched), then
+   * `col`; the line is pending until the coach worker plays out the rest.
+   */
   function openLine(base: number[], prefix: number[], guessedPrefix: boolean[], col: number) {
     line = { base, moves: [...prefix, col], guessed: [...guessedPrefix, false], end: 'pending' };
     lineStep = prefix.length + 1;
@@ -883,7 +970,10 @@ const grain = Array.from({ length: 46 }, () => {
     coachUpdate();
   }
 
-  // Notes on a move just made, with how it compared to the best available.
+  /**
+   * Adds the coach's notes on `col` played after `before`, including whether it threw away a
+   * better outcome when that position's verdicts are already known. Keeps the last two moves.
+   */
   function noteMove(before: number[], col: number) {
     if (!coachOn) return;
     const names: [string, string] = [players[0].name, players[1].name];
@@ -936,6 +1026,7 @@ const grain = Array.from({ length: 46 }, () => {
   $('line-close').addEventListener('click', closeLine);
 
   // ---- Setup ----
+  /** Reads the setup form into vsComputer, level and players, and shows only the fields that apply. */
   function readSetup() {
     const f = new FormData(setupEl);
     vsComputer = f.get('opponent') === 'computer';
@@ -960,6 +1051,7 @@ const grain = Array.from({ length: 46 }, () => {
     players = computerFirst ? [cpu, you] : [you, cpu];
   }
 
+  /** Starts a game with the current setup, flipping who starts next under "Take turns". */
   function newGame() {
     gameId++;
     resetCoach();
@@ -1233,8 +1325,8 @@ const grain = Array.from({ length: 46 }, () => {
 
   /* ---- The rack ----
      The board is a lane for the waiting coin, then a carved wooden rack: a
-     dark hollow behind, the coins, and a front plate with round holes cut by a
-     repeating mask. Coins sit between the hollow and the plate, so a falling
+     dark hollow behind, the coins, and a front plate with round holes cut by an
+     SVG mask. Coins sit between the hollow and the plate, so a falling
      coin passes behind the wood. */
   .board {
     --pad: 4.2%;

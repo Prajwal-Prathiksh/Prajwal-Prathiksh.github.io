@@ -1,4 +1,10 @@
-// Slot identities stay fixed when players rename their teams.
+// Team mascots for the Diwali party games: a Diwali sweet or symbol per team slot, used on the
+// setup fields, the race scoreboard and the results.
+
+/**
+ * The mascot for each team slot, in slot order, as SVG markup for a 40 by 40 viewBox. A mascot
+ * belongs to the slot, not the name, so renaming a team keeps its mascot.
+ */
 export const teamMascots = [
   {
     id: 'ladoo',
@@ -32,6 +38,7 @@ export const teamMascots = [
   },
 ] as const;
 
+/** A decorative (aria-hidden) `span.team-mascot` holding the mascot for team slot `index` (0 to 5). */
 export function teamIcon(index: number): HTMLSpanElement {
   const mascot = teamMascots[index];
   const icon = document.createElement('span');

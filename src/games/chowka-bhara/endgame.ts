@@ -1,29 +1,39 @@
-// Testing aid: play a whole game headlessly, then hand the browser the
-// decision just before a chosen finish. The board history and outlook up to
-// that point are real, so the end-of-game chart can be checked without
-// playing a full match by hand.
+// Testing aid behind the page's debug endgame jump: play a whole game
+// headlessly with Easy computers, then hand the browser the decision just
+// before a chosen finish. The board history and outlook up to that point are
+// real, so the end-of-game chart can be checked without playing a full match
+// by hand.
 
 import { boardOf, finished, recordThrow, type Action, type BoardSize, type EntryMode, type Hit, type State, type Turn } from './rules';
 import { chooseAction } from './ai';
 import { applyKnownAction, copyTurn, playMatch, randomThrow, seededRandom } from './match';
 import type { SocialState } from './social';
 
+/** One recorded decision of the rehearsed game, with copies of everything the page needs to resume from it. */
 export interface EndgameStep {
-  state: State; // board before the action
+  /** The board before the action. */
+  state: State;
   player: number;
-  turn: Turn; // turn before the action
+  /** The turn before the action. */
+  turn: Turn;
   turnStart: State;
+  /** The deals and memory before the action. */
   social: SocialState;
-  placings: number[]; // players already placed before this action
-  action: Action; // throws carry their value
+  /** Players already placed before this action, in finishing order. */
+  placings: number[];
+  /** The action taken; a throw carries its value. */
+  action: Action;
   after: State;
   afterTurn: Turn;
   hits: Hit[];
 }
 
+/** A rehearsed game: every decision, where the browser takes over, and the final placings. */
 export interface Endgame {
   steps: EndgameStep[];
-  cut: number; // index of the decision the browser resumes from
+  /** Index into `steps` of the decision the browser resumes from. */
+  cut: number;
+  /** Every player, best first. */
   places: number[];
 }
 
@@ -62,9 +72,12 @@ function playOnce(players: number, entry: EntryMode, size: BoardSize, seed: numb
 const finishingStep = (steps: EndgameStep[], player: number) => steps.findLastIndex((step) =>
   step.player === player && step.action.kind === 'move' && finished(step.after, player));
 
-// Seat 0 finishes in `place` (1-based; the player count or more means last).
-// The cut is seat 0's finishing move, or for last place the move that fills
-// the second-to-last place.
+/**
+ * Plays seeded games until player 0 finishes in `place` (1-based; the player
+ * count or more means last). The cut is player 0's finishing move, or for
+ * last place the move that fills the second-to-last place. Returns null when
+ * none of `tries` games ends that way.
+ */
 export function rehearseEndgame(
   players: number, entry: EntryMode, size: BoardSize, place: number, seed = Date.now(), tries = 120,
 ): Endgame | null {

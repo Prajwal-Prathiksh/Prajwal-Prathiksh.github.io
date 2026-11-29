@@ -1,9 +1,11 @@
-// The Chowka Bhara room relay.
+// The Chowka Bhara room relay, a Cloudflare Worker (deployed with
+// wrangler.jsonc; the page's client is src/multiplayer/relay.ts).
 //
 // One Durable Object per room. Every player keeps a WebSocket open to it, and
 // it forwards small JSON game messages between the host and the guests. The
-// host's browser still runs the actual game; the relay only keeps the room,
-// the seats, and the messages moving.
+// host's browser runs the actual game; the relay only keeps the room, the
+// seats and their keys, and the messages moving. It stores no game state, and
+// deletes everything about a room when the room ends.
 //
 // Phones drop connections all the time (switching apps, locking the screen,
 // changing networks), so a dropped connection is never treated as leaving.
@@ -13,20 +15,26 @@
 
 interface Env {
   ROOMS: DurableObjectNamespace;
+  /** Comma-separated page origins allowed to open sockets, such as `https://prajwal-prathiksh.github.io`. */
   SITE_ORIGIN: string;
 }
 
 type Role = 'host' | 'guest';
+/** Stored on each accepted socket: whose seat it is, and when it connected (ms since the epoch), the floor for its last sign of life. A null attachment marks a socket already replaced or ended. */
 type Attachment = { id: string; role: Role; since: number };
+/** A guest, waiting (`approved` false) or seated. `key` is their private seat key; `id` is the public seat id others see. */
 type Member = { id: string; key: string; name: string; approved: boolean };
+/** Everything the relay stores for a room. `hostGoneAt` is when the host's last socket dropped (ms since the epoch), absent while the host is connected. */
 type RoomData = { hostKey: string; hostId: string; hostName: string; locked: boolean; members: Member[]; hostGoneAt?: number };
 
 // Six characters from an alphabet without look-alikes (no 0/O, 1/I/L).
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
+// A seat key: 128 random bits as lowercase hex, made by the page.
 const KEY = /^[a-f0-9]{32}$/;
+// Largest message accepted, in characters; a larger one closes the sender's socket (1009).
 const MAX_MESSAGE = 131_072;
-const MAX_SEATED = 3; // the host plus three guests fill the board
-const MAX_WAITING = 6;
+const MAX_SEATED = 3; // guests; with the host, four players fill the board
+const MAX_WAITING = 6; // join requests the host has not answered yet
 const GRACE_MS = 30 * 60_000; // how long a room waits for its host
 // A dying network can leave a socket that looks open but carries nothing.
 // Pages ping every 15 s while visible; a socket silent for longer than
@@ -35,7 +43,9 @@ const GRACE_MS = 30 * 60_000; // how long a room waits for its host
 const SILENT_MS = 45_000;
 const CHECK_MS = 20_000;
 
-// Close codes the client treats as final (it does not retry these).
+// The close code for each reason the relay refuses or ends a connection. The
+// page reads the reason from the `error` message sent just before the close,
+// and treats these reasons as final: it does not reconnect.
 const CLOSED = { notFound: 4004, taken: 4009, full: 4010, declined: 4003, ended: 4000, replaced: 4001, invalid: 4400 };
 
 function send(socket: WebSocket, value: unknown) {
@@ -44,6 +54,11 @@ function send(socket: WebSocket, value: unknown) {
 
 const cleanName = (value: string | null) => (value ?? '').trim().replace(/\s+/g, ' ').slice(0, 24) || 'Player';
 
+/**
+ * The Worker's entry point: accepts only WebSocket upgrades to `/room/<CODE>` from an allowed
+ * origin and hands each to its room's Durable Object, one per code. Plain HTTP errors here
+ * (404, 403, 426) reach a browser only as a failed socket.
+ */
 export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url);
@@ -56,6 +71,18 @@ export default {
   },
 };
 
+/**
+ * One room. A page connects to `/room/<CODE>?role=host|guest&key=<seat key>&name=<name>`, adding
+ * `create=1` when a host may open a new room. The host's key owns the room; a guest's unknown key
+ * becomes a join request (unless the room is locked or full), and a known key returns the same
+ * seat. A new socket for a seat replaces any older one.
+ *
+ * The page sends JSON messages: `msg` (`to` a seat id or `'*'`, with `data`), and from the host
+ * `decision`, `remove`, `lock`/`unlock` and `close`; from a guest `name` and `leave`. A text
+ * `ping` is answered `pong` without waking the object. The relay sends `welcome`, `member`,
+ * `gone`, `rename` (host only), `host`, `approved` (guests only), `msg` with `from`, and `error`
+ * with a reason before a final close.
+ */
 export class Room implements DurableObject {
   constructor(private state: DurableObjectState) {
     // Answer keep-alive pings without waking the object.
@@ -71,8 +98,10 @@ export class Room implements DurableObject {
   private load() { return this.state.storage.get<RoomData>('room'); }
   private save(room: RoomData) { return this.state.storage.put('room', room); }
 
-  // Refuse a connection with a reason the page can show. A plain HTTP error
-  // would reach the browser only as an anonymous failed WebSocket.
+  /**
+   * Refuses a connection with a reason the page can show: accept the socket, send the reason,
+   * close it. A plain HTTP error would reach the browser only as an anonymous failed WebSocket.
+   */
   private refuse(reason: keyof typeof CLOSED) {
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
@@ -214,7 +243,7 @@ export class Room implements DurableObject {
   async webSocketClose(socket: WebSocket) { await this.dropped(socket); }
   async webSocketError(socket: WebSocket) { await this.dropped(socket); }
 
-  // A connection went away. That is not leaving: the seat is kept.
+  /** A connection went away. That is not leaving: the seat is kept, and the others hear the player is away once their last socket is gone. */
   private async dropped(socket: WebSocket) {
     const who = socket.deserializeAttachment() as Attachment | null;
     socket.serializeAttachment(null);
@@ -233,8 +262,10 @@ export class Room implements DurableObject {
     }
   }
 
-  // One alarm does two jobs: it closes sockets that went silent, and it ends
-  // the room once its host has been away for GRACE_MS.
+  /**
+   * Sets the room's single alarm, which does two jobs: it closes sockets that went silent, and
+   * it ends the room once its host has been away for GRACE_MS.
+   */
   private async schedule(room: RoomData) {
     const times: number[] = [];
     if (this.sockets().length) times.push(Date.now() + CHECK_MS);
@@ -257,6 +288,7 @@ export class Room implements DurableObject {
     await this.schedule(room);
   }
 
+  /** Ends the room for everyone and deletes all it stored, so the code can open a new room. */
   private async end() {
     for (const { socket } of this.sockets()) {
       send(socket, { type: 'error', reason: 'ended' });

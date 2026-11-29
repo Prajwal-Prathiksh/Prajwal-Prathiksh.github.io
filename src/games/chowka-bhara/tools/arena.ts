@@ -7,12 +7,16 @@
 // sequential test (SPRT, even share against +delta), so a match stops as soon
 // as the answer is clear.
 //
-// Engines: hard, easy (optionally /style, e.g. easy/racer), net:<file> (Hard
-// and balanced with another network, e.g. a training run's output), nodeal
-// (Hard, but never makes or accepts a deal), greedy (go furthest, hit first)
-// and random.
+// Engines: hard and easy (optionally /style, e.g. easy/racer), net:<file>
+// (Hard and balanced with another network for its moves and deals, e.g. a
+// training run's output), nodeal (Hard, but never makes or accepts a deal),
+// greedy (go furthest, hit first) and random. Every game starts with all
+// pawns on their home squares.
 //
-//   npm run arena -- --a=hard --b=easy [--board=5] [--delta=0.02] [--max-seeds=600]
+//   npm run chowka:arena -- --a=hard --b=easy [--board=5] [--delta=0.02] [--max-seeds=600]
+//     [--seed=9000] [--workers=N] [--per-task=2]
+//
+// CHOWKA_NO_MAIN=1 lets another script import this module without running a match.
 
 import { availableParallelism } from 'node:os';
 import { readFileSync } from 'node:fs';
@@ -47,7 +51,8 @@ function engine(spec: string): Engine {
       judge: (s, social, p) => netValue(model, s, social, p, p), style: 'balanced',
     };
   }
-  // A Hard computer that never makes or accepts a deal: what are deals worth?
+  // A Hard computer that never makes or accepts a deal, to measure what deals are
+// worth: a judge that values every position at 0 sees no gain in any deal.
   if (name === 'nodeal') {
     return {
       policy: (ctx) => chooseAction(ctx.state, ctx.player, ctx.turn, 'hard', 'balanced', ctx.turnStart, ctx.nextPlayer, ctx.social,

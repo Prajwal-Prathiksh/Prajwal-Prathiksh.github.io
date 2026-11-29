@@ -1,44 +1,72 @@
-// The Four in a Row coach's solver, off the main thread.
+// The Four in a Row coach's solver, off the main thread, for the page's
+// coach panel. It answers two kinds of request with one long-lived Solver; it
+// cannot be interrupted, so the page terminates the worker to drop a question
+// that is no longer wanted.
 //
 // verdicts: how every column turns out for the player to move, sent one
 // column at a time as each is proven, first win/draw/lose and then, time
-// permitting, how many coins it takes.
+// permitting, how many coins it takes. Each proof gets 2.5 seconds.
 // line: the rest of the game after a given column, both sides playing their
-// best (the winner as fast as it can, the loser holding out longest).
+// best (the winner as fast as it can, the loser holding out longest), within
+// 8 seconds in all.
 //
 // Early positions take too long to prove in a browser. The first move is
-// known from the published solution, the book covers the winner's moves in
-// the opening, and anything else that early is reported as unknown or, in a
-// line, played by the heuristic search and marked as a guess.
+// known from the published solution, every reply to the centre opening is
+// known to lose, the book covers the winner's moves in the opening, and
+// anything else that early is reported as unknown or, in a line, played by
+// the opening book or the heuristic search and marked as a guess.
 
 import { CELLS, ORDER, OUT_OF_TIME, Position, Solver, lastMoverWon, searchScore } from './rules';
 import { bookMove } from './ai';
 
+/**
+ * Page to worker. 'verdicts' asks for every column of the position after `seq`; 'line' asks for
+ * best play after `seq` followed by `col`. `id` is echoed in every response to the request.
+ */
 export type CoachRequest =
   | { id: number; kind: 'verdicts'; seq: number[] }
   | { id: number; kind: 'line'; seq: number[]; col: number };
 
+/** How one column turns out for the player to move if both sides then play perfectly. */
 export interface Verdict {
   col: number;
   /** For the player to move: 1 wins, 0 draws, -1 loses, null not known. */
   outcome: 1 | 0 | -1 | null;
-  /** Exact solver score when known (positive wins sooner the higher). */
+  /**
+   * Exact solver score from the player to move's side when known (Solver's scale: a win with
+   * their n-th coin of the game is 22 - n, a loss to the opponent's n-th coin n - 22).
+   */
   score: number | null;
+  /**
+   * Where the outcome comes from: 'proof' solved here, 'theory' the known solution of the
+   * opening (the first coin, or any reply to the centre opening), 'book' the opening book, and
+   * 'unknown' when it was too early or ran out of time.
+   */
   source: 'proof' | 'theory' | 'book' | 'unknown';
 }
 
+/**
+ * Worker to page. A verdicts request yields one 'verdict' per playable column as it is settled,
+ * a second for a column proven here once its exact score is found in time, and then
+ * 'verdicts-done'. A line request
+ * yields a single 'line': `line[0]` is the requested column, `guessed[i]` marks moves chosen
+ * without proof, and `end` says whether the line ends in four ('win'), a full rack ('draw'), or
+ * stopped early when time ran out ('open').
+ */
 export type CoachResponse =
   | { id: number; kind: 'verdict'; verdict: Verdict }
   | { id: number; kind: 'verdicts-done' }
   | { id: number; kind: 'line'; line: number[]; guessed: boolean[]; end: 'win' | 'draw' | 'open' };
 
-// Fewer coins than this and a proof usually takes too long in a browser.
+// Positions with fewer coins than this are not proven: a proof usually takes
+// too long in a browser.
 const PROVABLE_FROM = 5;
 // The published solution for the first coin: only the middle column wins.
 const FIRST_MOVE: (1 | 0 | -1)[] = [-1, -1, 0, 1, 0, -1, -1];
 
 let solver: Solver | null = null;
 
+/** Runs `work`, returning null instead of throwing when the solver runs out of time. */
 function withTime<T>(work: () => T): T | null {
   try {
     return work();
@@ -48,6 +76,7 @@ function withTime<T>(work: () => T): T | null {
   }
 }
 
+/** Posts the verdicts for every playable column after `seq`, cheapest first: known results, then outcomes, then exact scores. */
 function verdicts(id: number, seq: number[]) {
   solver ??= new Solver();
   const s = solver;
@@ -95,8 +124,10 @@ function verdicts(id: number, seq: number[]) {
   self.postMessage({ id, kind: 'verdicts-done' } satisfies CoachResponse);
 }
 
-// Early on, before proofs are practical: the book's move if it has one, else
-// the best move by heuristic search that does not hand over an instant win.
+/**
+ * A move for positions too early to prove: the book's move if it has one, else an immediate win,
+ * else the best move by a 6-ply heuristic search that does not hand over an instant win.
+ */
 function guessMove(seq: number[], p: Position): number {
   const fromBook = bookMove(seq);
   if (fromBook !== null) return fromBook;
@@ -114,6 +145,7 @@ function guessMove(seq: number[], p: Position): number {
   return best;
 }
 
+/** Plays out and posts best play after `seq` then `first`; stops early on the time limit or a failed proof. */
 function line(id: number, seq: number[], first: number) {
   solver ??= new Solver();
   const s = solver;

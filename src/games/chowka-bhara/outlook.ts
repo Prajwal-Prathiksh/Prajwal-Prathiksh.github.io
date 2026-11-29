@@ -1,6 +1,7 @@
-// Chowka Bhara outlook: each player's chance of taking the next open place.
+// Chowka Bhara outlook: each player's chance of taking the next open place,
+// shown in the bar above the board on the game page.
 //
-// The network (chowkaBharaNet.ts) gives each player's expected placing from an
+// The network (net.ts) gives each player's expected placing from an
 // end-of-turn position. The outlook bar needs the chance of each place. A
 // Plackett-Luce race (players drawn for first, then second, and so on, in
 // proportion to their strengths) turns strengths into those chances; we pick
@@ -8,8 +9,9 @@
 // the network agree.
 //
 // Mid-turn the position the mover will reach is not settled yet: owed throws
-// are averaged over their odds, and held values are played out the way a
-// computer would play them.
+// are averaged over their odds (one throw deep), and held values are played
+// out with the turn planner and the network, as a Hard computer would (without
+// personality or the deal side of hits).
 
 import { apply, boardOf, finished, recordSpend, recordThrow, stranded, throwOdds, type State, type Turn } from './rules';
 import { netFor, netValue } from './net';
@@ -25,7 +27,7 @@ function followerOf(s: State, player: number): number {
   return player;
 }
 
-/** The end-of-turn positions this turn can reach, with their chances. */
+/** The end-of-turn positions this turn can reach, with their chances (summing to 1). */
 function settle(s: State, social: SocialState, player: number, turn: Turn, turnStart: State, throwsLeft = 1): [State, number][] {
   if (stranded(s, player, turn)) return [[turnStart, 1]];
   const board = boardOf(s);
@@ -99,8 +101,11 @@ function matchPlacings(target: number[]): number[][] {
 }
 
 /**
- * Each player's chance of taking the next open place (0 for those already
- * placed or finished). `current` is mid-turn with `turn`, begun at `turnStart`.
+ * Each player's chance of taking the next open place, indexed by player and
+ * summing to 1; 0 for players already placed or finished. `current` is
+ * mid-turn with `turn`, begun at `turnStart`; a turn that will roll back is
+ * judged from where it began.
+ * @param placed - players who already have a place, in finishing order.
  */
 export function outlook(s: State, social: SocialState, current: number, turn: Turn, turnStart: State, placed: number[] = []): number[] {
   // A turn left with only unusable values rolls back: judge where it began.
@@ -124,7 +129,10 @@ export function outlook(s: State, social: SocialState, current: number, turn: Tu
   return next;
 }
 
-/** How settled the race looks: 0 when every contender is equally likely, 1 when one is certain. */
+/**
+ * How settled the race looks: 0 when every contender is equally likely, 1 when one is certain
+ * (one minus the normalised entropy of the {@link outlook} chances). 1 with fewer than two contenders.
+ */
 export function outlookStrength(probabilities: number[]): number {
   const contenders = probabilities.filter((probability) => probability > 0).length;
   if (contenders < 2) return 1;

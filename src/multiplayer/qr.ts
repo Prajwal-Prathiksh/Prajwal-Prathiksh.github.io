@@ -1,11 +1,18 @@
-// Draw QR codes and read them with the camera.
+// QR codes for Chowka Bhara invites: drawing them as SVG and reading them from
+// the camera. Used by the online and nearby lobby (src/games/chowka-bhara/online-lobby.ts).
 //
 // Drawing uses lean-qr. Reading uses the browser's BarcodeDetector where it
 // exists (Chrome on Android) and jsQR everywhere else, including Safari on
-// iPhone, which has no built-in detector. jsQR loads only when first needed.
+// iPhone, which has no built-in detector. jsQR is loaded only when a scan
+// starts without BarcodeDetector, so a phone that never scans never downloads it.
 import { generate, correction } from 'lean-qr';
 
-/** An SVG of `text` as a QR code, dark modules on a light quiet zone. */
+/**
+ * SVG markup for `text` as a QR code: near-black modules on white with a 3-module quiet zone,
+ * whatever the page's theme. It allows the lowest error correction level, which needs the fewest
+ * modules, so each one is as large as possible when one phone scans another's screen.
+ * @param label - accessible name, inserted into an attribute unescaped, so it must be trusted text.
+ */
 export function qrSvg(text: string, label: string) {
   const code = generate(text, { minCorrectionLevel: correction.L });
   const pad = 3;
@@ -26,7 +33,11 @@ export function qrSvg(text: string, label: string) {
 
 type Detector = { detect(source: CanvasImageSource): Promise<{ rawValue: string }[]> };
 
-/** Scans the camera until a QR code passes `accept`, then stops. */
+/**
+ * Reads QR codes from the rear camera into `video`, trying a frame about every 120 ms. Each
+ * decoded text goes to `onCode`; returning true stops the scan and releases the camera, false
+ * keeps scanning (the same code may be reported again).
+ */
 export class QrScanner {
   private stream: MediaStream | null = null;
   private timer = 0;
@@ -34,6 +45,7 @@ export class QrScanner {
 
   constructor(private video: HTMLVideoElement, private onCode: (text: string) => boolean | Promise<boolean>) {}
 
+  /** Opens the camera and begins scanning; rejects when camera access is denied or unavailable. */
   async start() {
     this.stopped = false;
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -56,6 +68,7 @@ export class QrScanner {
     tick();
   }
 
+  /** Stops scanning and releases the camera; safe to call at any time, including while `start()` is still opening it. */
   stop() {
     this.stopped = true;
     window.clearTimeout(this.timer);

@@ -1,28 +1,36 @@
 // Trains the Chowka Bhara value network (../net.ts) by
 // TD(λ) self-play on end-of-turn positions, in rounds:
 //
-//   1. Play. Worker threads play games exactly as the shipped computers do
-//      (chowkaBharaAI.ts: throw while owed, plan the turn, judge end-of-turn
-//      positions with the network, deals judged by the network too), with
-//      the network being trained, now and then playing a random first move
-//      to keep exploring. Mostly four players, every entry rule.
+//   1. Play. Worker threads play games exactly as the shipped Hard, balanced
+//      computers do (../ai.ts: throw while owed, plan the turn, judge
+//      end-of-turn positions with the network, deals judged by the network
+//      too), with the network being trained, now and then playing a random
+//      first move to keep exploring. Mostly four players (otherwise two),
+//      every entry rule.
 //   2. Targets. Each game's end-of-turn positions are scored from every
 //      player's view with the same network; working back from the real
 //      final placings, each position's target is the λ-return: a blend of
 //      the network's value one turn later and what actually happened later.
-//   3. Fit. One epoch of minibatch Adam (squared error) over the last few
-//      rounds' positions.
-//   4. Check. Every few rounds the network plays the network the run started
-//      from on rotated seats; the best one that beats it is saved.
+//   3. Fit. One epoch of minibatch Adam (squared error) over the positions of
+//      the last --window rounds, sampling every --sample-every-th position.
+//   4. Check. Every --check-every rounds, and after the last, the network
+//      plays the network the run started from (greedy play with --scratch) on
+//      rotated seats; the best one scoring over 50% overwrites the output file
+//      (the shipped network unless --output is given).
 //
 // A run continues from the shipped network (../data/net-*.json), or from
 // random weights with --scratch. From random weights TD learns far too
 // slowly: with about a hundred turns a game, the final result's signal fades
 // within a few turns, so a new network should first be fitted to a
 // reasonable hand-made evaluation of positions. Checkpointed under
-// .training/chowka-td-<board>/ after every round.
+// .training/chowka-td-<n>x<n>/ after every round; rerunning the same command
+// resumes, a different setting refuses until --fresh starts over.
 //
-//   npm run td:train -- --board=5 [--rounds=200] [--games=480] [--lambda=0.7] [--scratch] [--fresh]
+//   npm run chowka:train -- --board=5 [--rounds=200] [--games=480] [--lambda=0.7] [--explore=0.03]
+//     [--hidden=64] [--rate=0.001] [--window=3] [--sample-every=2] [--check-every=10]
+//     [--check-seeds=60] [--workers=N] [--seed=N] [--output=file] [--scratch] [--fresh]
+//
+// CHOWKA_NO_MAIN=1 lets another script import this module without starting a run.
 
 import { availableParallelism } from 'node:os';
 import { readFile } from 'node:fs/promises';
@@ -42,7 +50,11 @@ interface PlayTask { kind: 'play'; id: number; size: BoardSize; games: number; s
 interface CheckTask { kind: 'check'; id: number; size: BoardSize; seeds: number[]; model: NetModel; reference: NetModel | null }
 type Task = PlayTask | CheckTask;
 
-/** Training samples in flat arrays: sample i's inputs are index/value[start[i]..start[i+1]). */
+/**
+ * Training samples in flat arrays: sample i's inputs are index/value[start[i]..start[i+1]) and its
+ * TD target is `target[i]`. `afterstates` counts every end-of-turn position played, sampled or
+ * not; `ms` is the time the worker took.
+ */
 export interface Batch { count: number; start: Int32Array; index: Int32Array; value: Float32Array; target: Float32Array; afterstates: number; ms: number }
 
 /** A Hard, balanced computer playing with `model`; `explore` plays a random first move now and then. */
@@ -57,7 +69,8 @@ function player(model: NetModel, explore = 0, random: () => number = Math.random
 }
 const judgeWith = (model: NetModel): Judge => (s, social, p) => netValue(model, s, social, p, p);
 
-// "Go furthest, hit first": the reference for a run from random weights.
+// "Go furthest, hit first": the reference for a run from random weights, which
+// has no starting network worth measuring against.
 const greedy: MatchPolicy = (ctx) => {
   if (ctx.turn.owed > 0) return { kind: 'throw' };
   let best: Action | null = null;
@@ -70,6 +83,10 @@ const greedy: MatchPolicy = (ctx) => {
   return best;
 };
 
+/**
+ * Plays one worker's share of self-play games and turns them into TD(λ) samples from every
+ * player's view. Draws and games too short to learn from are skipped. Deterministic for a seed.
+ */
 export function play(task: PlayTask): Batch {
   const random = seededRandom(task.seed);
   const t0 = performance.now();
@@ -331,6 +348,7 @@ async function main() {
 }
 
 // ---- Entry (last, so every constant above is defined first) ----
+// The same file runs as the main process and as each worker thread.
 if (!isMainThread) {
   parentPort!.on('message', (task: Task) => {
     if (task.kind === 'play') {

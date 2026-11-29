@@ -1,5 +1,7 @@
-// The nearby link: direct WebRTC data channels on the same Wi-Fi or hotspot,
-// with no internet and no server.
+// The nearby link for Chowka Bhara: direct WebRTC data channels between phones
+// on the same Wi-Fi or hotspot, with no internet and no server. Used by the
+// session layer in src/games/chowka-bhara/online-lobby.ts, which treats it like
+// the online relay link (src/multiplayer/relay.ts).
 //
 // WebRTC needs the two phones to swap a connection offer and answer once.
 // Online, a server carries those. Here they travel as QR codes instead:
@@ -10,16 +12,32 @@
 // The phones then talk directly over the local network. There are no ICE
 // servers: STUN would need the internet, and phones on one network can reach
 // each other by their local addresses.
+//
+// The host holds one peer connection per guest (a star); guests never connect
+// to each other. Each invite connects exactly one phone.
 
+/** Callbacks a nearby link reports to; the host hears about each guest, a guest only about the host. */
 export type NearbyEvents = {
+  /**
+   * A direct connection opened (`online`), or failed or closed. Nothing reports a connection
+   * recovering by itself: a player who drops reconnects by scanning a fresh code.
+   */
   peer(id: string, name: string, online: boolean): void;
+  /** A JSON object received over a data channel; anything else is ignored. */
   data(from: string, data: Record<string, unknown>): void;
 };
 
+/**
+ * The host's invite: format version `v`, the game's id `r`, this invite's one-time id `o`, the
+ * host's name `n` and the host's session description `s` (SDP).
+ */
 type Offer = { v: 1; r: string; o: string; n: string; s: string };
+/** A guest's reply to invite `o` of game `r`: `g` is the guest's stable id, `n` their name, `s` their SDP. */
 type Answer = { v: 1; r: string; o: string; g: string; n: string; s: string };
 
+/** Prefix of the fallback form: the whole Offer or Answer as deflated, base64url JSON. */
 const PREFIX = 'CB1.';
+/** The host's fixed id in nearby games: guests address the host by it, and the host's own seat uses it. */
 export const HOST_ID = 'host';
 
 // ---- Packing connection descriptions small enough for a comfortable QR ----
@@ -48,11 +66,16 @@ function trimSdp(sdp: string) {
 
 // The compact form. A data-channel description only needs the ICE username
 // and password, the DTLS fingerprint, the DTLS role and the addresses; the
-// other side rebuilds a standard description around them. That shrinks an
-// invite link from about 600 characters to about 200, so its QR code has far
-// fewer, larger squares and scans easily from one phone screen to another.
+// other side rebuilds a standard description around them. That cuts an invite
+// link from about 600 characters to about 200, so its QR code has far fewer,
+// larger squares and scans easily from one phone screen to another.
 //
 //   CB2.<kind>~<room>~<offer>~<guest>~<name>~<role>~<ufrag>~<pwd>~<fingerprint>~<addresses>
+//
+// <kind> is o (invite) or a (reply); <guest> is empty in an invite; <name> is
+// URI-encoded; <role> is one letter from ROLES; <fingerprint> is the SHA-256
+// digest in base64url; <addresses> is up to four comma-separated UDP
+// candidates as <type letter><port>@<ip>, plain IPv4 first.
 const COMPACT = 'CB2.';
 const ROLES: Record<string, string> = { actpass: 'c', active: 'a', passive: 'p' };
 const ROLE_NAMES = Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [v, k]));
@@ -63,6 +86,12 @@ const PRIORITY: Record<string, number> = { host: 2122260223, prflx: 1853824767, 
 const iceOut = (text: string) => text.replace(/\+/g, '-').replace(/\//g, '_');
 const iceIn = (text: string) => text.replace(/-/g, '+').replace(/_/g, '/');
 
+/**
+ * The compact form of `value`, or null when its description falls outside what `expand` rebuilds:
+ * missing ICE credentials or DTLS role, a fingerprint other than SHA-256, a mid other than 0 or an
+ * SCTP port other than 5000, a separator character (`~`, `,`, `@`) in the credentials, or no
+ * usable UDP address.
+ */
 function compact(value: Offer | Answer): string | null {
   const sdp = value.s;
   const line = (key: string) => sdp.match(new RegExp(`^a=${key}:(.*)$`, 'm'))?.[1]?.trim() ?? '';
@@ -86,6 +115,7 @@ function compact(value: Offer | Answer): string | null {
   return COMPACT + [answer ? 'a' : 'o', value.r, value.o, answer ? value.g : '', name, role, iceOut(ufrag), iceOut(pwd), fingerprint, addresses.join(',')].join('~');
 }
 
+/** Rebuilds an Offer or Answer, with a standard data-channel SDP, from the compact form; null when a required field is missing. */
 function expand(text: string): Offer | Answer | null {
   const [kind, r, o, g, name, role, ufrag, pwd, fingerprint, addresses] = text.slice(COMPACT.length).split('~');
   if ((kind !== 'o' && kind !== 'a') || !r || !o || !ROLE_NAMES[role] || !ufrag || !pwd || !fingerprint || !addresses) return null;
@@ -107,6 +137,7 @@ function expand(text: string): Offer | Answer | null {
   return kind === 'a' ? { v: 1, r, o, g, n, s } : { v: 1, r, o, n, s };
 }
 
+/** Text for an invite or reply code: the compact `CB2.` form when it applies, otherwise the deflated `CB1.` form. */
 export async function pack(value: Offer | Answer) {
   const small = compact(value);
   if (small) return small;
@@ -115,6 +146,10 @@ export async function pack(value: Offer | Answer) {
   return PREFIX + toBase64Url(await pipe(json, new CompressionStream('deflate-raw')));
 }
 
+/**
+ * Reads a code in either form; null for anything unreadable. It does not check which kind it is:
+ * callers that need a reply check for the guest id `g`.
+ */
 export async function unpack<T extends Offer | Answer>(text: string): Promise<T | null> {
   try {
     const raw = text.trim();
@@ -127,12 +162,13 @@ export async function unpack<T extends Offer | Answer>(text: string): Promise<T 
   } catch { return null; }
 }
 
-/** True for a reply code in either form. */
+/** True for text that starts like one of our codes in either form; invites pass too, and {@link NearbyHost.accept} rejects them. */
 export const isReply = (text: string) => /^CB[12]\./.test(text.trim());
 
+/** A random lowercase hex string of `bytes` bytes (twice as many characters). */
 const randomId = (bytes = 8) => [...crypto.getRandomValues(new Uint8Array(bytes))].map((n) => n.toString(16).padStart(2, '0')).join('');
 
-// Wait until the browser has listed its local addresses in the description.
+/** The local description, trimmed, once the browser has listed its local addresses (or after 2.5 s at most). */
 async function gathered(pc: RTCPeerConnection) {
   if (pc.iceGatheringState !== 'complete') {
     await new Promise<void>((resolve) => {
@@ -150,25 +186,36 @@ function wire(channel: RTCDataChannel, from: string, on: NearbyEvents) {
     try {
       const data = JSON.parse(String(event.data));
       if (data && typeof data === 'object') on.data(from, data);
-    } catch { /* ignore */ }
+    } catch { /* Not JSON, so not one of ours. */ }
   };
 }
 
 // ---- Host ----
 
+/**
+ * The host's side of a nearby game: makes one-time invites and accepts guests' replies. Guest ids
+ * come from the reply codes (each guest keeps theirs on the device), so a guest who reconnects
+ * with a fresh invite gets the same id and replaces their dead connection.
+ */
 export class NearbyHost {
   readonly self = HOST_ID;
   readonly hostId = HOST_ID;
   private peers = new Map<string, { pc: RTCPeerConnection; channel: RTCDataChannel; name: string }>();
   private invites = new Map<string, { pc: RTCPeerConnection; channel: RTCDataChannel }>();
 
+  /** @param room - the game's id, carried in every invite and checked in every reply. */
   constructor(readonly room: string, private hostName: string, private on: NearbyEvents) {}
 
+  /** Changes the name shown in invites made from now on; guests already connected learn it from the lobby. */
   rename(name: string) { this.hostName = name; }
 
-  /** A fresh invite link for one more player. Each link connects one phone. */
+  /**
+   * A fresh invite link for one more player, `<base>#join=<code>`; each link connects one phone.
+   * Takes up to 2.5 s while the browser lists its local addresses.
+   */
   async invite(base: string) {
-    // Only the newest few invites stay valid, so stale codes cannot pile up.
+    // Only the three newest invites stay valid (this one and the two before), so a phone can
+    // still answer a code shown a moment ago, but unanswered connections cannot pile up.
     for (const [id, old] of [...this.invites].slice(0, -2)) { old.pc.close(); this.invites.delete(id); }
     const pc = new RTCPeerConnection({ iceServers: [] });
     const channel = pc.createDataChannel('chowka', { ordered: true });
@@ -181,8 +228,10 @@ export class NearbyHost {
   }
 
   /**
-   * Takes the text from a guest's reply code. Resolves with the guest once
-   * the direct connection opens, or rejects with a reason to show.
+   * Takes the text from a guest's reply code. Resolves with the guest once the direct connection
+   * opens (and reports them through `peer`), or rejects with an Error whose message is meant for
+   * the player: not a reply, a different game, an invite no longer valid, or no connection
+   * within 15 s. The invite is used up either way.
    */
   async accept(text: string): Promise<{ id: string; name: string }> {
     const answer = await unpack<Answer>(text);
@@ -215,6 +264,7 @@ export class NearbyHost {
     return { id, name };
   }
 
+  /** Sends to one guest, or to every connected guest with `'*'`; guests whose channel is not open miss the message. */
   send(to: string, data: Record<string, unknown>) {
     const text = JSON.stringify(data);
     for (const [id, { channel }] of this.peers) {
@@ -224,6 +274,7 @@ export class NearbyHost {
 
   isOnline(id: string) { return this.peers.get(id)?.channel.readyState === 'open'; }
 
+  /** Closes a guest's connection without reporting them offline; used when their seat is taken over or given to a bot. */
   drop(id: string) {
     const peer = this.peers.get(id);
     if (!peer) return;
@@ -232,6 +283,7 @@ export class NearbyHost {
     this.peers.delete(id);
   }
 
+  /** Closes every connection and invite. */
   stop() {
     for (const { pc } of [...this.peers.values(), ...this.invites.values()]) pc.close();
     this.peers.clear();
@@ -241,6 +293,7 @@ export class NearbyHost {
 
 // ---- Guest ----
 
+/** A guest's side of a nearby game: one connection to the host, made from one invite. Reconnecting means a new `NearbyGuest` from a fresh invite. */
 export class NearbyGuest {
   readonly hostId = HOST_ID;
   private channel: RTCDataChannel | null = null;
@@ -248,7 +301,12 @@ export class NearbyGuest {
 
   private constructor(readonly self: string, readonly room: string, readonly hostName: string) {}
 
-  /** Reads an invite and prepares the reply code to show the host. */
+  /**
+   * Reads an invite and prepares the reply code to show the host. `on.open` fires once the host
+   * has scanned the reply and the channel opens.
+   * @param self - this guest's stable id (16 hex characters), kept on the device so a reconnect keeps the seat.
+   * @throws when the invite cannot be read.
+   */
   static async join(payload: string, self: string, name: string, on: NearbyEvents & { open(): void }) {
     const offer = await unpack<Offer>(payload);
     if (!offer || !offer.o || !offer.r) throw new Error('This invite code could not be read. Ask the host for a new one.');
@@ -274,10 +332,12 @@ export class NearbyGuest {
 
   get open() { return this.channel?.readyState === 'open'; }
 
+  /** Sends to the host (a guest has no one else to reach); dropped while the channel is not open. */
   send(_to: string, data: Record<string, unknown>) {
     if (this.channel?.readyState === 'open') this.channel.send(JSON.stringify(data));
   }
 
+  /** Closes the connection without reporting the host offline. */
   stop() {
     const pc = this.pc;
     this.pc = null;

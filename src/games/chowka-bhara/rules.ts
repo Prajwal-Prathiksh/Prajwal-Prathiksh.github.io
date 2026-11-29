@@ -1,4 +1,7 @@
-// Rules for Chowka Bhara on a 5x5 or 7x7 board.
+// Rules for Chowka Bhara on a 5x5 or 7x7 board: boards and paths, throws,
+// legal moves, hits and the throws of a turn. Pure functions over immutable
+// states; the page, the computers, the networks and the training tools all
+// build on this module.
 //
 // Seats: 0 bottom, 1 right, 2 top, 3 left. Each pawn follows its own path
 // from the centre of its edge, ring by ring towards the centre: anticlockwise
@@ -7,83 +10,126 @@
 // pawns each; a 7x7 board has three (24, 16 and 8) and six pawns each. A
 // pawn enters each ring at its nearest corner: on a 7x7 board it steps
 // diagonally from the outer ring onto the middle ring's crossed corner;
-// otherwise it steps straight in. Until its player has hit an
-// opponent, a pawn can go no further than the last outer square. A pawn's
-// position is its index along that path: -1 means waiting off the board (only
-// before a pawn is first brought in), 0 is the home square, where a hit pawn
-// returns, and `board.home` means it has reached the centre.
+// otherwise it steps straight in. Until its player has hit an opponent, a
+// pawn can go no further than the last outer square. A pawn's position is its
+// index along that path: -1 means waiting off the board (only before a pawn
+// is first brought in), 0 is the home square, where a hit pawn returns, and
+// `board.home` means it has reached the centre.
 //
-// A pawn may share a square with its own side only on a safe square or, two at
-// most, inside the outer ring unless a committed pair joins friendly singles.
-// Two pawns meeting on their first square past the outer ring may
-// move off together as a pair; until then they are still vulnerable singles and
-// may split. Once they leave together they stay a pair for good. Two meeting on
-// any other inner square just sit together, and
-// an opponent's single landing there sends every one of them home. A pair moves half the
-// throw (so 2, 4 and 8 move it 1, 2 and 4), can only hit another pair (it
-// shares a square with lone pawns), and can't be jumped. An opponent's single
-// may land exactly on the pair's square (hitting nothing). A friendly single
-// can land on or pass through its own pair freely.
+// Off safe squares, a pawn may share a square with its own side only inside
+// the outer ring: two singles at most, any number of singles with one of
+// their committed pairs, or a pair joining friendly singles. Two pawns
+// meeting on their first square past the outer ring may move off together as
+// a pair; until then they are still vulnerable singles and may split. Once
+// they leave together they stay a pair for good. Two meeting on any other
+// inner square just sit together, and an opponent's single landing there
+// sends every one of them home. A pair moves half the throw (so 2, 4 and 8
+// move it 1, 2 and 4), can only hit another pair (it shares a square with
+// lone pawns), and an opponent's single cannot pass it unless it stands on a
+// safe square; another pair can. An opponent's single may land exactly on
+// the pair's square (hitting nothing). A friendly single can land on or pass
+// through its own pair freely.
 
+/** A side of the board: 0 bottom, 1 right, 2 top, 3 left. Players are numbered separately, in turn order. */
 export type Seat = 0 | 1 | 2 | 3;
-export type Square = readonly [number, number]; // [row, col], row 0 at the top
+/** `[row, col]`, row 0 at the top of the screen. */
+export type Square = readonly [number, number];
+/** Board width in squares. */
 export type BoardSize = 5 | 7;
+/** Every supported board width, smallest first. */
 export const BOARD_SIZES: readonly BoardSize[] = [5, 7];
 
+/** Path index of a pawn that has not yet been brought onto the board. */
 export const WAITING = -1;
+/**
+ * How pawns come into play: `'home'` starts every pawn on its home square; `'each'` spends a
+ * chowka or bhara to bring in one waiting pawn; `'all'` spends one to bring in all of them.
+ */
 export type EntryMode = 'home' | 'all' | 'each';
 const SOLO = -1;
 
+/** One player's pawns; `pawns` and `partner` are indexed by pawn number. */
 export interface PlayerState {
   seat: Seat;
+  /** Path index of each pawn: {@link WAITING}, 0 (home square) up to `board.home` (the centre). */
   pawns: number[];
-  partner: number[]; // potential pair on the pair square or committed pair beyond it; -1 otherwise
-  hasHit: boolean; // unlocks the inner rings for all of this player's pawns
+  /** The pawn's partner: a potential pair on the pair square or a committed pair beyond it; -1 otherwise. */
+  partner: number[];
+  /** Set by this player's first hit; unlocks the inner rings for all of its pawns. */
+  hasHit: boolean;
 }
 
+/**
+ * A position: where every pawn stands. Whose turn it is and the throws in hand are kept apart, in
+ * a {@link Turn}. Treat a state as immutable once moves have been asked of it: its occupancy is
+ * cached per object, and {@link apply} always returns a new state.
+ */
 export interface State {
+  /** In turn order; a player's index here is its player number. */
   players: PlayerState[];
   entry: EntryMode;
   size: BoardSize;
 }
 
+/** A legal move as {@link legalMoves} builds it; positions are path indices of the mover's own path. */
 export interface Move {
   player: number;
-  pawns: number[]; // one pawn, a pair, or all waiting pawns entering together
-  value: number; // the throw spent
-  steps: number; // squares moved: the throw, or half of it for a pair
+  /** One pawn, a pair, or every pawn when they enter together under the `'all'` entry rule. */
+  pawns: number[];
+  /** The throw spent. */
+  value: number;
+  /** Squares moved: the throw, half of it for a pair, 0 for an entry. */
+  steps: number;
   from: number;
   to: number;
 }
 
+/** A pawn sent back to its home square. */
 export interface Hit {
   player: number;
   pawn: number;
 }
 
-// Everything that depends on the board size. Rules, bots, models and the
-// page all read these values instead of assuming a particular board.
+/**
+ * Everything that depends on the board size. Rules, computers, networks and the page all read
+ * these values instead of assuming a particular board. Shared and read-only: get one from
+ * {@link boardFor} or {@link boardOf}.
+ */
 export interface Board {
   size: BoardSize;
-  pawns: number; // per player: one fewer than the board's width
-  home: number; // path index of the centre
-  lastOuter: number; // last outer square, where pawns wait for a first hit
-  pairSquare: number; // first square past the outer ring, the only place pairs form
-  ringStarts: number[]; // path index where each ring begins, outermost first
+  /** Pawns per player: one fewer than the board's width. */
+  pawns: number;
+  /** Path index of the centre; a pawn there has finished. */
+  home: number;
+  /** Path index of the last outer square, where pawns wait for their player's first hit. */
+  lastOuter: number;
+  /** Path index of the first square past the outer ring, the only place pairs form. */
+  pairSquare: number;
+  /** Path index where each ring begins, outermost first. */
+  ringStarts: number[];
   centre: Square;
-  cowries: number; // shells thrown: four on 5x5, six on 7x7
-  throws: readonly { value: number; ways: number }[]; // ways out of 2 ** cowries
-  bonus: readonly number[]; // chowka and bhara, which earn another throw
-  throwSlot(value: number): number; // 0-2 for plain throws, low to high; 3 chowka; 4 bhara
+  /** Shells thrown: four on 5x5, six on 7x7. */
+  cowries: number;
+  /** Every throw value with its number of ways out of `2 ** cowries`, lowest value first. */
+  throws: readonly { value: number; ways: number }[];
+  /** Chowka and bhara, the throws that earn another throw. */
+  bonus: readonly number[];
+  /** A board-independent bucket for a throw: 0-2 for plain throws, low to high; 3 chowka; 4 bhara. */
+  throwSlot(value: number): number;
+  /** Home squares and the centre, plus on 7x7 the corners of the outer and middle rings. */
   safe: Square[];
+  /** A seat's path from its home square (index 0) to the centre. */
   path(seat: Seat): readonly Square[];
+  /** The square at a seat's path index; undefined for {@link WAITING}. */
   square(seat: Seat, index: number): Square;
+  /** A square's number, `row * size + col`. */
   key(sq: Square): number;
   isSafe(sq: Square): boolean;
-  ringOf(index: number): number; // 0 for the outer ring; the centre is past the last ring
-  // Lookup tables for the engine's hot loops: the square key of every path
-  // index for every seat, and which square keys are safe.
+  /** 0 for the outer ring; the centre counts as one past the last ring. */
+  ringOf(index: number): number;
+  /** Lookup table for the engine's hot loops: the square key of every path index, per seat. */
   pathKeys: readonly Int16Array[];
+  /** Lookup table indexed by square key: 1 where the square is safe. */
   safeKeys: Uint8Array;
 }
 
@@ -177,19 +223,28 @@ function makeBoard(size: BoardSize): Board {
 }
 
 const BOARDS: Record<BoardSize, Board> = { 5: makeBoard(5), 7: makeBoard(7) };
+/** The shared board of a size; the same object on every call, so it can key caches. */
 export const boardFor = (size: BoardSize): Board => BOARDS[size];
+/** The shared board a state is played on. */
 export const boardOf = (s: State): Board => BOARDS[s.size];
+/** A pawn count in words for messages ("no", "one" ... "six"); digits beyond six. */
 export const pawnWord = (n: number) => ['no', 'one', 'two', 'three', 'four', 'five', 'six'][n] ?? String(n);
 
-// Progress on the classic 5x5 scale (15 outer steps, then 9 to the centre),
-// so heuristics tuned on the 5x5 board read the same on any board.
+/**
+ * A path index on the classic 5x5 scale (15 outer steps, then 9 to the centre), so heuristics
+ * tuned on the 5x5 board read the same on any board. Not an integer in general; waiting (-1)
+ * and home (0) pass through unchanged.
+ */
 export function classicSteps(board: Board, pos: number): number {
   if (pos <= 0) return pos;
   if (pos <= board.lastOuter) return pos * 15 / board.lastOuter;
   return 15 + (pos - board.lastOuter) * 9 / (board.home - board.lastOuter);
 }
 
-// A chowka or bhara is spent to enter either one pawn or all of them, depending on setup.
+/**
+ * The starting position: players in turn order on the given seats, pawns waiting (or on their
+ * home squares under the `'home'` entry rule).
+ */
 export function newGame(seats: Seat[], entry: EntryMode = 'each', size: BoardSize = 5): State {
   const start = entry === 'home' ? 0 : WAITING;
   const { pawns } = boardFor(size);
@@ -214,8 +269,10 @@ const clone = (s: State): State => {
   return { entry: s.entry, size: s.size, players };
 };
 
+/** Whether the pawn sits on the pair square with a partner it may still leave with or split from. */
 export const isPotentialPair = (s: State, player: number, pawn: number) =>
   s.players[player].partner[pawn] !== SOLO && s.players[player].pawns[pawn] === boardOf(s).pairSquare;
+/** Whether the pawn is in a committed pair: moved off the pair square together and not yet home. */
 export const isPaired = (s: State, player: number, pawn: number) => {
   const pos = s.players[player].pawns[pawn];
   const b = boardOf(s);
@@ -320,6 +377,11 @@ function checkMove(s: State, occ: Occupancy, player: number, a: number, b: numbe
   return to;
 }
 
+/**
+ * Every legal move for `player` with throw `value`: one per pawn (so any pawn can be tapped, even
+ * when several share a square), one per pair, and a single entry for the waiting pawns. Empty
+ * when the throw cannot be used. Search should prefer {@link distinctMoves}.
+ */
 export function legalMoves(s: State, player: number, value: number): Move[] {
   const occ = occupancy(s);
   const p = s.players[player];
@@ -347,9 +409,9 @@ export function legalMoves(s: State, player: number, value: number): Move[] {
 }
 
 /**
- * Visits every legal move of `player` with `value` (waiting pawns once, as in
- * legalMoves) without building it: destination, steps, pawns moved, and the
- * hit pawns as bits (player * 6 + pawn).
+ * Visits every legal move of `player` with `value`, in {@link legalMoves} order, without building
+ * it: destination path index, steps, how many pawns move, and the pawns it would hit as bits
+ * (bit `player * HIT_BITS_PER_PLAYER + pawn`). An entry reports destination 0 and no hits.
  */
 export function scanMoves(s: State, player: number, value: number,
   visit: (to: number, steps: number, pawns: number, hits: number) => void): void {
@@ -376,10 +438,10 @@ export function scanMoves(s: State, player: number, value: number,
   }
 }
 
-/** Bit layout of scanMoves' hits: the player and pawn behind each bit. */
+/** Bits per player in {@link scanMoves}' hit mask: pawn `k` of player `q` is bit `q * HIT_BITS_PER_PLAYER + k`. */
 export const HIT_BITS_PER_PLAYER = PAWN_BITS;
 
-/** legalMoves(s, player, value).length, without building the moves. */
+/** `legalMoves(s, player, value).length`, without building the moves. */
 export function moveCount(s: State, player: number, value: number): number {
   const occ = occupancy(s);
   const p = s.players[player];
@@ -399,7 +461,7 @@ export function moveCount(s: State, player: number, value: number): number {
   return count;
 }
 
-/** The players some legal move of `player` with `value` would hit, as a bitmask of player numbers. */
+/** The players some legal move of `player` with `value` would hit, as a bitmask of player numbers (bit `q` for player `q`). */
 export function victimMask(s: State, player: number, value: number): number {
   const occ = occupancy(s);
   const board = boardOf(s);
@@ -421,11 +483,12 @@ export function victimMask(s: State, player: number, value: number): number {
   return victims;
 }
 
-// legalMoves lists every pawn so you can tap any of them. For search, pawns
-// stacked on one square are interchangeable: moving pawn 1 or pawn 4 from the
-// home square leaves the same board. On the "home" start a 7x7 player has six
-// pawns on one square, so keeping one of each shrinks the AI's tree sixfold
-// per ply.
+/**
+ * {@link legalMoves} with interchangeable moves removed: pawns stacked on one square leave the
+ * same board whichever of them moves, so only the first is kept (a single that belongs to a
+ * pair counts apart from a free one). On the `'home'` start a 7x7 player has six pawns on one
+ * square, so this shrinks the search sixfold per throw.
+ */
 export function distinctMoves(s: State, player: number, value: number): Move[] {
   const p = s.players[player];
   const seen = new Set<number>();
@@ -438,9 +501,9 @@ export function distinctMoves(s: State, player: number, value: number): Move[] {
 }
 
 /**
- * The pawns a move would send home, without making the move. Evaluation asks
- * this for every move of every player on every throw, and copying the board
- * each time was most of its cost; apply() uses the same rule.
+ * The pawns a move would send home, without making the move: a few bit operations on the
+ * state's cached occupancy instead of a copy of the board. {@link apply} uses the same rule.
+ * The move is assumed legal.
  */
 export function moveHits(start: State, move: Move): Hit[] {
   const b = boardOf(start);
@@ -463,6 +526,11 @@ export function moveVictims(start: State, move: Move): number {
   return victims;
 }
 
+/**
+ * Plays a move and returns the new state with the pawns it sent home; `start` is not changed.
+ * The move is assumed legal (from {@link legalMoves} on this state); nothing is checked. Handles
+ * pairing on the pair square, splitting a potential pair, hits and unlocking the inner rings.
+ */
 export function apply(start: State, move: Move): { state: State; hits: Hit[] } {
   const b = boardOf(start);
   const s = clone(start);
@@ -497,11 +565,14 @@ export function apply(start: State, move: Move): { state: State; hits: Hit[] } {
   return { state: s, hits };
 }
 
+/** Whether every pawn of `player` has reached the centre. */
 export const finished = (s: State, player: number) => s.players[player].pawns.every((x) => x === boardOf(s).home);
 
-// Rarely, every player still racing is stuck for good (say, pawns lined up at
-// the inner-ring gate with no hit yet, out of everyone's reach). No throw can
-// change that, so the game ends as a draw.
+/**
+ * Whether no player still racing has a legal move for any throw (say, pawns lined up at the
+ * inner-ring gate with no hit yet, out of everyone's reach). No throw can change that, so the
+ * game ends as a draw. Rare, and costly to test: it lists moves for every player and throw.
+ */
 export const frozen = (s: State) =>
   s.players.every((_, i) => finished(s, i) || throwValues(boardOf(s)).every((v) => legalMoves(s, i, v).length === 0));
 
@@ -509,25 +580,30 @@ export const frozen = (s: State) =>
 // the number of shells; none up is bhara, worth twice that. Both earn another
 // throw. A 5x5 board uses four cowries (1, 2, 3, 4 and 8), a 7x7 board six
 // (1 to 5, 6 and 12).
+
+/** Whether a throw is chowka or bhara, which earns another throw. */
 export const isBonus = (board: Board, value: number) => board.bonus.includes(value);
+/** Every throw value on the board, lowest first. */
 export const throwValues = (board: Board) => board.throws.map((t) => t.value);
-// Each throw with its probability.
-// Each board's throws and their chances, worked out once: the search and the
-// features ask for them at every position. Read-only.
 const oddsCache = new WeakMap<Board, [number, number][]>();
+/**
+ * Each throw value with its probability, lowest value first. Worked out once per board and
+ * shared, because the search and the features ask at every position: do not modify it.
+ */
 export function throwOdds(board: Board): [number, number][] {
   let odds = oddsCache.get(board);
   if (!odds) oddsCache.set(board, odds = board.throws.map((t) => [t.value, t.ways / 2 ** board.cowries]));
   return odds;
 }
 
+/** A random throw: which shells landed mouth-up, and the value they show. Uses `Math.random`. */
 export function throwShells(board: Board): { up: boolean[]; value: number } {
   const up = Array.from({ length: board.cowries }, () => Math.random() < 0.5);
   const n = up.filter(Boolean).length;
   return { up, value: n === 0 ? 2 * board.cowries : n };
 }
 
-// Shells that show a given throw, for when the value is chosen rather than thrown.
+/** Shells that show a given throw, shuffled, for when the value is chosen rather than thrown. */
 export function shellsFor(board: Board, value: number): boolean[] {
   const ups = value === 2 * board.cowries ? 0 : value;
   const up = Array.from({ length: board.cowries }, (_, i) => i < ups);
@@ -544,14 +620,20 @@ export function shellsFor(board: Board, value: number): boolean[] {
 // another, and the player takes owed throws whenever they like, before or
 // after moving.
 
+/** The throws of the turn in progress. Mutable: {@link recordThrow} and {@link recordSpend} update it in place. */
 export interface Turn {
+  /** Values thrown and not yet spent, in the order thrown. */
   bank: number[];
+  /** Throws the player is still owed. */
   owed: number;
 }
 
+/** A fresh turn, owing its first throw. */
 export const newTurn = (): Turn => ({ bank: [], owed: 1 });
+/** A turn with nothing left to throw or spend. */
 export const endedTurn = (): Turn => ({ bank: [], owed: 0 });
 
+/** Banks a throw in `t` (mutated): uses up one owed throw, and a chowka or bhara owes another. */
 export function recordThrow(board: Board, t: Turn, value: number): 'bonus' | 'plain' {
   t.owed--;
   t.bank.push(value);
@@ -560,14 +642,21 @@ export function recordThrow(board: Board, t: Turn, value: number): 'bonus' | 'pl
   return 'bonus';
 }
 
+/** Removes a spent value from `t.bank` (mutated; the value must be there); a move that hit owes another throw. */
 export function recordSpend(t: Turn, value: number, hit: boolean): void {
   t.bank.splice(t.bank.indexOf(value), 1);
   if (hit) t.owed++;
 }
 
+/** The banked values that have a legal move, duplicates kept. */
 export const usable = (s: State, player: number, t: Turn) => t.bank.filter((v) => legalMoves(s, player, v).length);
+/**
+ * Whether values are banked but none can be used. That voids the whole turn, even with throws
+ * still owed: the board goes back to where the turn began (see `resolveTurn` in match.ts).
+ */
 export const stranded = (s: State, player: number, t: Turn) => t.bank.length > 0 && usable(s, player, t).length === 0;
+/** Whether nothing is owed and no banked value can be used, so the turn ends. */
 export const turnOver = (s: State, player: number, t: Turn) => t.owed === 0 && usable(s, player, t).length === 0;
 
-// A throw may carry a chosen value (for testing); otherwise the shells decide.
+/** One step of a turn: throw (with a chosen value for tests and demos; otherwise the shells decide) or move. */
 export type Action = { kind: 'throw'; value?: number } | { kind: 'move'; move: Move };

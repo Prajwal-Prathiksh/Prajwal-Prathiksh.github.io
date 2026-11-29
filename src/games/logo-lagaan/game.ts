@@ -1,15 +1,30 @@
+// Logo Lagaan page script: three versions of a logo per round, one original, and the players
+// spot it. Imported for its side effects by src/pages/playroom/logo-lagaan.astro and drives that
+// page's markup by id. Solo mode counts correct picks; party mode has every team lock a pick,
+// worth 3 points, or 1 after the hint is shown, and scores them on the race scoreboard.
+
 import { renderTeamRace, teamColors, setupTeamNames } from '../diwali-party/race';
 import { teamIcon } from '../diwali-party/teams';
 import { logoArt, shuffle, type LogoArtwork } from './logos';
 import logos from './data/logos.json';
 
 type Logo = (typeof logos)[number];
+/**
+ * One team's answer in the current round (party mode). `choice` indexes the round's shuffled
+ * `options` (null before the team picks); `locked` is set once it picks, and the reveal waits
+ * until every team is locked; `stake` is what a correct answer earns, fixed when it was locked:
+ * 3, or 1 if the hint was already showing.
+ */
 type TeamAnswer = { choice: number | null; locked: boolean; stake: number };
 type Round = {
   logo: Logo;
+  /** The logo's three options in this round's shuffled order; buttons A to C show them by index. */
   options: LogoArtwork[];
+  /** Solo mode's picked option index, or null; unused in party mode. */
   selected: number | null;
+  /** Party mode's answers, one per team; empty in solo mode. */
   answers: TeamAnswer[];
+  /** Set when the hint is shown before the reveal in party mode; lowers the stake of answers locked afterwards. */
   hintUsed: boolean;
 };
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
@@ -42,6 +57,7 @@ mode.addEventListener('change', () => {
   el('team-setup').hidden = mode.value !== 'party';
 });
 
+/** Solo mode: toggles option `n` as the player's pick. Ignored in party mode, where each team picks in its own row. */
 function choose(n: number) {
   if (party || revealed || game.hidden || n < 0 || n >= choices.length) return;
   const selected = rounds[index].selected === n ? null : n;
@@ -98,7 +114,8 @@ function renderRound() {
   progress.setAttribute('aria-valuenow', String(index));
   progress.querySelector('i')!.style.width =
     `${(index / rounds.length) * 100}%`;
-  // A spelling question must not have its answer written in the heading.
+  // The heading shows the round's teaser prompt, not the brand name: the name is part of the
+  // answer and appears only after the reveal.
   el('brand-name').textContent = round.logo.prompt;
   choices.forEach((button, i) => {
     button.disabled = party;
@@ -126,7 +143,8 @@ function renderRound() {
   next.hidden = true;
   next.textContent = index === rounds.length - 1 ? 'Results →' : 'Next →';
   el('brand-name').focus({ preventScroll: true });
-  // Warm only the following round's three images.
+  // Preload the next round's three images so they show at once; fetching every round's
+  // images up front would slow the first round on a phone connection.
   rounds[index + 1]?.options.forEach((art) => {
     const img = new Image();
     img.src = art.asset;
@@ -173,6 +191,7 @@ function renderScoreboard() {
   renderTeamRace(el('scoreboard'), teams, scores, rounds.length);
 }
 
+/** Party mode: rebuilds every team's A/B/C picker and stake badge, and enables the reveal once all teams have locked. */
 function renderTeamAnswers() {
   el('party-controls').dataset.revealed = String(revealed);
   const round = rounds[index];

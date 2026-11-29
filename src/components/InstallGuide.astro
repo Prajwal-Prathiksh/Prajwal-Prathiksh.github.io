@@ -19,6 +19,10 @@
 </section>
 
 <script>
+  // Detects the platform from the user agent, picks the matching install instructions in
+  // guide(), and fills the section. Then listens for the browser's own install prompt
+  // (beforeinstallprompt) to offer a one-tap button, and for appinstalled to confirm.
+  /** Install instructions for one platform: `device` heads the list (empty hides it); no `steps` hides the list. */
   type Guide = { device: string; steps: string[]; note?: string };
 
   const ua = navigator.userAgent;

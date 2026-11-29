@@ -6,11 +6,16 @@
 
 import { boardFor, type BoardSize } from './rules';
 
+/** Board units across the drawing: the grid plus a one-unit margin on each side. */
 export const unitsOf = (size: BoardSize) => size + 2;
 
 const petals = Array.from({ length: 8 }, (_, i) => i * 45);
 const dots = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8);
 
+/**
+ * SVG markup for the chalk board, without the `<svg>` element: the caller supplies a viewBox of
+ * `unitsOf(size) * 100` square and the styles. Safe squares get a chalk cross, the centre a kolam.
+ */
 export function chalkBoard(size: BoardSize): string {
   const board = boardFor(size);
   const far = (size + 1) * 100;
@@ -38,7 +43,7 @@ export function chalkBoard(size: BoardSize): string {
   return parts.join('');
 }
 
-// A small chalk picture of a board, for the setup choice on the game and room pages.
+/** A complete small `<svg>` of a board's grid and safe squares, for the setup choice on the game and room pages; styled by the `mini-*` classes. */
 export function miniBoard(size: BoardSize): string {
   const b = boardFor(size);
   const lines = Array.from({ length: size + 1 }, (_, i) => `M${i} 0V${size}M0 ${i}H${size}`).join('');

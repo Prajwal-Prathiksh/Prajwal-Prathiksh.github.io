@@ -1,5 +1,6 @@
-// Peg solitaire solver for hints. Given the pegs on the board, it searches for
-// jumps that leave one peg (preferring the centre) within a time budget.
+// Peg solitaire solver behind the page's hints, run in solver.worker.ts. Given the pegs on the
+// board, it searches depth-first for jumps that leave one peg (preferring the centre) within a
+// time budget.
 //
 // Two things keep it quick:
 // - The "rule of three": colour the board along diagonals in three classes.
@@ -11,24 +12,37 @@
 
 import { CENTRE, holes, type Cell, type Kind } from './game';
 
-// Which order to try jumps in. Neither wins everywhere, so the page runs one
-// solver of each at once and takes the first answer.
+/**
+ * The order the search tries jumps in: `grid` by the jumping peg's cell, row by row; `outward`
+ * landing furthest from the centre first. Neither is faster on every position, so the page runs
+ * one solver of each at once and takes the first way through found.
+ */
 export type Order = 'grid' | 'outward';
 
+/** A hint search for one position, sent to the solver worker. */
 export interface SolveRequest {
+  /** Echoed in the result so the page can ignore answers to a position it has left. */
   id: number;
   kind: Kind;
   order: Order;
+  /** The cells that hold a peg. */
   pegs: Cell[];
+  /** Wall-clock limit for the whole search, centre attempt included. */
   budgetMs: number;
 }
 
+/**
+ * The solver's answer. `found` carries the jumps to one peg as `[from, to]` pairs, starting from
+ * the requested position, and whether the last peg ends in the centre. `none` is a proof that one
+ * peg cannot be reached; `timeout` means the budget ran out first.
+ */
 export type SolveResult =
   | { id: number; status: 'found'; path: [Cell, Cell][]; centre: boolean }
   | { id: number; status: 'none' | 'timeout' };
 
 class OutOfTime extends Error {}
 
+/** The 8 rotations and reflections of the 7x7 grid as (row, col) maps; both boards are unchanged by all of them. */
 const SYMMETRIES: ((r: number, c: number) => [number, number])[] = [
   (r, c) => [r, c],
   (r, c) => [c, 6 - r],
@@ -40,7 +54,7 @@ const SYMMETRIES: ((r: number, c: number) => [number, number])[] = [
   (r, c) => [6 - c, 6 - r],
 ];
 
-// Which cells could hold the last peg, judged by the rule of three.
+/** The holes that could hold the last peg, judged by the rule of three; empty means one peg is unreachable. */
 export function possibleFinals(kind: Kind, pegs: Cell[]): Cell[] {
   const cls = (cell: Cell, dir: 1 | -1) => (((Math.floor(cell / 7) + dir * (cell % 7)) % 3) + 3) % 3;
   const parities = (cells: Cell[], dir: 1 | -1) => {
@@ -55,13 +69,32 @@ export function possibleFinals(kind: Kind, pegs: Cell[]): Cell[] {
   });
 }
 
-// One solver per board keeps what it has learnt between hints.
+/**
+ * Depth-first search for a one-peg finish on one board. Positions it proves unsolvable are
+ * remembered across calls, so keep one instance per board and order for the whole game: later
+ * hints from the same game then cut off quickly.
+ */
 export class Solver {
+  /** The board's holes; a hole's position in this list is its bit in a position. */
   private cells: Cell[];
   private index: Map<Cell, number>;
+  /**
+   * Every jump on the board in the order the search tries them, as bit masks for its from, over
+   * and to holes. A position is split into a low word (holes 0-31) and a high word (holes 32 and
+   * up), so each hole has a `l` mask and a `h` mask, one of them zero.
+   */
   private jumps: { fl: number; fh: number; ol: number; oh: number; tl: number; th: number; from: Cell; to: Cell }[] = [];
-  private symTables: Float64Array[][]; // [symmetry][byte] -> 256 mapped values
-  private failed = [new Set<number>(), new Set<number>()]; // [any peg, centre only]
+  /**
+   * `symTables[s][b][v]`: what byte `b` of a position contributes to the position mapped by
+   * symmetry `s` when that byte's value is `v`. Summing over the bytes gives the mapped position.
+   */
+  private symTables: Float64Array[][];
+  /**
+   * Canonical positions proved to have no finish: `[0]` for any single peg, `[1]` for a single peg
+   * in the centre. A position is added only after its search completes, so a timeout never records
+   * a false failure.
+   */
+  private failed = [new Set<number>(), new Set<number>()];
   readonly kind: Kind;
 
   constructor(kind: Kind, order: Order) {
@@ -115,11 +148,12 @@ export class Solver {
     );
   }
 
+  /** The bit for hole index `i`, as [low word, high word] masks. */
   private bit(i: number): [number, number] {
     return i < 32 ? [(1 << i) >>> 0, 0] : [0, 1 << (i - 32)];
   }
 
-  // The smallest of the 8 symmetric forms of a position, as one exact number.
+  /** The smallest of the 8 symmetric forms of a position, as one exact number (37 bits fit a double). */
   private canonical(lo: number, hi: number): number {
     let best = Infinity;
     const b0 = lo & 255;
@@ -134,6 +168,10 @@ export class Solver {
     return best;
   }
 
+  /**
+   * Searches from `req.pegs`: first for a centre finish, with up to half the budget, when the rule
+   * of three allows one; then for any one-peg finish until the budget is spent.
+   */
   solve(req: SolveRequest): SolveResult {
     const finals = possibleFinals(this.kind, req.pegs);
     if (!finals.length) return { id: req.id, status: 'none' };

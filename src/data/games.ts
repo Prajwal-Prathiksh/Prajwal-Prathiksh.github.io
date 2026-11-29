@@ -1,3 +1,10 @@
+// Data for the Playroom index page (src/pages/playroom/index.astro).
+
+/**
+ * One card per game, in display order. `slug` is both the page path under `/playroom/` and the
+ * key `GameThumb.astro` draws the card's picture from; `meta` is the short line of player counts
+ * and modes above the `blurb`.
+ */
 export const games = [
   {
     slug: 'filmi-phuljhadi',

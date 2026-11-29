@@ -1,11 +1,20 @@
-// Zen mode: the game area covers the whole screen. Where the browser allows
-// it (desktop, Android, iPad) it also goes truly full screen. iPhone Safari
-// only allows that for video, so there the CSS overlay does the job alone.
+// Zen mode: the game area covers the whole screen. Where the browser allows it (desktop,
+// Android, iPad) it also goes truly full screen. iPhone Safari allows that only for video, so
+// there the CSS overlay does the job alone. Used by `ZenToggle.astro` and by pages that draw
+// their own zen buttons.
 
+/**
+ * Wires zen mode for the page's `[data-zen]` element; does nothing when the page has none.
+ * Buttons marked `data-zen-open` and `data-zen-exit` inside that element enter and leave it.
+ * While on, the element has class `zen-on`, `<html>` has class `zen`, and the header's
+ * `#theme-control` is moved inside the element so it stays reachable (and put back on exit).
+ * Escape, or leaving native full screen, exits. Call once per page.
+ */
 export function setupZen(): void {
   const area = document.querySelector<HTMLElement>('[data-zen]');
   if (!area) return;
-  // A page may show the toggle in more than one place (e.g. setup and match bar).
+  // A page may show the toggle in more than one place (for example the setup screen and the
+  // match bar), so focus goes to whichever copy is currently visible.
   const opens = [...area.querySelectorAll<HTMLButtonElement>('[data-zen-open]')];
   const exits = [...area.querySelectorAll<HTMLButtonElement>('[data-zen-exit]')];
   const themeControl = document.getElementById('theme-control');

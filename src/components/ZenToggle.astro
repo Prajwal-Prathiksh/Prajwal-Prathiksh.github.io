@@ -1,6 +1,9 @@
 ---
-// Full-screen ("zen") mode for a game. Place inside the element marked
-// data-zen; that element is what fills the screen.
+// Full-screen ("zen") buttons for a game: an enter button, and an exit button
+// that the CSS shows only in zen mode. Place inside the element marked data-zen;
+// that element is what fills the screen. It may appear more than once in that
+// element (say, on the setup screen and in the match bar); Astro bundles its
+// script once per page, so setupZen from src/shared/zen.ts runs once.
 ---
 
 <button type="button" class="btn zen-open" data-zen-open aria-label="Full screen">

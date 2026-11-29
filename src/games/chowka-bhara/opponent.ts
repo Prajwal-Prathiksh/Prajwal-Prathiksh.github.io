@@ -1,3 +1,8 @@
+// Reading opponents: each player keeps a belief over every other player's
+// style (SocialState.behaviour), updated from the moves they choose. Computers
+// use it to estimate whether an offer will be accepted (diplomacy.ts). Called
+// for every move by the page and by match.ts.
+
 import {
   apply,
   boardOf,
@@ -17,9 +22,11 @@ import {
   type SocialState,
 } from './social';
 
-// These preferences describe visible choice tendencies. They deliberately use
-// only cheap move-local facts so profiles can be updated after every move in a
-// browser without adding noticeable work.
+// How much each style likes each move feature, in moveFeatures order:
+// progress, players hit, safe landing, pair lined up, pawns finished, and
+// throws on which an opponent could hit back (negative: disliked). They
+// describe visible choice tendencies from move-local facts only, so profiles
+// can be updated after every move in a browser without noticeable work.
 const TENDENCY: Record<BehaviourStyle, readonly number[]> = {
   balanced:   [1.0, 1.2, 0.7, 0.7, 1.0, -0.7],
   aggressive: [0.8, 2.7, 0.1, 0.2, 0.8, -0.2],
@@ -60,7 +67,11 @@ function utility(style: BehaviourStyle, features: number[]): number {
   return features.reduce((sum, value, index) => sum + value * TENDENCY[style][index], 0);
 }
 
-/** Update every other player's estimate of the actor after a meaningful choice. */
+/**
+ * Updates every other player's belief about `actor`'s style (mutates `social.behaviour`) from a
+ * move it chose. `state` and `turn` are as they were before the action. Throws, and moves made
+ * with fewer than two alternatives, say nothing about style and are ignored.
+ */
 export function observeAction(
   social: SocialState,
   state: State,

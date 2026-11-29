@@ -1,8 +1,10 @@
 // Chowka Bhara value network: how well a player is placed, from the board.
 //
 // It judges end-of-turn positions (afterstates) only: what the turn planner
-// (chowkaBharaPlan.ts) needs to choose a turn, and what TD self-play
-// (tools/train.ts) learns from.
+// (plan.ts) needs to choose a turn, and what TD self-play (tools/train.ts)
+// learns from. Deals (diplomacy.ts) and the win outlook (outlook.ts) ask it
+// too. This module owns the input encoding, the forward pass, the shipped
+// networks and their file format.
 //
 // The input is the position seen by one player. The board is turned so that
 // player's home is at the bottom, and players are listed in turn order from
@@ -13,7 +15,7 @@
 // the setup. Only a few dozen inputs are on at once, so the first layer just
 // adds up the weight columns of the inputs that are on: no move generation,
 // a few thousand multiply-adds per position. One hidden layer of ReLU units
-// gives a single output: the player's expected placing, 1 first to 0 last.
+// feeds a sigmoid output: the player's expected placing, 1 first to 0 last.
 
 import netModel5 from './data/net-5x5.json';
 import netModel7 from './data/net-7x7.json';
@@ -24,38 +26,55 @@ const PER_SQUARE = 3;
 const PER_PLAYER = 6;
 const PER_OTHER = 7;
 
+/**
+ * Inputs for a board: three per square for each of four player slots, six per player, four for
+ * who moves next, seven per other player (deals, grudges, trust; the slot for the player itself
+ * stays unused) and three for the setup. Always laid out for four players.
+ */
 export function inputCount(size: BoardSize): number {
   return 4 * size * size * PER_SQUARE + 4 * PER_PLAYER + 4 + 4 * PER_OTHER + 3;
 }
 
+/** A value network in memory: one ReLU hidden layer and a sigmoid output. */
 export interface NetModel {
   board: BoardSize;
+  /** Must equal `inputCount(board)`. */
   inputs: number;
   hidden: number;
-  w1: number[]; // inputs x hidden: the hidden-layer column for each input
+  /** Input-major first-layer weights: input i's column is `w1[i * hidden .. (i + 1) * hidden)`. */
+  w1: number[];
+  /** Hidden-layer biases. */
   b1: number[];
+  /** Hidden-to-output weights. */
   w2: number[];
+  /** Output bias, before the sigmoid. */
   b2: number;
+  /** The training round that produced it, counted within its training run; 0 for a fresh network. */
   generation: number;
+  /** Self-play games it has been trained on, across runs. */
   games: number;
+  /** Free-form notes from training, such as the last check against a reference. */
   metrics?: Record<string, unknown>;
 }
 
+/** Where each board's shipped network lives, relative to the repository root; the training tool writes there by default. */
 export const NET_FILES: Record<BoardSize, string> = { 5: 'src/games/chowka-bhara/data/net-5x5.json', 7: 'src/games/chowka-bhara/data/net-7x7.json' };
 
 /**
  * A network as shipped: each input's column of first-layer weights stored as
  * 16-bit integers with one scale per input (little-endian, base64), the rest
- * as rounded numbers. About 9 times smaller than plain JSON, with values
- * within about 1e-4 of the original (8 bits moved values by up to 0.013,
- * more than the gains deals are judged by; see docs/chowka-bhara-research.md).
+ * as numbers rounded to six significant digits. About 9 times smaller than
+ * plain JSON, with outputs within 1e-4 of the original network's; 8 bits
+ * would move them by up to 0.013, more than the gains deals are judged by.
  */
 export interface NetFile {
   version: 1;
   board: BoardSize;
   inputs: number;
   hidden: number;
+  /** Per input: the weight one integer step stands for (0 when the input's column is all zero). */
   scale: number[];
+  /** Base64 of the input-major `inputs * hidden` first-layer weights as little-endian 16-bit integers. */
   w1: string;
   b1: number[];
   w2: number[];
@@ -78,6 +97,7 @@ function littleEndian(words: Int16Array): Uint8Array {
   return out;
 }
 
+/** The shipped file format of a network; see {@link NetFile}. */
 export function packNet(m: NetModel): NetFile {
   const words = new Int16Array(m.inputs * m.hidden);
   const scale = Array.from({ length: m.inputs }, (_, i) => {
@@ -93,6 +113,11 @@ export function packNet(m: NetModel): NetFile {
   };
 }
 
+/**
+ * A network from parsed file contents, or null when the file is not a {@link NetFile} for this
+ * code: wrong version or board, an input count that does not match the current encoding, or
+ * arrays of the wrong length.
+ */
 export function unpackNet(f: unknown): NetModel | null {
   const n = f as Partial<NetFile>;
   if (n?.version !== 1 || (n.board !== 5 && n.board !== 7) || n.inputs !== inputCount(n.board) || typeof n.w1 !== 'string'
@@ -111,8 +136,9 @@ export function unpackNet(f: unknown): NetModel | null {
   };
 }
 
+/** The shipped networks, bundled from `data/`; null for a board whose file failed to unpack. */
 export const CHOWKA_NETS: Record<BoardSize, NetModel | null> = { 5: unpackNet(netModel5), 7: unpackNet(netModel7) };
-/** The shipped network for this position's board. */
+/** The shipped network for this position's board. Throws when that network is missing or unreadable. */
 export function netFor(s: State): NetModel {
   const size = boardOf(s).size;
   const model = CHOWKA_NETS[size];
@@ -120,8 +146,12 @@ export function netFor(s: State): NetModel {
   return model;
 }
 
-/** A sparse input vector: indices of the inputs that are on, and their values. */
+/**
+ * A sparse input vector: the first `count` entries of `index` and `value` are the inputs that are
+ * on and their values; the arrays are sized for every input so one buffer can be reused.
+ */
 export interface Encoded { count: number; index: Int32Array; value: Float32Array }
+/** An empty, reusable input buffer for a board. */
 export const newEncoded = (size: BoardSize): Encoded =>
   ({ count: 0, index: new Int32Array(inputCount(size)), value: new Float32Array(inputCount(size)) });
 
@@ -135,9 +165,11 @@ function scratchCells(length: number, slot: number): Uint8Array {
 }
 
 /**
- * The position seen by `player`, with `next` to move, into `out`. Cells are
- * keyed in the player's own orientation: another player's pawn on path index
- * i of seat s sits on path index i of seat (s - mine) in that frame.
+ * The position seen by `player`, with `next` to move, written into `out`
+ * (overwritten and returned). Players are listed in turn order from `player`,
+ * and cells are keyed in the player's own orientation: another player's pawn
+ * on path index i of seat s sits on path index i of seat (s - mine) in that
+ * frame. Slots past the number of players stay off.
  */
 export function encode(s: State, social: SocialState, player: number, next: number, out: Encoded): Encoded {
   const b = boardOf(s);
@@ -214,7 +246,10 @@ export function encode(s: State, social: SocialState, player: number, next: numb
 }
 
 const scratch = new Map<number, Float64Array>();
-/** The network's output for an encoded position; `hiddenOut` receives the hidden activations if given. */
+/**
+ * The network's output for an encoded position, between 0 and 1. `hiddenOut` receives the hidden
+ * activations if given; otherwise a shared scratch buffer is used.
+ */
 export function forward(model: NetModel, x: Encoded, hiddenOut?: Float64Array): number {
   const H = model.hidden;
   let h = hiddenOut ?? scratch.get(H);
@@ -235,7 +270,10 @@ export function forward(model: NetModel, x: Encoded, hiddenOut?: Float64Array): 
 }
 
 const encoders = new Map<BoardSize, Encoded>();
-/** `player`'s expected placing (1 first, 0 last) from this position, `next` to move. */
+/**
+ * `player`'s expected placing (1 first, 0 last) from this end-of-turn position, `next` to move.
+ * Encodes into a buffer shared per board size, so a call allocates nothing.
+ */
 export function netValue(model: NetModel, s: State, social: SocialState, player: number, next: number): number {
   const size = boardOf(s).size;
   let e = encoders.get(size);

@@ -727,7 +727,8 @@ function relayReasonText(reason: string | undefined, role: 'host' | 'guest') {
     case 'full': return 'That room is full, or its game has already started.';
     case 'declined': return 'The host declined your request.';
     case 'ended': return role === 'host' ? 'The room has closed.' : 'The host closed the room.';
-    case 'replaced': return 'This seat was opened in another tab or the host gave it to someone else.';
+    case 'replaced': return 'The host gave your seat to someone else.';
+    case 'elsewhere': return 'This room is open in another tab or on another device.';
     default: return 'Could not reach the room service. Check your internet and try again.';
   }
 }
@@ -788,7 +789,7 @@ function hostOnlineRoom(roomCode: string, key: string, create: boolean) {
         if (reason === 'taken' && !welcomed && create) { relay = null; hostOnlineRoom(newCode(), key, true); return; }
         forgetHost();
         if (gameStarted) { endMatch(relayReasonText(reason, 'host')); return; }
-        resetToEntry(relayReasonText(reason, 'host'), reason !== 'left');
+        resetToEntry(relayReasonText(reason, 'host'), true);
       } else if (state === 'reconnecting' && !gameStarted) say('Reconnecting to the room… your room is kept while you are away.');
     },
   });
@@ -868,7 +869,7 @@ function joinOnline(roomCode: string) {
       if (state === 'closed') {
         store.del(`chowka-online:${code}:guest`);
         if (gameStarted) { endMatch(relayReasonText(reason, 'guest')); showAlert(relayReasonText(reason, 'guest'), null); return; }
-        resetToEntry(relayReasonText(reason, 'guest'), reason !== 'left');
+        resetToEntry(relayReasonText(reason, 'guest'), true);
       } else if (state === 'reconnecting') {
         if (gameStarted) showAlert('Reconnecting…', null);
         else say('Reconnecting…');

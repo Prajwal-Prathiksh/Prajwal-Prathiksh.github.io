@@ -46,7 +46,7 @@ const CHECK_MS = 20_000;
 // The close code for each reason the relay refuses or ends a connection. The
 // page reads the reason from the `error` message sent just before the close,
 // and treats these reasons as final: it does not reconnect.
-const CLOSED = { notFound: 4004, taken: 4009, full: 4010, declined: 4003, ended: 4000, replaced: 4001, invalid: 4400 };
+const CLOSED = { notFound: 4004, taken: 4009, full: 4010, declined: 4003, ended: 4000, replaced: 4001, elsewhere: 4002, invalid: 4400 };
 
 function send(socket: WebSocket, value: unknown) {
   try { socket.send(JSON.stringify(value)); } catch { /* The socket is already closing. */ }
@@ -150,11 +150,13 @@ export class Room implements DurableObject {
     await this.save(room);
 
     const [client, server] = Object.values(new WebSocketPair());
-    // An older socket for the same seat (a frozen tab, a lost network) is
-    // replaced quietly by this one.
+    // An older socket for the same seat is replaced by this one. A page that reconnects drops its
+    // own old socket first, so whoever still listens on it is another tab or device with the same
+    // seat: it is told `elsewhere` and stops, instead of reconnecting and taking the seat back.
     for (const old of this.socketsOf(id)) {
       old.serializeAttachment(null);
-      try { old.close(CLOSED.replaced, 'Reconnected elsewhere'); } catch { /* already closed */ }
+      send(old, { type: 'error', reason: 'elsewhere' });
+      try { old.close(CLOSED.elsewhere, 'Opened elsewhere'); } catch { /* already closed */ }
     }
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ id, role, since: Date.now() } satisfies Attachment);

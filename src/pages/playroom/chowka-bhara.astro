@@ -18,7 +18,7 @@ import { boardFor, type BoardSize } from '../../games/chowka-bhara/rules';
 
 /**
  * Pebble shading for the `#pawn-<id>` sprite symbols. The client script has its own COLOURS
- * table, with the same ids, for the chalk, arrow and rangoli tints it draws at run time.
+ * table, with the same ids, for the chalk and rangoli tints it draws at run time.
  */
 const COLOURS = [
   { id: 'blue', name: 'Blue', light: '#b4d5ff', mid: '#3277cf', dark: '#123d80' },
@@ -364,7 +364,8 @@ const COLOURS = [
    *   testing hooks, and the message listener for online mode.
    *
    * Saving: only finished results are stored, by `recordResult` in this browser's
-   * localStorage, for games with exactly one person and never after the testing jump.
+   * localStorage, for games on this device with exactly one person, never in a room and never
+   * after the testing jump.
    * A game in progress is not saved by the page; in a room the lobby keeps the host's latest
    * snapshot and passes it back if the host's tab reloads.
    *
@@ -469,13 +470,12 @@ const COLOURS = [
    * Player colours in seating order. `chalk` tints the thrower's label, the outlook bar and the
    * race replay's lines; `rangoli` is the powder colour for the home-square borders and
    * ring-entry guides. Red sits close to the red-oxide floor, so its dots get a cream `ring`.
-   * `arrow` is not read anywhere.
    */
   const COLOURS = [
-    { id: 'blue', name: 'Blue', chalk: '#b4d5ff', arrow: '#3f9dff', rangoli: '#2f7dff', ring: '' },
-    { id: 'red', name: 'Red', chalk: '#ffb098', arrow: '#ff6759', rangoli: '#ff2a3d', ring: '#ffe9d4' },
-    { id: 'yellow', name: 'Yellow', chalk: '#fff3a5', arrow: '#ffd638', rangoli: '#ffc400', ring: '' },
-    { id: 'green', name: 'Green', chalk: '#c4f3b3', arrow: '#43e384', rangoli: '#1fbf4f', ring: '' },
+    { id: 'blue', name: 'Blue', chalk: '#b4d5ff', rangoli: '#2f7dff', ring: '' },
+    { id: 'red', name: 'Red', chalk: '#ffb098', rangoli: '#ff2a3d', ring: '#ffe9d4' },
+    { id: 'yellow', name: 'Yellow', chalk: '#fff3a5', rangoli: '#ffc400', ring: '' },
+    { id: 'green', name: 'Green', chalk: '#c4f3b3', rangoli: '#1fbf4f', ring: '' },
   ];
   const STYLES: { id: Style; name: string }[] = [
     { id: 'balanced', name: 'Balanced' },
@@ -1699,7 +1699,7 @@ const COLOURS = [
           'Final places: ' + placings.map((i, n) => `${ordinal(n + 1)} ${seated[i].name}`).join(', ') + '. The rest are stuck for good.';
       } else {
         statusEl.textContent = "Draw: no one can move any more, so the game can't go on.";
-        if (soloHuman() && !rehearsed) recordResult(recordKey(), 'draw');
+        if (soloHuman() && !onlineMode && !rehearsed) recordResult(recordKey(), 'draw');
       }
       render();
       return;
@@ -2087,7 +2087,7 @@ const COLOURS = [
       statusEl.textContent = isYou(player)
         ? `You win! ${allIn}`
         : `${who.name} wins${human ? `! ${allIn}` : '.'}`;
-      if (soloHuman() && !rehearsed) recordResult(recordKey(), human ? 'win' : 'loss');
+      if (soloHuman() && !onlineMode && !rehearsed) recordResult(recordKey(), human ? 'win' : 'loss');
       // Play on for the other places if someone is left to watch or play.
       const humansLeft = left.some((i) => seated[i].level === null);
       watchEl.hidden = !(left.length >= 2 && (human || humansLeft));

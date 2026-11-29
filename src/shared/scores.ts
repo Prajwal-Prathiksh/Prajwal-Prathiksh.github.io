@@ -12,9 +12,9 @@ const PREFIX = 'pp-games:';
 export function loadScores<T extends object>(game: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(PREFIX + game);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    return { ...fallback, ...(raw ? JSON.parse(raw) : {}) };
   } catch {
-    return fallback;
+    return { ...fallback };
   }
 }
 

@@ -29,46 +29,73 @@ is ever committed.
 ## Code documentation style
 
 Apply to all TypeScript, JavaScript and Astro code you create, and to existing code you edit
-once you understand it. Do not go hunting for old code to fix when a request needs no edits.
+once you understand it.
 
-Why not JSDoc tags for everything: type annotations and descriptive names already state the
-parameters, types and return values. Restating them adds length without information.
-Documentation should carry the context the code cannot express.
+Doc comments are written for the reader who hovers over a name in an editor, or an agent that
+reads one file without the rest: they should learn what they cannot see from the signature and
+the call site. Type annotations and descriptive names already state the parameters, their
+types and the return type; restating them adds length without information.
 
-- Every module starts with a concise comment stating its purpose. Add usage examples or
-  parameter details only when the code does not make them obvious.
-- Every exported function, class and type gets a concise `/** */` comment. Prefer one useful
-  sentence; write more only when the contract needs it.
-- Exception: skip it when the name and a short body already say everything, for example a
-  getter, a one-line helper whose name is the whole story, or a test check named after the
-  behaviour it verifies. Once an edit makes such code non-trivial, add the comment in the same
-  edit.
-- Document what the signature and implementation do not say: contracts, invariants, design
-  reasons, side effects, ownership, units and conventions (whose view a value is from, which
-  board size a constant assumes), performance limits, failure behaviour.
-- Do not paraphrase the name, parameters, return type or visible code.
-- Comment only where a local decision would otherwise be easy to misread or break, and explain
-  why, not what the next line does.
+Use TSDoc (`/** ... */` directly above the declaration). Editors show it on hover and in
+completion lists, for the declaration and for every place it is used; a `//` comment above a
+declaration shows nowhere else.
+
+- **Module:** every file starts with a short comment saying what the module is for and what it
+  owns, and, when it is not obvious, who uses it (the page, a worker, a training tool). In
+  `.astro` files, put it at the top of the frontmatter or of the main `<script>`.
+- **Exports:** every exported function, class, constant, type and interface gets a `/** */`
+  comment. Prefer one useful sentence; write more only when the contract needs it.
+- **Fields:** document an interface or type field with its own `/** */` when its unit,
+  convention or meaning is not obvious from its name (whose view a value is from, 0-based or
+  1-based, which end is "first"), so it shows on hover wherever the field is used.
+- **Tags:** add `@param` only for a parameter whose meaning the name and type do not give (a
+  unit, a range, what `null` means), `@returns` only when the return value needs more than the
+  summary says, `@throws` when callers must handle an error, and `@example` when usage is not
+  obvious. Do not add tags that repeat the type.
+- **Skip** the comment when the name and a short body already say everything: a getter, a
+  one-line helper whose name is the whole story, a test check named after the behaviour it
+  verifies. Once an edit makes such code non-trivial, add the comment in the same edit.
+- **Say what the code cannot:** contracts, invariants, design reasons, side effects
+  (mutation, storage, network), ownership, units and conventions, performance limits, failure
+  behaviour (what happens on invalid input, what is returned when nothing applies).
+- **Inline comments** (`//`) go only where a local decision would otherwise be easy to misread
+  or "fix" wrongly, and explain why, not what the next line does.
 - Keep documentation next to the behaviour it governs, and update it when that behaviour
   changes.
 
 ```ts
-// Bad
+// Bad: repeats the name and the signature
 /** Plans the turn. */
 export function planTurn(...)
 
-// Good
-/** The best move to play now (null while a throw is owed), and the expected value of the rest of the turn. */
+// Good: what a caller needs and cannot see
+/** The best move to play now and the expected value of the rest of the turn; `move` is null while a throw is owed. */
 export function planTurn(...)
 
 
 // Bad
-/** Gets the outlook for the players. */
-export function outlook(...)
+/**
+ * Gets the outlook.
+ * @param s - the state
+ * @param placed - the placed players
+ * @returns the outlook
+ */
+export function outlook(s: State, ..., placed: number[] = []): number[]
 
 // Good
-/** Each player's chance of taking the next open place: 0 for those already placed, and a turn that will roll back is judged from where it began. */
-export function outlook(...)
+/**
+ * Each player's chance of taking the next open place; 0 for players already placed or finished.
+ * A turn that will roll back is judged from where it began.
+ * @param placed - players who already have a place, in finishing order.
+ */
+export function outlook(s: State, ..., placed: number[] = []): number[]
+
+
+// Good: a field whose convention is not in its name
+export interface NetModel {
+  /** Input-major first-layer weights: input i's column is `w1[i * hidden .. (i + 1) * hidden)`. */
+  w1: number[];
+}
 
 
 // Bad

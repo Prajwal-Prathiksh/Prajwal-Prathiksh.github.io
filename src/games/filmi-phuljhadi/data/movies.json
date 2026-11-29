@@ -1,6 +1,5 @@
 [
   {
-    "id": "movie-01",
     "title": "3 Idiots",
     "year": 2009,
     "industry": "Bollywood",
@@ -16,7 +15,6 @@
     "hint": "Aamir Khan · engineering college"
   },
   {
-    "id": "movie-02",
     "title": "Dangal",
     "year": 2016,
     "industry": "Bollywood",
@@ -30,7 +28,6 @@
     "hint": "Aamir Khan · wrestling"
   },
   {
-    "id": "movie-03",
     "title": "PK",
     "year": 2014,
     "industry": "Bollywood",
@@ -45,7 +42,6 @@
     "hint": "Aamir Khan · an alien in India"
   },
   {
-    "id": "movie-04",
     "title": "Bajrangi Bhaijaan",
     "year": 2015,
     "industry": "Bollywood",
@@ -60,7 +56,6 @@
     "hint": "Salman Khan · a lost child"
   },
   {
-    "id": "movie-05",
     "title": "Taare Zameen Par",
     "year": 2007,
     "industry": "Bollywood",
@@ -76,7 +71,6 @@
     "hint": "Aamir Khan · a child and his art teacher"
   },
   {
-    "id": "movie-06",
     "title": "Zindagi Na Milegi Dobara",
     "year": 2011,
     "industry": "Bollywood",
@@ -92,7 +86,6 @@
     "hint": "Hrithik Roshan · a Spanish road trip"
   },
   {
-    "id": "movie-07",
     "title": "Dilwale Dulhania Le Jayenge",
     "year": 1995,
     "industry": "Bollywood",
@@ -107,7 +100,6 @@
     "hint": "Shah Rukh Khan · Raj and Simran"
   },
   {
-    "id": "movie-08",
     "title": "Dhurandhar: The Revenge",
     "year": 2026,
     "industry": "Bollywood",
@@ -123,7 +115,6 @@
     "hint": "Ranveer Singh · a 2026 spy sequel"
   },
   {
-    "id": "movie-09",
     "title": "Border 2",
     "year": 2026,
     "industry": "Bollywood",
@@ -139,7 +130,6 @@
     "hint": "Sunny Deol · a 2026 war sequel"
   },
   {
-    "id": "movie-10",
     "title": "Andhadhun",
     "year": 2018,
     "industry": "Bollywood",
@@ -154,7 +144,6 @@
     "hint": "Ayushmann Khurrana · a pianist"
   },
   {
-    "id": "movie-11",
     "title": "Jawan",
     "year": 2023,
     "industry": "Bollywood",
@@ -170,7 +159,6 @@
     "hint": "Shah Rukh Khan · a metro hijack"
   },
   {
-    "id": "movie-12",
     "title": "Pathaan",
     "year": 2023,
     "industry": "Bollywood",
@@ -185,7 +173,6 @@
     "hint": "Shah Rukh Khan · a spy comeback"
   },
   {
-    "id": "movie-13",
     "title": "Stree 2",
     "year": 2024,
     "industry": "Bollywood",
@@ -201,7 +188,6 @@
     "hint": "Rajkummar Rao · Chanderi, again"
   },
   {
-    "id": "movie-14",
     "title": "Bhool Bhulaiyaa 3",
     "year": 2024,
     "industry": "Bollywood",
@@ -217,7 +203,6 @@
     "hint": "Kartik Aaryan · Rooh Baba returns"
   },
   {
-    "id": "movie-15",
     "title": "Chhaava",
     "year": 2025,
     "industry": "Bollywood",
@@ -232,7 +217,6 @@
     "hint": "Vicky Kaushal · Sambhaji Maharaj"
   },
   {
-    "id": "movie-16",
     "title": "Saiyaara",
     "year": 2025,
     "industry": "Bollywood",
@@ -248,7 +232,6 @@
     "hint": "Ahaan Panday · a musical love story"
   },
   {
-    "id": "movie-17",
     "title": "Laapataa Ladies",
     "year": 2024,
     "industry": "Bollywood",
@@ -264,7 +247,6 @@
     "hint": "Kiran Rao · two missing brides"
   },
   {
-    "id": "movie-18",
     "title": "12th Fail",
     "year": 2023,
     "industry": "Bollywood",
@@ -280,7 +262,6 @@
     "hint": "Vikrant Massey · an IPS dream"
   },
   {
-    "id": "movie-19",
     "title": "Titanic",
     "year": 1997,
     "industry": "Hollywood",
@@ -295,7 +276,6 @@
     "hint": "Leonardo DiCaprio · an ocean voyage"
   },
   {
-    "id": "movie-20",
     "title": "The Lion King",
     "year": 1994,
     "industry": "Hollywood",
@@ -309,7 +289,6 @@
     "hint": "Simba · an animated classic"
   },
   {
-    "id": "movie-21",
     "title": "The Super Mario Galaxy Movie",
     "year": 2026,
     "industry": "Hollywood",
@@ -325,7 +304,6 @@
     "hint": "Nintendo · a 2026 animated sequel"
   },
   {
-    "id": "movie-22",
     "title": "Project Hail Mary",
     "year": 2026,
     "industry": "Hollywood",
@@ -341,7 +319,6 @@
     "hint": "Ryan Gosling · an astronaut and Rocky"
   },
   {
-    "id": "movie-23",
     "title": "Inception",
     "year": 2010,
     "industry": "Hollywood",
@@ -356,7 +333,6 @@
     "hint": "Leonardo DiCaprio · dreams within dreams"
   },
   {
-    "id": "movie-24",
     "title": "Interstellar",
     "year": 2014,
     "industry": "Hollywood",
@@ -371,7 +347,6 @@
     "hint": "Matthew McConaughey · space and a father-daughter bond"
   },
   {
-    "id": "movie-25",
     "title": "Barbie",
     "year": 2023,
     "industry": "Hollywood",
@@ -386,7 +361,6 @@
     "hint": "Margot Robbie · life in plastic"
   },
   {
-    "id": "movie-26",
     "title": "Oppenheimer",
     "year": 2023,
     "industry": "Hollywood",
@@ -401,7 +375,6 @@
     "hint": "Cillian Murphy · the Manhattan Project"
   },
   {
-    "id": "movie-27",
     "title": "Inside Out 2",
     "year": 2024,
     "industry": "Hollywood",
@@ -417,7 +390,6 @@
     "hint": "Pixar · Riley becomes a teenager"
   },
   {
-    "id": "movie-28",
     "title": "Dune: Part Two",
     "year": 2024,
     "industry": "Hollywood",
@@ -433,7 +405,6 @@
     "hint": "Timothée Chalamet · Arrakis"
   },
   {
-    "id": "movie-29",
     "title": "Deadpool & Wolverine",
     "year": 2024,
     "industry": "Hollywood",
@@ -448,7 +419,6 @@
     "hint": "Ryan Reynolds and Hugh Jackman"
   },
   {
-    "id": "movie-30",
     "title": "A Minecraft Movie",
     "year": 2025,
     "industry": "Hollywood",

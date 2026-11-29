@@ -32,7 +32,7 @@ import {
   threat,
   type SocialState,
 } from './chowkaBharaSocial';
-import { chooseProposal, wantsDeal, type Judge, type SocialPolicy } from './chowkaBharaDiplomacy';
+import { chooseProposal, netJudge, wantsDeal, type Judge } from './chowkaBharaDiplomacy';
 import { observeAction } from './chowkaBharaOpponent';
 
 export const copyTurn = (turn: Turn): Turn => ({ bank: [...turn.bank], owed: turn.owed });
@@ -117,15 +117,14 @@ export interface MatchOptions {
   onTurn?: (state: State, player: number, social: SocialState) => void;
   onDecision?: (context: MatchContext) => void;
   observeBehaviour?: boolean;
-  /** Per seat: the social policy and value judge behind that player's deals. */
-  socialPolicies?: (SocialPolicy | undefined)[];
-  judges?: (Judge | null)[];
+  /** Per seat: the judge behind that player's deals (default: the shipped network). */
+  judges?: Judge[];
 }
 
 const defaultSeats: Record<number, Seat[]> = { 2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] };
 
-// Plays the same core turn rules as the browser without animation. Social
-// offers use the browser AI's current deterministic thresholds.
+// Plays the same core turn rules and deal decisions as the browser, without
+// animation.
 export function playMatch(options: MatchOptions): MatchResult {
   const players = options.policies.length;
   if (players < 2 || players > 4) throw new Error('A match needs two to four policies.');
@@ -150,10 +149,10 @@ export function playMatch(options: MatchOptions): MatchResult {
     // Each turn a player may make one offer: start or join a truce, invite
     // someone into theirs, or, as a truce's target, offer one member peace.
     if (players >= 3) {
-      const offer = chooseProposal(social, state, current, active, styles[current],
-        options.socialPolicies?.[current], options.judges?.[current] ?? null);
+      const judge = (i: number) => options.judges?.[i] ?? netJudge;
+      const offer = chooseProposal(social, state, current, active, styles[current], judge(current));
       if (offer) {
-        if (wantsDeal(social, state, offer, styles[offer.to], options.socialPolicies?.[offer.to], options.judges?.[offer.to] ?? null)) {
+        if (wantsDeal(social, state, offer, styles[offer.to], judge(offer.to))) {
           acceptProposal(social, offer);
         } else declineProposal(social, offer);
       }

@@ -234,7 +234,7 @@ const COLOURS = [
             <button type="button" id="win-help-toggle" class="win-help-toggle" aria-label="How are win chances estimated?" aria-controls="win-help" aria-expanded="false">?</button>
           </header>
           <div id="win-bar" class="win-bar"></div>
-          <p id="win-help" class="win-help" hidden>Live estimate for the next place still open. Finished players leave the bar, and it updates after each roll and move. The model trained on four-player games where every pawn starts at home; other setups have not been calibrated.<span id="win-help-board" hidden> The 7×7 board borrows the 5×5 model until it has been trained on its own games, so treat its numbers as a rough guide.</span></p>
+          <p id="win-help" class="win-help" hidden>Live estimate for the next place still open, from the same trained network the computers play with. Finished players leave the bar, and it updates after each roll and move.</p>
         </section>
         <button type="button" id="trajectory-open" class="btn trajectory-open" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M4 15l4.5-5 4 3 7.5-8" /></svg>
@@ -356,16 +356,14 @@ const COLOURS = [
     type State,
     type EntryMode,
   } from '../../scripts/chowkaBhara';
-  import { AI_TIME_LIMIT, chooseAction, type Level, type Style } from '../../scripts/chowkaBharaAI';
-  import type { AIRequest, AIResponse } from '../../scripts/chowkaBharaAI.worker';
+  import { chooseAction, type Level, type Style } from '../../scripts/chowkaBharaAI';
   import { observeAction } from '../../scripts/chowkaBharaOpponent';
   import {
     DEAL_RULES, acceptProposal, advanceSocial, declineProposal, dealsOf, leaveDeal, newSocial, normaliseSocial, proposal,
     proposalsFrom, recordHit, relayAllowed, stillValid, truceOf, type Deal, type DealKind, type Proposal, type SocialState,
   } from '../../scripts/chowkaBharaSocial';
   import { chooseProposal, wantsDeal } from '../../scripts/chowkaBharaDiplomacy';
-  import { judgeFor, outlook as valueOutlook, valueModelFor } from '../../scripts/chowkaBharaValue';
-  import { outlookStrength, winModelFor, winProbabilities } from '../../scripts/chowkaBharaWin';
+  import { outlook, outlookStrength } from '../../scripts/chowkaBharaOutlook';
   import { chalkBoard, unitsOf } from '../../scripts/chowkaBharaBoard';
   import { copyTurn, resolveTurn } from '../../scripts/chowkaBharaMatch';
   import { rehearseEndgame } from '../../scripts/chowkaBharaEndgame';
@@ -495,9 +493,6 @@ const COLOURS = [
   let placings: number[] = []; // players in the order they finished
   let watching = false; // after you win, the computers can play on for the other places
   let gameId = 0;
-  let aiRequest = 0;
-  let aiWorker: Worker | null = null;
-  const aiPending = new Map<number, { resolve: (response: AIResponse) => void; reject: (error: Error) => void }>();
   let social: SocialState = newSocial(2);
   let turnStartSocial: SocialState = structuredClone(social);
   let pendingOffers: Proposal[] = [];
@@ -564,37 +559,9 @@ const COLOURS = [
     if (onlineHosting && phase === 'act' && seated[current]?.level !== null) next();
   }
 
-  function askAI(request: Omit<AIRequest, 'id'>): Promise<AIResponse> {
-    if (!aiWorker) {
-      aiWorker = new Worker(new URL('../../scripts/chowkaBharaAI.worker.ts', import.meta.url), { type: 'module' });
-      aiWorker.onmessage = (event: MessageEvent<AIResponse>) => {
-        const pending = aiPending.get(event.data.id);
-        if (!pending) return;
-        aiPending.delete(event.data.id);
-        pending.resolve(event.data);
-      };
-      aiWorker.onerror = () => {
-        const error = new Error('The AI worker stopped unexpectedly.');
-        aiPending.forEach(({ reject }) => reject(error));
-        aiPending.clear();
-        aiWorker?.terminate();
-        aiWorker = null;
-      };
-    }
-    const id = ++aiRequest;
-    aiWorker.postMessage({ id, ...request } satisfies AIRequest);
-    return new Promise((resolve, reject) => aiPending.set(id, { resolve, reject }));
-  }
-
-  async function chooseInWorker(level: Level, style: Style) {
-    try {
-      return await askAI({ state, player: current, turn, level, style, turnStart: turnStartState, nextPlayer: nextRival(current), social });
-    } catch {
-      // Older or restricted browsers can still play; only the UI-thread
-      // responsiveness benefit is lost.
-      return chooseAction(state, current, turn, level, style, turnStartState, nextRival(current), social, { timeLimit: AI_TIME_LIMIT });
-    }
-  }
+  // A computer's decision takes well under a millisecond, so it runs here.
+  const decide = (level: Level, style: Style) =>
+    chooseAction(state, current, turn, level, style, turnStartState, nextRival(current), social);
 
   function recordHistory(description: string) {
     positions.push(state);
@@ -658,7 +625,7 @@ const COLOURS = [
   function makeOffer(p: Proposal) {
     if (!stillValid(social, state, p, activePlayers()) || pendingOffers.some((o) => o.from === p.from && o.to === p.to && o.kind === p.kind)) return;
     if (seated[p.to].level !== null) {
-      if (wantsDeal(social, state, p, seated[p.to].style, undefined, judgeFor(valueModelFor(state)))) {
+      if (wantsDeal(social, state, p, seated[p.to].style)) {
         const deal = acceptProposal(social, p);
         pendingOffers = pendingOffers.filter((o) => stillValid(social, state, o, activePlayers()));
         announceSocial(dealMadeText(p, deal), 'deal');
@@ -1211,7 +1178,6 @@ const COLOURS = [
     const winChances = showOutlook ? currentWinChances() : [];
     const winPercents = wholePercentages(winChances);
     winOutlookEl.hidden = !showOutlook;
-    $('win-help-board').hidden = !winModelFor(state).borrowedFrom;
     if (showOutlook) {
       winHeadingEl.textContent = `${target} place outlook`;
       winOutlookEl.setAttribute('aria-label', `Estimated chances of finishing ${target}`);
@@ -1270,11 +1236,7 @@ const COLOURS = [
   function outlookChances(s: State, player: number, t: Turn, tStart: State, placed: number[]): number[] {
     const predictionCurrent = placed.includes(player) ? nextRival(player, placed) : player;
     const predictionTurn = predictionCurrent === player ? t : newTurn();
-    const value = valueModelFor(s);
-    const chances = value?.outlook
-      ? valueOutlook(value, resolveTurn(s, predictionCurrent, predictionTurn, predictionCurrent === player ? tStart : s).state,
-        social, predictionCurrent, predictionTurn, predictionCurrent === player ? tStart : s, placed).next
-      : winProbabilities(s, predictionCurrent, predictionTurn, predictionCurrent === player ? tStart : s, placed);
+    const chances = outlook(s, social, predictionCurrent, predictionTurn, predictionCurrent === player ? tStart : s, placed);
     const total = chances.reduce((sum, chance) => sum + chance, 0);
     const active = seated.map((_, i) => !placed.includes(i));
     return Number.isFinite(total) && total > 0
@@ -1452,7 +1414,7 @@ const COLOURS = [
   // A computer's offer for this turn, if it sees a deal worth making.
   function computerOffer() {
     if (seated[current].level === null || seated.length < 3) return;
-    const offer = chooseProposal(social, state, current, activePlayers(), seated[current].style, undefined, judgeFor(valueModelFor(state)));
+    const offer = chooseProposal(social, state, current, activePlayers(), seated[current].style);
     if (offer) makeOffer(offer);
   }
 
@@ -1540,7 +1502,7 @@ const COLOURS = [
     // The computer thinks during the pause rather than after it, so the search
     // only adds time when it outlasts the pause. Starting a new game or undoing
     // changes gameId, which drops this stale choice.
-    const [{ action }] = await Promise.all([chooseInWorker(me.level, me.style), wait(DELAY.think)]);
+    const [{ action }] = await Promise.all([decide(me.level, me.style), wait(DELAY.think)]);
     if (id !== gameId) return;
     if (pausePromise) await pausePromise;
     if (id !== gameId) return;
@@ -1644,7 +1606,7 @@ const COLOURS = [
     const id = gameId;
     hintEl.disabled = true;
     hintEl.textContent = 'Thinking…';
-    const { action, reason } = await chooseInWorker('hard', 'balanced');
+    const { action, reason } = decide('hard', 'balanced');
     hintEl.disabled = false;
     hintEl.textContent = 'Hint';
     if (id !== gameId || phase !== 'act') return;

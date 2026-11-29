@@ -212,12 +212,12 @@ const grain = Array.from({ length: 46 }, () => {
 </Base>
 
 <script>
-  import { recordResult, renderRecord } from '../../scripts/scores';
-  import { chooseMove, type Choice, type Level } from '../../scripts/fourInARowAI';
-  import { Solver } from '../../scripts/fourInARow';
-  import type { MoveRequest, MoveResponse } from '../../scripts/fourInARow.worker';
-  import type { CoachRequest, CoachResponse, Verdict } from '../../scripts/fourInARowCoach.worker';
-  import { gridOf, openLines, review, ruleOfThumb, square, threats, warnings, colName, type ThumbPick } from '../../scripts/fourInARowCoach';
+  import { recordResult, renderRecord } from '../../shared/scores';
+  import { chooseMove, type Choice, type Level } from '../../games/four-in-a-row/ai';
+  import { Solver } from '../../games/four-in-a-row/rules';
+  import type { MoveRequest, MoveResponse } from '../../games/four-in-a-row/ai.worker';
+  import type { CoachRequest, CoachResponse, Verdict } from '../../games/four-in-a-row/coach.worker';
+  import { gridOf, openLines, review, ruleOfThumb, square, threats, warnings, colName, type ThumbPick } from '../../games/four-in-a-row/coach';
 
   const W = 7;
   const H = 6;
@@ -420,7 +420,7 @@ const grain = Array.from({ length: 46 }, () => {
     const request: MoveRequest = { id: ++requestId, seq: [...seq], level: as };
     try {
       if (!worker) {
-        worker = new Worker(new URL('../../scripts/fourInARow.worker.ts', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('../../games/four-in-a-row/ai.worker.ts', import.meta.url), { type: 'module' });
         worker.onmessage = (event: MessageEvent<MoveResponse>) => {
           pending.get(event.data.id)?.(event.data);
           pending.delete(event.data.id);
@@ -621,7 +621,7 @@ const grain = Array.from({ length: 46 }, () => {
       coachHandlers.clear();
     }
     if (!coachWorker) {
-      coachWorker = new Worker(new URL('../../scripts/fourInARowCoach.worker.ts', import.meta.url), { type: 'module' });
+      coachWorker = new Worker(new URL('../../games/four-in-a-row/coach.worker.ts', import.meta.url), { type: 'module' });
       coachWorker.onmessage = (event: MessageEvent<CoachResponse>) => {
         const { id, kind } = event.data;
         if ((kind === 'line' || kind === 'verdicts-done') && id === coachId) coachBusy = false;

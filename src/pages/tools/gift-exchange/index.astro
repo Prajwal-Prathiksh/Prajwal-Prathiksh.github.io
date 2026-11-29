@@ -110,8 +110,8 @@ import Base from '../../../layouts/Base.astro';
 </Base>
 
 <script>
-  import { drawGiftExchange, type Exclusion } from '../../../scripts/giftExchange';
-  import { countDerangements, countGiftExchangeDraws } from '../../../scripts/giftExchangeCounts';
+  import { drawGiftExchange, type Exclusion } from '../../../tools/gift-exchange/exchange';
+  import { countDerangements, countGiftExchangeDraws } from '../../../tools/gift-exchange/counts';
 
   const form = document.getElementById('draw-form') as HTMLFormElement;
   const eventNameInput = document.getElementById('event-name') as HTMLInputElement;

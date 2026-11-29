@@ -157,7 +157,7 @@ Expected: Hard decisions in a few milliseconds, training throughput around
 
 ## 4. A low-noise arena (done)
 
-`npm run arena -- --a=<engine> --b=<engine>` (`scripts/chowka-arena.ts`).
+`npm run chowka:arena -- --a=<engine> --b=<engine>` (`src/games/chowka-bhara/tools/arena.ts`).
 Each dice seed is played four times with A in a different seat, B in the
 other three; A's placement is corrected for luck (at every throw, the value
 after that throw minus the value of an average throw, judged by the value
@@ -181,7 +181,7 @@ Engines are listed in the script; `name@budget` sets a search budget.
 - **Exact turn planning adds no strength** with Hard's evaluator and is 7.5×
   slower, because it scores many more end-of-turn positions and Hard's leaf
   (with its look at the next player's reply) is expensive. The planner
-  (`src/scripts/chowkaBharaPlan.ts`: throw while owed, then every spending
+  (`src/games/chowka-bhara/plan.ts`: throw while owed, then every spending
   order, with bonus throws from hits as chance nodes) is only worth it with
   a cheap evaluator.
 
@@ -190,7 +190,7 @@ Engines are listed in the script; `name@budget` sets a search budget.
 Following the literature (TD-Gammon, PureTD, 2048) and step 4's lesson that
 the evaluator decides strength:
 
-- **Network** (`src/scripts/chowkaBharaNet.ts`). Judges end-of-turn positions
+- **Network** (`src/games/chowka-bhara/net.ts`). Judges end-of-turn positions
   from one player's view: the board turned so their home is at the bottom,
   players in turn order from them; per square and player, on/off inputs for
   one pawn, two or more, a committed pair; a few numbers per player
@@ -200,7 +200,7 @@ the evaluator decides strength:
   generation). 64 ReLU hidden units, a sigmoid output: expected placing.
 - **Player** (`netEngine`). Throw while owed, then the exact turn planner
   with the network judging end-of-turn positions.
-- **Training** (`scripts/chowka-td.ts`, `npm run td:train`). Rounds of 240
+- **Training** (`src/games/chowka-bhara/tools/train.ts`, `npm run chowka:train`). Rounds of 240
   self-play games (3% random first moves); each game's end-of-turn positions
   get TD(λ = 0.7) targets from every player's view, computed back from the
   real placings; one Adam epoch over the last 3 rounds; a check against
@@ -266,6 +266,44 @@ decision.
   network, which judges these games poorly. The new network could replace it.
 - Next: 7×7 with the same recipe, then make the network the only engine.
 
+## 6. Shipping it: one engine
+
+The network became the only engine: Easy and Hard, deals, and the win
+outlook. The old evaluator, win model, value model, their trainers and the
+rules-of-thumb deal logic were deleted.
+
+**Final networks.** 5×5: round 140 of the run above. 7×7: the same recipe
+(fit to Hard's scores from 3,000 games, then 200 rounds of TD self-play);
+fitting alone already matched Hard (51.4%), and the best check was **79.6% ±
+3.6** against Hard@8 at round 150.
+
+**As shipped, against the old Hard as the browser ran it** (budget 96; deal
+side of hits and value-based deals on):
+
+| Board | Games | New Hard | ms per decision (new / old) |
+| --- | --- | --- | --- |
+| 5×5 | 1,200 | **57.1% ± 2.1** | 0.04 / 3.6 |
+| 7×7 | 240 | **80.0% ± 3.6** | 0.05 / 10.7 |
+
+On 5×5 this is below the plain network's 64.0% from section 5. Turning deals
+off (56.9% ± 2.9) or the deal side of hits off as well (57.7% ± 2.7) did not
+bring it back, so the gap is something else in the shipped player; not
+pursued, since it is clearly ahead either way.
+
+**Deals.** The network values almost every truce near zero (median gain
+0.0000, 90th percentile 0.005 in expected placing). At a margin of 0.01 the
+computers made 0.6 deals a game, so the margin is 0.002: about 7 a game,
+close to the 10 the rules of thumb made.
+
+**Easy** adds Gaussian noise to each option's value. Noise 0.04 lost even to
+"go furthest, hit first" (17.8%); 0.015 drew with it (48.3%); **0.008** beats
+it (60.8% ± 4.1) and loses to Hard (37.8% ± 5.2).
+
+**Smaller files.** First-layer weights as 16-bit integers with a scale per
+input: 1.6 MB of JSON became 183 KB, with the same move in 99.98% of
+decisions. 8 bits (55 KB) changed 2–4% of moves and moved values by up to
+0.013, more than deal decisions can tolerate.
+
 ## Literature review
 
 Done: [chowka-bhara-literature.md](chowka-bhara-literature.md). In short:
@@ -284,7 +322,7 @@ Done: [chowka-bhara-literature.md](chowka-bhara-literature.md). In short:
 | 4 | Low-noise arena (same dice, rotated seats, luck correction, SPRT) | Can we see 1–2% gains? | done: fair, 1.3–1.4× less variance |
 | 5 | Afterstate engine with Hard's evaluator (worktree) | No worse than Hard, at least 5× faster? | done: level, but 7.5× slower with Hard's leaf |
 | 6 | Distil Hard into the network | Parity with Hard? | done: 41.1%, a good start for TD |
-| 7 | On-policy afterstate TD (λ 0.7) | +2% over Hard? | 5×5 done: **64.0% ± 2.0** vs Hard@96, 70× faster |
+| 7 | On-policy afterstate TD (λ 0.7) | +2% over Hard? | done: shipped 57% (5×5) and 80% (7×7) vs Hard@96 |
 | 8 | Selective one-move lookahead (top 3–5) | Gain within 50 ms? | planned |
-| 9 | Deals: sanctions + value-based acceptance, mixed-population tuning | Robust, unexploitable? | planned |
-| 10 | 7×7 and 2-player networks | Same gains? | 7×7 running |
+| 9 | Deals: sanctions + value-based acceptance, mixed-population tuning | Robust, unexploitable? | value-based deals shipped; sanctions and tuning planned |
+| 10 | 7×7 and 2-player networks | Same gains? | 7×7 done (80%); 2-player games are in training but not measured |

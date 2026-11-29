@@ -2,9 +2,9 @@
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 import CowrieSprite from '../../components/CowrieSprite.astro';
-import '../../styles/chowka-setup.css';
-import { chalkBoard, miniBoard } from '../../scripts/chowkaBharaBoard';
-import { boardFor, type BoardSize } from '../../scripts/chowkaBhara';
+import '../../games/chowka-bhara/setup.css';
+import { chalkBoard, miniBoard } from '../../games/chowka-bhara/draw';
+import { boardFor, type BoardSize } from '../../games/chowka-bhara/rules';
 
 
 const COLOURS = [
@@ -355,20 +355,20 @@ const COLOURS = [
     type Seat,
     type State,
     type EntryMode,
-  } from '../../scripts/chowkaBhara';
-  import { chooseAction, type Level, type Style } from '../../scripts/chowkaBharaAI';
-  import { observeAction } from '../../scripts/chowkaBharaOpponent';
+  } from '../../games/chowka-bhara/rules';
+  import { chooseAction, type Level, type Style } from '../../games/chowka-bhara/ai';
+  import { observeAction } from '../../games/chowka-bhara/opponent';
   import {
-    DEAL_RULES, acceptProposal, advanceSocial, declineProposal, dealsOf, leaveDeal, newSocial, normaliseSocial, proposal,
+    DEAL_RULES, acceptProposal, advanceSocial, declineProposal, dealsOf, leaveDeal, newSocial, proposal,
     proposalsFrom, recordHit, relayAllowed, stillValid, truceOf, type Deal, type DealKind, type Proposal, type SocialState,
-  } from '../../scripts/chowkaBharaSocial';
-  import { chooseProposal, wantsDeal } from '../../scripts/chowkaBharaDiplomacy';
-  import { outlook, outlookStrength } from '../../scripts/chowkaBharaOutlook';
-  import { chalkBoard, unitsOf } from '../../scripts/chowkaBharaBoard';
-  import { copyTurn, resolveTurn } from '../../scripts/chowkaBharaMatch';
-  import { rehearseEndgame } from '../../scripts/chowkaBharaEndgame';
-  import { mountTrajectory, type OutlookSample } from '../../scripts/chowkaBharaTrajectory';
-  import { recordResult, renderRecord } from '../../scripts/scores';
+  } from '../../games/chowka-bhara/social';
+  import { chooseProposal, wantsDeal } from '../../games/chowka-bhara/diplomacy';
+  import { outlook, outlookStrength } from '../../games/chowka-bhara/outlook';
+  import { chalkBoard, unitsOf } from '../../games/chowka-bhara/draw';
+  import { copyTurn, resolveTurn } from '../../games/chowka-bhara/match';
+  import { rehearseEndgame } from '../../games/chowka-bhara/endgame';
+  import { mountTrajectory, type OutlookSample } from '../../games/chowka-bhara/trajectory';
+  import { recordResult, renderRecord } from '../../shared/scores';
 
   interface Seated {
     name: string;
@@ -397,7 +397,7 @@ const COLOURS = [
     historyOffset: number;
     historyStates: State[];
     historyLabels: string[];
-    turnStartSocial?: SocialState;
+    turnStartSocial: SocialState;
   }
 
   // `rangoli` is the powder colour for the home-square borders and ring-entry
@@ -1886,10 +1886,6 @@ const COLOURS = [
     return true;
   }
 
-  // Players from the room, which may be an older page: unknown difficulties
-  // and personalities fall back to the defaults.
-  const onlineLevel = (level: unknown): Level | null => level === 'easy' || level === 'hard' ? level : null;
-  const onlineStyle = (style: unknown): Style => STYLES.some((s) => s.id === style) ? style as Style : 'balanced';
 
   function startOnlineGame(players: { id: string; name: string; colour: string; level: Level | null; style: Style }[], size: BoardSize = 5,
     restore: OnlineSnapshot | null = null, entry: EntryMode = 'home') {
@@ -1898,7 +1894,7 @@ const COLOURS = [
     onlineSeat = onlineOwners.indexOf(onlineSelf);
     if (onlineSeat < 0) return;
     seated = players.map((p) => ({ name: p.name.slice(0, 24), colour: p.colour,
-      colourName: COLOURS.find((c) => c.id === p.colour)!.name, level: onlineLevel(p.level), style: onlineStyle(p.style) }));
+      colourName: COLOURS.find((c) => c.id === p.colour)!.name, level: p.level, style: p.style }));
     state = newGame(SEATS_FOR[seated.length], entry, size === 7 ? 7 : 5);
     social = newSocial(seated.length);
     turnStartSocial = structuredClone(social);
@@ -1943,8 +1939,8 @@ const COLOURS = [
     turn = saved.turn;
     turnStartState = saved.turnStartState;
     placings = saved.placings;
-    social = normaliseSocial(saved.social);
-    turnStartSocial = normaliseSocial(structuredClone(saved.turnStartSocial ?? saved.social));
+    social = saved.social;
+    turnStartSocial = structuredClone(saved.turnStartSocial);
     pendingOffers = saved.pendingOffers;
     watching = saved.watching;
     positions = [...saved.historyStates];
@@ -1986,8 +1982,8 @@ const COLOURS = [
     turnStartState = snapshot.turnStartState;
     phase = snapshot.phase;
     placings = snapshot.placings;
-    social = normaliseSocial(snapshot.social);
-    pendingOffers = (snapshot.pendingOffers ?? []).filter((o) => typeof o.kind === 'string');
+    social = snapshot.social;
+    pendingOffers = snapshot.pendingOffers;
     watching = snapshot.watching;
     statusEl.textContent = snapshot.status;
     lastEl.textContent = snapshot.last;
@@ -2032,8 +2028,8 @@ const COLOURS = [
     onlineOwners = players.map((p) => p.id);
     players.forEach((p, i) => {
       seated[i].name = p.name;
-      seated[i].level = onlineLevel(p.level);
-      seated[i].style = onlineStyle(p.style);
+      seated[i].level = p.level;
+      seated[i].style = p.style;
     });
     render();
     if (onlineHosting && !onlinePaused && phase === 'act' && seated[current].level !== null) next();

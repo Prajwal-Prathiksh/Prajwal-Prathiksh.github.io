@@ -1,7 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
-import '../../styles/diwali-party.css';
-import '../../styles/filmi-phuljhadi.css';
+import '../../games/diwali-party/style.css';
+import '../../games/filmi-phuljhadi/style.css';
 ---
 <Base wide title="Filmi Phuljhadi" description="Guess Bollywood and Hollywood movies from emoji clues. A Diwali party game with teams, hints and a mascot race.">
   <p class="back"><a href="/playroom/">← Playroom</a></p>
@@ -59,7 +59,7 @@ import '../../styles/filmi-phuljhadi.css';
   <details class="credits"><summary>About the clues</summary><p>Original emoji riddles, inspired by movie-emoji quizzes. 60% Bollywood, 40% Hollywood, with classics and releases through 2026. The host selects the first correct team. No selection means no points. <a href="/games/filmi-phuljhadi/sources.txt">Research and sources</a>.</p></details>
 </Base>
 <script>
-  import '../../scripts/filmiPhuljhadi';
-  import { setupZen } from '../../scripts/zen';
+  import '../../games/filmi-phuljhadi/game';
+  import { setupZen } from '../../shared/zen';
   setupZen();
 </script>

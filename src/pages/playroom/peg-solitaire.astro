@@ -155,9 +155,9 @@ const rosettes = [
 </Base>
 
 <script>
-  import { CENTRE, DEFAULT_GAP, allJumps, holes, jumpsFrom, type Cell, type Jump, type Kind } from '../../scripts/pegSolitaire';
-  import { loadScores, saveScores } from '../../scripts/scores';
-  import type { Order, SolveResult } from '../../scripts/pegSolver';
+  import { CENTRE, DEFAULT_GAP, allJumps, holes, jumpsFrom, type Cell, type Jump, type Kind } from '../../games/peg-solitaire/game';
+  import { loadScores, saveScores } from '../../shared/scores';
+  import type { Order, SolveResult } from '../../games/peg-solitaire/solver';
 
   interface Record {
     best: number | null; // fewest pegs left at the end
@@ -398,7 +398,7 @@ const rosettes = [
     if (plan.length) return showHint(plan[0][0], plan[0][1], `Jump the glowing peg to the ringed hole.`);
     if (!solvers.length) {
       solvers = ORDERS.map(
-        () => new Worker(new URL('../../scripts/pegSolver.worker.ts', import.meta.url), { type: 'module' }),
+        () => new Worker(new URL('../../games/peg-solitaire/solver.worker.ts', import.meta.url), { type: 'module' }),
       );
     }
     const id = ++request;

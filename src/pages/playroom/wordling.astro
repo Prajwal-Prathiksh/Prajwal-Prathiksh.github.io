@@ -75,8 +75,8 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
 </Base>
 
 <script>
-  import { LENGTH, TRIES, evaluate, hardModeError, isValid, randomAnswer, type Mark } from '../../scripts/wordling';
-  import { loadRecord, recordResult } from '../../scripts/scores';
+  import { LENGTH, TRIES, evaluate, hardModeError, isValid, randomAnswer, type Mark } from '../../games/wordling/game';
+  import { loadRecord, recordResult } from '../../shared/scores';
 
   const REVEAL_MS = 250;
   const RANK: Record<Mark, number> = { absent: 0, present: 1, correct: 2 };

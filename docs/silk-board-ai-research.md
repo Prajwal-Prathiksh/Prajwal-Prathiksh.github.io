@@ -485,3 +485,10 @@ Medium (classic 4 / 2 / 3 players 1.72 / 1.50 / 1.31, scarce bank 1.63, timed 20
 held-out odd bank 1.69), and head-to-head, one seat against the round-260 network in every other
 seat, 1.27 ± 0.11 (scarce bank 1.69, classic 4 and 2 players 1.38 each; the other three level
 or better within noise). It ships.
+
+The first league run drifted after round 480 (checks 1.57, 1.56, 1.59, 1.53, 1.50, 1.50, 1.46
+by round 620) as snapshots of the drifting network filled the pool. A second run started from
+the round-480 network with rate 0.0001 and a pool of the three proven networks (rounds 100, 260
+and 480): checks 1.51 and 1.60 at rounds 640 and 660. Head-to-head against round 480, the
+round-660 network scores 1.23 ± 0.11 (classic 4 players 1.41, scarce bank 1.34, held-out odd
+bank 1.42; the rest level or better within noise). It ships.

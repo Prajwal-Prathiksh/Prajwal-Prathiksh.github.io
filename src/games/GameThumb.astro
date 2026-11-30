@@ -1,8 +1,12 @@
 ---
-// A small illustration of each game for the Playroom cards, drawn to match the
-// game's own board; Silk Board shows a render of its 3D table instead. The Ali Guli
-// Mane and Chowka Bhara pictures use the cowrie shells from <CowrieSprite />, which
-// the page includes once. An unknown slug renders an empty SVG.
+// A small illustration of each game for the Pocket Arcade cards, drawn to match the game's own
+// board; Silk Board shows a render of its 3D table instead. Every picture has a day and a night
+// version that differ in materials and light, not just brightness: by day the pieces sit in
+// window light on pale woods, linen and paper; at night on darker woods under a lamp, with glows
+// and glints. Colours that only change shade use light-dark() (see `ld`); light and objects that
+// exist in only one version sit in `day-only` and `night-only` groups. The Ali Guli Mane and
+// Chowka Bhara pictures use the cowrie shells from <CowrieSprite />, which the page includes
+// once. An unknown slug renders an empty SVG.
 import { boardFor } from './chowka-bhara/rules';
 
 interface Props {
@@ -13,6 +17,8 @@ const { slug } = Astro.props;
 // Gradient ids are document-wide, and every card's SVG sits on the same page, so each is
 // prefixed with the slug to keep one picture's gradients from replacing another's.
 const id = (name: string) => `${slug}-${name}`;
+/** An inline style giving a gradient stop (or, with `prop`, any colour property) its day and night colours. */
+const ld = (day: string, night: string, prop = 'stop-color') => `${prop}: light-dark(${day}, ${night})`;
 const pebbles = [
   ['#f39a7e', '#c23b2a', '#6e170e'],
   ['#fff0a8', '#e2a41c', '#7c4f03'],
@@ -67,56 +73,129 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
 ---
 
 <svg class="thumb" viewBox="0 0 320 200" role="img" aria-hidden="true">
+  <defs>
+    {/* Shared by every picture: a soft glow for things that give light at night. */}
+    <filter id={id('glow')} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2" /></filter>
+    {/* Night: a lamp's warm pool, falling off gently towards the corners. Many stops on an
+        eased curve, and a wide radius, keep the dark end from stepping into visible bands. */}
+    <radialGradient id={id('lamp')} cx="45%" cy="38%" r="95%">
+      <stop offset="0" stop-color="#ffb46a" stop-opacity="0.14" />
+      <stop offset="0.3" stop-color="#ffa45a" stop-opacity="0.05" />
+      <stop offset="0.5" stop-color="#05070c" stop-opacity="0.06" />
+      <stop offset="0.65" stop-color="#05070c" stop-opacity="0.15" />
+      <stop offset="0.8" stop-color="#05070c" stop-opacity="0.26" />
+      <stop offset="1" stop-color="#05070c" stop-opacity="0.38" />
+    </radialGradient>
+    {/* Night: fine film grain over the lamplit pictures. It dithers the dark gradients, which a
+        screen would otherwise show as steps, and gives the surfaces a little texture. */}
+    <filter id={id('grain')} x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch" />
+      <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.09 0" />
+    </filter>
+    {/* Day: window light falling across from the top left. */}
+    <linearGradient id={id('sun')} x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff8e6" stop-opacity="0.34" />
+      <stop offset="0.5" stop-color="#fff8e6" stop-opacity="0.04" />
+      <stop offset="1" stop-color="#3a2410" stop-opacity="0.12" />
+    </linearGradient>
+  </defs>
   {slug === 'silk-board' && (
     // The game's own 3D table mid-game, rendered once per theme (day and night tables differ in
     // materials, not just colour, so one picture cannot be recoloured).
     <g>
-      <image class="sb-day" href="/games/silk-board/thumb-light.avif" width="320" height="200" preserveAspectRatio="xMidYMid slice" />
-      <image class="sb-night" href="/games/silk-board/thumb-dark.avif" width="320" height="200" preserveAspectRatio="xMidYMid slice" />
+      <image class="day-only" href="/games/silk-board/thumb-light.avif" width="320" height="200" preserveAspectRatio="xMidYMid slice" />
+      <image class="night-only" href="/games/silk-board/thumb-dark.avif" width="320" height="200" preserveAspectRatio="xMidYMid slice" />
     </g>
   )}
-  {slug === 'filmi-phuljhadi' && (
+  {(slug === 'filmi-phuljhadi' || slug === 'logo-lagaan') && (
+    // The party games: cream paper and marigold bunting by day; a Diwali night of deep indigo,
+    // glowing string lights and a lit diya after dark.
     <g>
-      <rect width="320" height="200" fill="#fff2da" />
-      <path d="M0 10Q160 65 320 10" fill="none" stroke="#d19b48" />
-      <rect x="30" y="51" width="260" height="112" rx="12" fill="#fffaf0" stroke="#d9ba85" />
-      <g fill="#ddcba9">{[61,87,113,139].map(y => <><rect x="35" y={y} width="7" height="10" rx="2" /><rect x="278" y={y} width="7" height="10" rx="2" /></>)}</g>
-      <text x="160" y="124" text-anchor="middle" font-size="40">🍿 🎬 ✨</text>
-      <path d="M143 178q17 18 34 0z" fill="#b65137" /><path d="M160 176q-8-11 1-22q9 14-1 22" fill="#efac32" />
-      <path d="m270 25 3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#bd3e56" />
-    </g>
-  )}
-  {slug === 'logo-lagaan'  && (
-    <g>
-      <rect width="320" height="200" fill="#fff2da" />
-      <path d="M0 10Q160 65 320 10" fill="none" stroke="#d19b48" />
-      {[20,55,90,125,160,195,230,265,300].map((x,i) => <ellipse cx={x} cy={18 + Math.sin(i/8*Math.PI)*24} rx="6" ry="10" fill={i%3 ? '#efac32' : '#bb465e'} />)}
-      <g transform="translate(36 57) rotate(-9 40 48)"><rect width="75" height="92" rx="9" fill="#fffdf8" stroke="#d7b990"/><text x="37" y="63" text-anchor="middle" font-family="Georgia,serif" font-size="52" fill="#4c1733">A</text></g>
-      <g transform="translate(123 57) rotate(9 40 48)"><rect width="75" height="92" rx="9" fill="#4c1733"/><text x="37" y="63" text-anchor="middle" font-family="Georgia,serif" font-size="52" fill="#fff2da">B</text></g>
-      <g transform="translate(210 57) rotate(9 40 48)"><rect width="75" height="92" rx="9" fill="#f0d7df" stroke="#d7b990"/><text x="37" y="63" text-anchor="middle" font-family="Georgia,serif" font-size="52" fill="#4c1733">C</text></g>
-      <path d="M143 170q17 22 34 0z" fill="#b65137"/><path d="M160 168q-9-12 1-24q10 15-1 24" fill="#efac32"/>
-      <g fill="#bd3e56"><path d="M41 99l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M276 135l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/></g>
+      <defs>
+        <linearGradient id={id('sky')} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" style={ld('#fff6e4', '#1b1438')} />
+          <stop offset="1" style={ld('#ffecc8', '#0c0a1c')} />
+        </linearGradient>
+        <radialGradient id={id('flame')}>
+          <stop offset="0" stop-color="#fff1b0" />
+          <stop offset="0.5" stop-color="#ffb43a" stop-opacity="0.6" />
+          <stop offset="1" stop-color="#ff8a1a" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      <rect x="-4" y="-4" width="328" height="208" fill={`url(#${id('sky')})`} />
+      <g class="night-only" fill="#fff6dc">
+        {[[24, 46, 0.9], [62, 92, 0.6], [292, 70, 0.8], [254, 112, 0.5], [300, 150, 0.7], [18, 140, 0.5]].map(([x, y, r]) => <circle cx={x} cy={y} r={r} opacity="0.7" />)}
+      </g>
+      <path d="M0 10Q160 65 320 10" fill="none" style={ld('#d19b48', '#6c5a8a', 'stroke')} />
+      {/* String lights along the cord: plain bulbs by day, glowing at night. */}
+      {[20, 55, 90, 125, 160, 195, 230, 265, 300].map((x, i) => {
+        const y = 10 + Math.sin((x / 320) * Math.PI) * 27;
+        const c = i % 3 ? '#efac32' : '#bb465e';
+        return (
+          <g>
+            <circle class="night-only" cx={x} cy={y + 9} r="9" fill={i % 3 ? '#ffc451' : '#ff6f8a'} filter={`url(#${id('glow')})`} opacity="0.75" />
+            <ellipse cx={x} cy={y + 9} rx={slug === 'logo-lagaan' ? 6 : 4.5} ry={slug === 'logo-lagaan' ? 10 : 7} fill={c} />
+            <ellipse class="night-only" cx={x} cy={y + 7} rx="2" ry="3.5" fill="#fff6d6" opacity="0.85" />
+          </g>
+        );
+      })}
+      {slug === 'filmi-phuljhadi' ? (
+        <g>
+          {/* A cinema ticket, lit from the front at night like a marquee. */}
+          <rect class="night-only" x="22" y="45" width="276" height="124" rx="16" fill="#ffcf7a" filter={`url(#${id('glow')})`} opacity="0.28" />
+          <rect x="30" y="51" width="260" height="112" rx="12" style={`${ld('#fffaf0', '#2a2147', 'fill')}; ${ld('#d9ba85', '#e8b65a', 'stroke')}`} />
+          <g style={ld('#ddcba9', '#ffd27a', 'fill')}>{[61, 87, 113, 139].map((y) => <><rect x="35" y={y} width="7" height="10" rx="2" /><rect x="278" y={y} width="7" height="10" rx="2" /></>)}</g>
+          <text x="160" y="124" text-anchor="middle" font-size="40">🍿 🎬 ✨</text>
+        </g>
+      ) : (
+        <g>
+          {/* Three logo cards, the middle one face-down in plum; lit by the diya at night. */}
+          <g transform="translate(36 57) rotate(-9 40 48)"><rect width="75" height="92" rx="9" style={`${ld('#fffdf8', '#f6ead8', 'fill')}; ${ld('#d7b990', '#e8b65a', 'stroke')}`} /><text x="37" y="63" text-anchor="middle" font-family="Georgia,serif" font-size="52" fill="#4c1733">A</text></g>
+          <g transform="translate(123 57) rotate(9 40 48)"><rect width="75" height="92" rx="9" style={`${ld('#4c1733', '#5c1d3e', 'fill')}; ${ld('#4c1733', '#e8b65a', 'stroke')}`} /><text x="37" y="63" text-anchor="middle" font-family="Georgia,serif" font-size="52" fill="#fff2da">B</text></g>
+          <g transform="translate(210 57) rotate(9 40 48)"><rect width="75" height="92" rx="9" style={`${ld('#f0d7df', '#e9c6d2', 'fill')}; ${ld('#d7b990', '#e8b65a', 'stroke')}`} /><text x="37" y="63" text-anchor="middle" font-family="Georgia,serif" font-size="52" fill="#4c1733">C</text></g>
+          <g fill="#bd3e56"><path d="M41 99l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" /><path d="M276 135l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" /></g>
+        </g>
+      )}
+      {/* The diya: a clay lamp, its flame glowing at night. */}
+      <circle class="night-only" cx="160" cy={slug === 'logo-lagaan' ? 158 : 166} r="26" fill={`url(#${id('flame')})`} />
+      <path d={slug === 'logo-lagaan' ? 'M143 170q17 22 34 0z' : 'M143 178q17 18 34 0z'} fill="#b65137" />
+      <path d={slug === 'logo-lagaan' ? 'M160 168q-9-12 1-24q10 15-1 24' : 'M160 176q-8-11 1-22q9 14-1 22'} style={ld('#efac32', '#ffd25a', 'fill')} />
+      {slug === 'filmi-phuljhadi' && <path d="m270 25 3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#bd3e56" />}
     </g>
   )}
   {
     slug === 'tic-tac-toe' && (
+      // A chalkboard in a wooden frame: green slate on a sunny wall by day; a black slate under a
+      // desk lamp at night, its chalk faintly luminous.
       <g>
         <defs>
           <linearGradient id={id('wood')} x1="0" y1="0" x2="1" y2="0.25">
-            <stop offset="0" class="ttt-wood-a" />
-            <stop offset="0.4" class="ttt-wood-b" />
-            <stop offset="0.7" class="ttt-wood-a" />
-            <stop offset="1" class="ttt-wood-b" />
+            <stop offset="0" style={ld('#a96a33', '#5e3519')} />
+            <stop offset="0.4" style={ld('#c98c4f', '#7e4a26')} />
+            <stop offset="0.7" style={ld('#a96a33', '#5e3519')} />
+            <stop offset="1" style={ld('#c98c4f', '#7e4a26')} />
           </linearGradient>
-          <radialGradient id={id('slate')} cx="45%" cy="35%" r="80%">
-            <stop offset="0" class="ttt-slate" />
-            <stop offset="1" class="ttt-slate-deep" />
+          <radialGradient id={id('slate')} cx="45%" cy="25%" r="85%">
+            <stop offset="0" style={ld('#37594a', '#30373d')} />
+            <stop offset="1" style={ld('#213a2e', '#101315')} />
+          </radialGradient>
+          <radialGradient id={id('cone')} cx="50%" cy="0%" r="95%">
+            <stop offset="0" stop-color="#ffe2b0" stop-opacity="0.3" />
+            <stop offset="1" stop-color="#ffe2b0" stop-opacity="0" />
           </radialGradient>
         </defs>
-        <rect x="-4" y="-4" width="328" height="208" class="ttt-wall" />
+        <rect x="-4" y="-4" width="328" height="208" style={ld('#e9dcc6', '#0f1218', 'fill')} />
+        <rect class="day-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('sun')})`} />
+        <rect x="80" y="16" width="168" height="174" rx="10" fill="#000" opacity="0.18" />
         <rect x="76" y="10" width="168" height="174" rx="10" fill={`url(#${id('wood')})`} />
         <rect x="76" y="10" width="168" height="174" rx="10" fill="none" stroke="#000" stroke-opacity="0.25" />
         <rect x="88" y="22" width="144" height="144" rx="3" fill={`url(#${id('slate')})`} stroke="#000" stroke-opacity="0.35" />
+        {/* Night: the marks glow, drawn once blurred underneath. */}
+        <g class="night-only" filter={`url(#${id('glow')})`} opacity="0.55" fill="none" stroke-linecap="round">
+          <g stroke="#ff8b6b" stroke-width="6"><path d="M100 34l24 24M124 34l-24 24M148 82l24 24M172 82l-24 24M196 130l24 24M220 130l-24 24" /></g>
+          <g stroke="#ffd45e" stroke-width="5"><circle cx="160" cy="46" r="13" /><circle cx="112" cy="94" r="13" /></g>
+          <path d="M100 34L220 154" stroke="#fff4d6" stroke-width="7" />
+        </g>
         <g fill="none" stroke="#f6f2e6" stroke-width="3.2" stroke-linecap="round" opacity="0.85">
           <path d="M136 30l0.6 128M184 29l-0.4 129" stroke-dasharray="22 2 30 1.5 40 2" />
           <path d="M95 70l130 0.8M96 118l129-0.6" stroke-dasharray="34 2 26 1.5 50 2" />
@@ -132,36 +211,50 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
         </g>
         <path d="M100 34L220 154" stroke="#fff4d6" stroke-width="11" stroke-linecap="round" opacity="0.22" />
         <path d="M100 34L220 154" stroke="#fffaf0" stroke-width="5" stroke-linecap="round" opacity="0.95" />
-        <rect x="76" y="176" width="168" height="10" rx="3" class="ttt-ledge" />
+        <rect x="76" y="176" width="168" height="10" rx="3" style={ld('#8f5626', '#4a2a14', 'fill')} />
         <rect x="176" y="172" width="22" height="5" rx="2.5" fill="#ff9f86" />
         <rect x="203" y="172" width="16" height="5" rx="2.5" fill="#ffe08a" />
+        <g class="night-only">
+          <rect x="-4" y="-4" width="328" height="208" fill={`url(#${id('cone')})`} />
+          <rect x="-4" y="-4" width="328" height="208" fill={`url(#${id('lamp')})`} />
+          <rect x="-4" y="-4" width="328" height="208" filter={`url(#${id('grain')})`} />
+        </g>
       </g>
     )
   }
   {
     slug === 'chopsticks' && (
+      // A card table: bright felt in an oak rim by day; deep felt in a walnut rim under one
+      // hanging light at night.
       <g>
         <defs>
           <radialGradient id={id('felt')} cx="50%" cy="45%" r="70%">
-            <stop offset="0" class="chop-felt" />
-            <stop offset="1" class="chop-felt-deep" />
+            <stop offset="0" style={ld('#3f9a6e', '#2a7352')} />
+            <stop offset="1" style={ld('#1f5a3e', '#0b2219')} />
           </radialGradient>
-          <radialGradient id={id('glow')}>
+          <radialGradient id={id('hand-glow')}>
             <stop offset="0" stop-color="#ffc49a" stop-opacity="0.75" />
             <stop offset="1" stop-color="#ffc49a" stop-opacity="0" />
           </radialGradient>
           <linearGradient id={id('rim')} x1="0" y1="0" x2="1" y2="0.15">
-            <stop offset="0" stop-color="#6e3a1b" />
-            <stop offset="0.3" stop-color="#8b4c25" />
-            <stop offset="0.55" stop-color="#74401f" />
-            <stop offset="0.8" stop-color="#8f522a" />
-            <stop offset="1" stop-color="#6a3719" />
+            <stop offset="0" style={ld('#b07a45', '#3d1f0e')} />
+            <stop offset="0.3" style={ld('#cf9a62', '#5a3018')} />
+            <stop offset="0.55" style={ld('#b7804a', '#46240f')} />
+            <stop offset="0.8" style={ld('#d4a06a', '#5e331a')} />
+            <stop offset="1" style={ld('#aa7442', '#3a1d0d')} />
           </linearGradient>
+          <radialGradient id={id('pool')} cx="50%" cy="50%" r="62%">
+            <stop offset="0" stop-color="#fff3d6" stop-opacity="0.14" />
+            <stop offset="0.6" stop-color="#fff3d6" stop-opacity="0" />
+            <stop offset="0.8" stop-color="#000" stop-opacity="0.18" />
+            <stop offset="1" stop-color="#000" stop-opacity="0.32" />
+          </radialGradient>
         </defs>
         <rect x="-4" y="-4" width="328" height="208" fill={`url(#${id('rim')})`} />
         <rect x="9" y="9" width="302" height="182" rx="16" fill={`url(#${id('felt')})`} stroke="#000" stroke-opacity="0.3" />
+        <rect class="day-only" x="9" y="9" width="302" height="182" rx="16" fill={`url(#${id('sun')})`} />
         <path d="M24 100h272" stroke="#fff" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="7 6" />
-        <ellipse cx="104" cy="140" rx="54" ry="50" fill={`url(#${id('glow')})`} />
+        <ellipse cx="104" cy="140" rx="54" ry="50" fill={`url(#${id('hand-glow')})`} />
         <circle cx="216" cy="58" r="39" fill="none" stroke="#fff" stroke-opacity="0.85" stroke-width="2.4" stroke-dasharray="7 5" />
         {gloves.map((g) => (
           <g transform={g.transform} class={g.far ? 'chop-far' : 'chop-near'}>
@@ -184,23 +277,37 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
             </g>
           </g>
         ))}
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('pool')})`} />
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" filter={`url(#${id('grain')})`} />
       </g>
     )
   }
   {
     slug === 'wordling' && (
+      // Letter tiles in a tray: a bright tray by day; at night a dark glass tray where the
+      // coloured tiles glow from within.
       <g font-family="ui-sans-serif, system-ui, sans-serif" font-weight="800" font-size="21" text-anchor="middle">
+        <defs>
+          <linearGradient id={id('tray')} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" style={ld('#f6f2ea', '#1e2530')} />
+            <stop offset="1" style={ld('#e9e4da', '#11161d')} />
+          </linearGradient>
+        </defs>
         <rect x="-4" y="-4" width="328" height="208" class="word-bg" />
-        <rect x="58" y="14" width="204" height="172" rx="14" class="word-tray" />
+        <rect class="day-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('sun')})`} />
+        <rect x="60" y="18" width="204" height="172" rx="14" fill="#000" opacity="0.12" />
+        <rect x="58" y="14" width="204" height="172" rx="14" fill={`url(#${id('tray')})`} />
         <rect x="58" y="14" width="204" height="172" rx="14" fill="none" class="word-tray-line" />
+        <path class="night-only" d="M72 16h176q12 0 12 12v6Q160 26 60 40v-12q0-12 12-12z" fill="#fff" opacity="0.06" />
         {wordRows.map(([word, marks], r) =>
           [...word].map((ch, i) => {
             const state = marks[i] === 'c' ? 'correct' : marks[i] === 'p' ? 'present' : 'absent';
             return (
               <g transform={`translate(${68 + i * 37.5} ${24 + r * 39})`} class={`word-${state}`}>
+                {state !== 'absent' && <rect class="night-only word-face" x="-1" y="1" width="35" height="35" rx="8" filter={`url(#${id('glow')})`} opacity="0.7" />}
                 <rect y="3" width="33" height="33" rx="6" class="word-edge" />
                 <rect width="33" height="33" rx="6" class="word-face" />
-                <rect x="2" y="1.5" width="29" height="8" rx="4" fill="#fff" opacity="0.1" />
+                <rect x="2" y="1.5" width="29" height="8" rx="4" fill="#fff" opacity="0.14" />
                 {state === 'present' && <circle cx="27.5" cy="5.5" r="2.2" class="word-dot" />}
                 <text x="16.5" y="24.5" class="word-ink">{ch}</text>
               </g>
@@ -215,40 +322,56 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
   }
   {
     slug === 'ali-guli-mane' && (
+      // The pit board: honey teak on a woven mat by day; polished rosewood on a dark floor under
+      // a lamp at night, a highlight running along its top edge.
       <g>
         <defs>
           <linearGradient id={id('wood')} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#d3a273" />
-            <stop offset="1" stop-color="#9f6a3e" />
+            <stop offset="0" style={ld('#e6b884', '#9a5534')} />
+            <stop offset="0.55" style={ld('#cf9a62', '#6d3520')} />
+            <stop offset="1" style={ld('#a8703f', '#3f1c10')} />
           </linearGradient>
           <radialGradient id={id('hole')} cx="50%" cy="38%" r="60%">
-            <stop offset="0" stop-color="#7c4c2c" />
-            <stop offset="0.6" stop-color="#8d5a35" />
-            <stop offset="1" stop-color="#b27b4f" />
+            <stop offset="0" style={ld('#7c4c2c', '#200c05')} />
+            <stop offset="0.6" style={ld('#946039', '#3e1a0d')} />
+            <stop offset="1" style={ld('#bd8656', '#7a3c22')} />
           </radialGradient>
+          <pattern id={id('mat')} width="10" height="10" patternUnits="userSpaceOnUse">
+            <rect width="10" height="10" fill="#e8d6b2" />
+            <path d="M0 2.5h10M0 7.5h10" stroke="#d6bf94" stroke-width="2.2" />
+            <path d="M2.5 0v10M7.5 0v10" stroke="#f2e4c8" stroke-width="1.2" opacity="0.7" />
+          </pattern>
         </defs>
-        <rect width="320" height="200" fill="#2a1a10" />
+        <rect class="day-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('mat')})`} />
+        <rect class="day-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('sun')})`} />
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" fill="#120906" />
         {[40, 108].map((y) => (
           <g>
+            <path d={`M30 ${y + 6}h268l10 10v38l-10 10H30l-10-10v-38z`} fill="#000" opacity="0.2" />
             <path d={`M26 ${y}h268l10 10v38l-10 10H26l-10-10v-38z`} fill={`url(#${id('wood')})`} />
+            <path d={`M28 ${y + 1.5}h264`} style={ld('#fff3dc', '#ffd9a8', 'stroke')} stroke-width="1.6" stroke-linecap="round" opacity="0.55" />
             {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-              <circle cx={50 + i * 37} cy={y + 29} r="15" fill={`url(#${id('hole')})`} stroke="#6b3f20" stroke-width="1" />
+              <circle cx={50 + i * 37} cy={y + 29} r="15" fill={`url(#${id('hole')})`} style={ld('#7a4a26', '#2a1006', 'stroke')} stroke-width="1" />
             ))}
           </g>
         ))}
-        <rect x="100" y="97" width="16" height="7" rx="2" fill="#cfd5d9" />
-        <rect x="204" y="97" width="16" height="7" rx="2" fill="#cfd5d9" />
+        <rect x="100" y="97" width="16" height="7" rx="2" style={ld('#cfd5d9', '#e8c070', 'fill')} />
+        <rect x="204" y="97" width="16" height="7" rx="2" style={ld('#cfd5d9', '#e8c070', 'fill')} />
         {[
           [50, 69, 20], [44, 64, 110], [57, 64, 60], [124, 69, 150], [118, 64, 20], [161, 69, 80], [235, 69, 30], [241, 65, 140],
           [87, 137, 40], [93, 132, 120], [198, 137, 70], [204, 132, 10], [192, 132, 160], [272, 137, 100],
         ].map(([x, y, r], i) => (
           <use href={i % 3 ? '#cowrie-back' : '#cowrie-mouth'} x={x - 6} y={y - 8} width="12" height="16" transform={`rotate(${r} ${x} ${y})`} />
         ))}
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('lamp')})`} />
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" filter={`url(#${id('grain')})`} />
       </g>
     )
   }
   {
     slug === 'chowka-bhara' && (
+      // Chalk on a red-oxide floor: sunlit by day, with a window's light across it; by oil-lamp
+      // light at night, the chalk glowing faintly against the dark.
       <g>
         <defs>
           {pebbles.map(([l, m, d], i) => (
@@ -259,13 +382,23 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
             </radialGradient>
           ))}
           <radialGradient id={id('floor')} cx="40%" cy="30%" r="90%">
-            <stop offset="0" stop-color="#a44a33" />
-            <stop offset="1" stop-color="#6e2a1c" />
+            <stop offset="0" style={ld('#b4573c', '#6a2a1b')} />
+            <stop offset="1" style={ld('#7a3121', '#240b06')} />
           </radialGradient>
+          <linearGradient id={id('window')} x1="0" y1="0" x2="1" y2="0.6">
+            <stop offset="0" stop-color="#ffe9c4" stop-opacity="0" />
+            <stop offset="0.35" stop-color="#ffe9c4" stop-opacity="0.16" />
+            <stop offset="0.62" stop-color="#ffe9c4" stop-opacity="0.16" />
+            <stop offset="0.66" stop-color="#ffe9c4" stop-opacity="0" />
+          </linearGradient>
         </defs>
-        <rect width="320" height="200" fill={`url(#${id('floor')})`} />
+        <rect x="-4" y="-4" width="328" height="208" fill={`url(#${id('floor')})`} />
+        <path class="day-only" d="M40 -4h150L330 140v64H260z" fill={`url(#${id('window')})`} />
+        <g class="night-only" filter={`url(#${id('glow')})`} opacity="0.45">
+          {chowkaBoards.map((b) => <path d={b.grid} fill="none" stroke="#ffe6c4" stroke-width="2.6" />)}
+        </g>
         {chowkaBoards.map((b) => (
-          <g fill="none" stroke="#f4eee3" stroke-width="1.9" stroke-linecap="round" opacity="0.85" stroke-dasharray="6 1.4">
+          <g fill="none" style={ld('#f4eee3', '#fff1dc', 'stroke')} stroke-width="1.9" stroke-linecap="round" opacity="0.85" stroke-dasharray="6 1.4">
             <path d={b.grid} />
             <path d={b.crosses} stroke-dasharray="none" />
             <circle cx={b.cx} cy={b.cy} r={b.petal * 0.55} stroke-dasharray="none" />
@@ -275,23 +408,35 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
           </g>
         ))}
         {chowkaBoards.flatMap((b) => b.pawns.map((p) => (
-          <circle cx={p.x} cy={p.y} r={b.r} fill={`url(#${id(`p${p.colour}`)})`} />
+          <g>
+            <circle cx={p.x + 1.2} cy={p.y + 2} r={b.r} fill="#000" opacity="0.3" />
+            <circle cx={p.x} cy={p.y} r={b.r} fill={`url(#${id(`p${p.colour}`)})`} />
+            <circle class="night-only" cx={p.x - b.r * 0.35} cy={p.y - b.r * 0.4} r={b.r * 0.22} fill="#fff6e0" opacity="0.8" />
+          </g>
         )))}
         {[[150, 70, 20], [154, 98, 150], [149, 126, 70]].map(([x, y, r], i) => (
           <use href={i % 2 ? '#cowrie-back' : '#cowrie-mouth'} x={x - 6} y={y - 8.5} width="12" height="17" transform={`rotate(${r} ${x} ${y})`} />
         ))}
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('lamp')})`} />
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" filter={`url(#${id('grain')})`} />
       </g>
     )
   }
   {
     slug === 'four-in-a-row' && (
+      // The coin rack: pale oak against a sunny wall by day; dark teak at night, rim-lit, the
+      // coins catching the lamp.
       <g>
         <defs>
           <linearGradient id={id('teak')} x1="0" y1="0" x2="1" y2="0.2">
-            <stop offset="0" stop-color="#6e3a1b" />
-            <stop offset="0.35" stop-color="#94532b" />
-            <stop offset="0.65" stop-color="#7a421f" />
-            <stop offset="1" stop-color="#98582e" />
+            <stop offset="0" style={ld('#c08a52', '#5e2f14')} />
+            <stop offset="0.35" style={ld('#dcab74', '#8a4b24')} />
+            <stop offset="0.65" style={ld('#c69159', '#6e3819')} />
+            <stop offset="1" style={ld('#dfae78', '#8e5029')} />
+          </linearGradient>
+          <linearGradient id={id('wall')} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" style={ld('#f3e6cf', '#1c0e06')} />
+            <stop offset="1" style={ld('#e2ceac', '#0d0603')} />
           </linearGradient>
           <radialGradient id={id('brass')} cx="38%" cy="32%" r="70%">
             <stop offset="0" stop-color="#fff6c4" />
@@ -306,10 +451,13 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
             <stop offset="1" stop-color="#59616d" />
           </radialGradient>
         </defs>
-        <rect width="320" height="200" fill="#1c0e06" />
+        <rect x="-4" y="-4" width="328" height="208" fill={`url(#${id('wall')})`} />
+        <rect class="day-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('sun')})`} />
+        <rect x="76" y="47" width="178" height="150" rx="9" fill="#000" opacity="0.22" />
         <rect x="71" y="40" width="178" height="150" rx="9" fill={`url(#${id('teak')})`} />
-        <rect x="88" y="186" width="30" height="8" rx="3" fill="#3d1d0b" />
-        <rect x="202" y="186" width="30" height="8" rx="3" fill="#3d1d0b" />
+        <path class="night-only" d="M76 41h168" stroke="#ffc98a" stroke-width="1.6" stroke-linecap="round" opacity="0.6" />
+        <rect x="88" y="186" width="30" height="8" rx="3" style={ld('#8a5a2e', '#3d1d0b', 'fill')} />
+        <rect x="202" y="186" width="30" height="8" rx="3" style={ld('#8a5a2e', '#3d1d0b', 'fill')} />
         {(() => {
           // Bottom row first: 1 brass, 2 silver, 0 empty.
           const rows = [
@@ -324,38 +472,57 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
             const x = 85 + c * 25;
             const y = 172 - r * 23;
             return v === 0
-              ? <circle cx={x} cy={y} r="9" fill="#1a0b04" stroke="#4a240f" stroke-width="1.5" />
-              : <circle cx={x} cy={y} r="9.5" fill={`url(#${id(v === 1 ? 'brass' : 'silver')})`} stroke="#3a1a08" stroke-width="1" />;
+              ? <circle cx={x} cy={y} r="9" style={`${ld('#5a3418', '#1a0b04', 'fill')}; ${ld('#8a5a2e', '#4a240f', 'stroke')}`} stroke-width="1.5" />
+              : (
+                <g>
+                  <circle cx={x} cy={y} r="9.5" fill={`url(#${id(v === 1 ? 'brass' : 'silver')})`} stroke="#3a1a08" stroke-width="1" />
+                  <circle class="night-only" cx={x - 3} cy={y - 3.5} r="1.8" fill="#fff" opacity="0.9" />
+                </g>
+              );
           }));
         })()}
         <path d="M110 172L185 103" stroke="#fff4d6" stroke-width="4" stroke-linecap="round" opacity="0.85" />
+        <circle class="night-only" cx="210" cy="20" r="14" fill="#ffd36a" filter={`url(#${id('glow')})`} opacity="0.5" />
         <circle cx="210" cy="20" r="9.5" fill={`url(#${id('brass')})`} />
-        <path d="M210 33v4M206 35l4 4 4-4" stroke="#e8c463" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.8" />
+        <path d="M210 33v4M206 35l4 4 4-4" style={ld('#a0741c', '#e8c463', 'stroke')} stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.8" />
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('lamp')})`} />
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" filter={`url(#${id('grain')})`} />
       </g>
     )
   }
   {
     slug === 'peg-solitaire' && (
+      // The round board: honey maple on linen with emerald glass marbles by day; mahogany with
+      // ivory pegs and a brass ring under a lamp at night.
       <g>
         <defs>
-          <radialGradient id={id('mahogany')} cx="40%" cy="32%" r="78%">
-            <stop offset="0" stop-color="#a5502e" />
-            <stop offset="0.55" stop-color="#6f2a16" />
-            <stop offset="1" stop-color="#3a1208" />
+          <radialGradient id={id('board')} cx="40%" cy="32%" r="78%">
+            <stop offset="0" style={ld('#f0cf98', '#a5502e')} />
+            <stop offset="0.55" style={ld('#d6a565', '#6f2a16')} />
+            <stop offset="1" style={ld('#a8733b', '#3a1208')} />
           </radialGradient>
           <linearGradient id={id('brass')} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stop-color="#fbe9a6" />
             <stop offset="0.5" stop-color="#b08a36" />
             <stop offset="1" stop-color="#ecd07a" />
           </linearGradient>
-          <radialGradient id={id('ivory')} cx="42%" cy="36%" r="70%">
-            <stop offset="0" stop-color="#fffdf4" />
-            <stop offset="0.6" stop-color="#e6d8b4" />
-            <stop offset="1" stop-color="#9e8756" />
+          <radialGradient id={id('peg')} cx="40%" cy="34%" r="72%">
+            <stop offset="0" style={ld('#d6fff0', '#fffdf4')} />
+            <stop offset="0.35" style={ld('#3fc48c', '#efe3c4')} />
+            <stop offset="0.8" style={ld('#127049', '#bba270')} />
+            <stop offset="1" style={ld('#0a3f29', '#7d6638')} />
           </radialGradient>
+          <pattern id={id('linen')} width="6" height="6" patternUnits="userSpaceOnUse">
+            <rect width="6" height="6" fill="#efe6d4" />
+            <path d="M0 1.5h6M0 4.5h6" stroke="#e3d7c0" stroke-width="1" />
+            <path d="M1.5 0v6M4.5 0v6" stroke="#f7f0e2" stroke-width="0.8" />
+          </pattern>
         </defs>
-        <rect width="320" height="200" fill="#1a0c07" />
-        <circle cx="160" cy="100" r="92" fill={`url(#${id('mahogany')})`} />
+        <rect class="day-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('linen')})`} />
+        <rect class="day-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('sun')})`} />
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" fill="#140805" />
+        <circle cx="164" cy="106" r="92" fill="#000" opacity="0.22" />
+        <circle cx="160" cy="100" r="92" fill={`url(#${id('board')})`} />
         <circle cx="160" cy="100" r="86" fill="none" stroke={`url(#${id('brass')})`} stroke-width="3" />
         {Array.from({ length: 49 }, (_, n) => [n % 7, Math.floor(n / 7)])
           .filter(([c, r]) => (r >= 2 && r <= 4) || (c >= 2 && c <= 4))
@@ -363,11 +530,17 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
             const [x, y] = [160 + (c - 3) * 21, 100 + (r - 3) * 21];
             const empty = (c === 3 && r === 3) || (c === 3 && r === 1) || (c === 4 && r === 3);
             return empty ? (
-              <circle cx={x} cy={y} r="6.5" fill="#150603" stroke="#c9a24a" stroke-width="1.2" />
+              <circle cx={x} cy={y} r="6.5" style={`${ld('#6b4320', '#150603', 'fill')}; ${ld('#8f6a2c', '#c9a24a', 'stroke')}`} stroke-width="1.2" />
             ) : (
-              <circle cx={x} cy={y} r="8" fill={`url(#${id('ivory')})`} />
+              <g>
+                <circle cx={x + 1} cy={y + 1.6} r="8" fill="#000" opacity="0.25" />
+                <circle cx={x} cy={y} r="8" fill={`url(#${id('peg')})`} />
+                <circle cx={x - 2.6} cy={y - 3} r="1.7" fill="#fff" opacity="0.85" />
+              </g>
             );
           })}
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" fill={`url(#${id('lamp')})`} />
+        <rect class="night-only" x="-4" y="-4" width="328" height="208" filter={`url(#${id('grain')})`} />
       </g>
     )
   }
@@ -383,47 +556,17 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
     overflow: visible;
   }
 
-  .sb-night { display: none; }
-  :global(:root[data-theme='dark']) .sb-night { display: inline; }
-  :global(:root[data-theme='dark']) .sb-day { display: none; }
+  /* What exists only by day or only at night, following the site's theme (light, dark, or the
+     device's setting). */
+  .night-only { display: none; }
+  :global(:root[data-theme='dark']) .night-only { display: inline; }
+  :global(:root[data-theme='dark']) .day-only { display: none; }
   @media (prefers-color-scheme: dark) {
-    :global(:root:not([data-theme='light'])) .sb-night { display: inline; }
-    :global(:root:not([data-theme='light'])) .sb-day { display: none; }
+    :global(:root:not([data-theme='light'])) .night-only { display: inline; }
+    :global(:root:not([data-theme='light'])) .day-only { display: none; }
   }
 
   /* Theme-aware fills follow each game's own palette in light and dark. */
-  .ttt-wall {
-    fill: light-dark(#e9dcc6, #171a1e);
-  }
-
-  .ttt-wood-a {
-    stop-color: light-dark(#a96a33, #7e5030);
-  }
-
-  .ttt-wood-b {
-    stop-color: light-dark(#c98c4f, #9c663e);
-  }
-
-  .ttt-slate {
-    stop-color: light-dark(#37594a, #2c3337);
-  }
-
-  .ttt-slate-deep {
-    stop-color: light-dark(#213a2e, #1a1e21);
-  }
-
-  .ttt-ledge {
-    fill: light-dark(#8f5626, #5e3a1f);
-  }
-
-  .chop-felt {
-    stop-color: light-dark(#3a8d66, #2a6249);
-  }
-
-  .chop-felt-deep {
-    stop-color: light-dark(#1f5a3e, #15382a);
-  }
-
   .chop-near {
     --glove: #ff9459;
     --glove-ink: #873311;
@@ -457,11 +600,7 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
   }
 
   .word-bg {
-    fill: light-dark(#fbfaf8, #121417);
-  }
-
-  .word-tray {
-    fill: light-dark(#f1eee8, #1b1e23);
+    fill: light-dark(#faf5ec, #141a24);
   }
 
   .word-tray-line {

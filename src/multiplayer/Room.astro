@@ -1,56 +1,28 @@
 ---
-// /playroom/chowka-bhara/online/: Chowka Bhara with friends on separate phones, online through
-// a room relay or nearby over direct WebRTC. This file is the static markup only: the entry
-// screen, the room (invites, join requests, seats, board and entry rule), the match frame and
-// the scanner dialogs. All behaviour lives in src/games/chowka-bhara/online-lobby.ts, which finds
-// these elements by id, so ids here are its contract.
-import Base from '../../layouts/Base.astro';
-import './setup.css';
-import { miniBoard } from './draw';
-
-/** Pebble gradients for the pawn sprite; seat tiles draw `#pawn-<colour>` from it. */
-const COLOURS = [
-  { id: 'blue', light: '#b4d5ff', mid: '#3277cf', dark: '#123d80' },
-  { id: 'red', light: '#ffb098', mid: '#e54e38', dark: '#8e2518' },
-  { id: 'yellow', light: '#fff3a5', mid: '#f0b51e', dark: '#986206' },
-  { id: 'green', light: '#c4f3b3', mid: '#38a65a', dark: '#196235' },
-];
+// /playroom/friends/: play the Playroom's games with friends on separate phones, online through a
+// room relay or nearby over direct WebRTC, staying in one room across games. This file is the
+// static markup only: the entry screen, the room (invites, join requests, people, game picker),
+// the game frame and the scanner dialogs. All behaviour lives in ./room.ts, which finds these
+// elements by id, so ids here are its contract.
+import Base from '../layouts/Base.astro';
 ---
 
-<Base title="Chowka Bhara with friends" description="Play Chowka Bhara with friends: online with a room code, or nearby on the same Wi-Fi or hotspot with no internet.">
-  <p class="back"><a href="/playroom/chowka-bhara/">← Chowka Bhara</a></p>
+<Base title="Play with friends" description="Play the Playroom's games with friends on separate phones: online with a room code, or nearby on the same Wi-Fi or hotspot with no internet.">
+  <p class="back"><a href="/playroom/">← Playroom</a></p>
   <h1>Play with friends</h1>
-  <p class="muted intro">Two or four players on separate phones. Fill any empty seats with computer players.</p>
+  <p class="muted intro">Get two to four people into one room, on separate phones, then play game after game without reconnecting.</p>
 
-  <svg class="sprite" aria-hidden="true" focusable="false">
-    <defs>
-      {COLOURS.map((c) => (
-        <radialGradient id={`pebble-${c.id}`} cx="36%" cy="30%" r="75%">
-          <stop offset="0" stop-color={c.light} />
-          <stop offset="0.45" stop-color={c.mid} />
-          <stop offset="1" stop-color={c.dark} />
-        </radialGradient>
-      ))}
-      {COLOURS.map((c) => (
-        <symbol id={`pawn-${c.id}`} viewBox="0 0 40 40">
-          <ellipse cx="20" cy="23" rx="17" ry="14.5" fill="rgb(20 5 0 / 0.35)" />
-          <ellipse cx="20" cy="20" rx="16.5" ry="14.5" fill={`url(#pebble-${c.id})`} />
-          <ellipse cx="14" cy="13" rx="6" ry="3.6" fill="#fff" opacity="0.5" transform="rotate(-18 14 13)" />
-          <ellipse cx="20" cy="20" rx="16.5" ry="14.5" fill="none" stroke="rgb(0 0 0 / 0.25)" stroke-width="1" />
-        </symbol>
-      ))}
-    </defs>
-  </svg>
 
   <div class="lobby-card" id="entry">
     <div id="invite-head" hidden>
       <p class="code-label">You're invited to room</p>
       <p class="room-code" id="invite-code"></p>
     </div>
+    <p id="suggested" class="muted suggested"></p>
     <label class="field">Your name <input id="name" maxlength="24" autocomplete="nickname" placeholder="Player" enterkeyhint="go" /></label>
     <div id="invite-join" class="invite-join" hidden>
-      <button class="btn primary big" id="invite-go" type="button">Join the game</button>
-      <button class="btn quiet" id="invite-other" type="button">Not joining? Create or host your own game</button>
+      <button class="btn primary big" id="invite-go" type="button">Join the room</button>
+      <button class="btn quiet" id="invite-other" type="button">Not joining? Create or host your own room</button>
     </div>
     <div class="modes" id="modes">
       <section class="mode" id="mode-online" aria-labelledby="online-title">
@@ -142,45 +114,15 @@ const COLOURS = [
 
     <div id="requests" class="requests" aria-live="polite"></div>
 
-    <section id="seats-section" class="chowka-setup room-setup">
-      <section class="setup-block" aria-labelledby="players-title">
-        <div class="block-head">
-          <h2 id="players-title">Players</h2>
-          <span id="player-count" class="count-pill" aria-live="polite"></span>
-        </div>
-        <div id="seat-grid" class="seat-grid"></div>
-        <details id="style-guide" class="style-guide">
-          <summary>What do the computer personalities do?</summary>
-          <ul>
-            <li><strong>Balanced</strong> weighs a useful hit against a safer route home.</li>
-            <li><strong>Aggressive</strong> may take a hit instead of the shorter route to the centre.</li>
-            <li><strong>Cautious</strong> often stops on a crossed safe square to avoid being hit.</li>
-            <li><strong>Builder</strong> looks for pairs that can slow pawns coming behind.</li>
-            <li><strong>Racer</strong> pushes toward the centre, even when a hit is available.</li>
-          </ul>
-          <p class="hint muted">Computers also learn how everyone plays as the game goes on.</p>
-        </details>
-      </section>
-      <div class="setup-split">
-        <section class="setup-block" aria-labelledby="board-title">
-          <div class="block-head"><h2 id="board-title">Board</h2></div>
-          <div class="board-pick" id="board">
-            <label class="board-card"><input type="radio" name="board" value="5" checked /><span class="mini-board" aria-hidden="true"><Fragment set:html={miniBoard(5)} /></span><span class="board-text"><strong>5×5</strong><small>4 pawns</small></span></label>
-            <label class="board-card"><input type="radio" name="board" value="7" /><span class="mini-board" aria-hidden="true"><Fragment set:html={miniBoard(7)} /></span><span class="board-text"><strong>7×7</strong><small>6 pawns</small></span></label>
-          </div>
-        </section>
-        <section class="setup-block" aria-labelledby="entry-title">
-          <div class="block-head"><h2 id="entry-title">Entering the board</h2></div>
-          <div class="segmented" id="entry-rule" role="radiogroup" aria-labelledby="entry-title">
-            <label><input type="radio" name="entry" value="home" checked /><span>On home</span></label>
-            <label><input type="radio" name="entry" value="all" /><span>All on <b class="bonus-pair">4 or 8</b></span></label>
-            <label><input type="radio" name="entry" value="each" /><span>Each on <b class="bonus-pair">4 or 8</b></span></label>
-          </div>
-          <p id="entry-hint" class="hint muted">All four pawns begin on your home square.</p>
-        </section>
-      </div>
-      <p id="guest-note" class="muted note" hidden>The host sets up the seats, board and entry rule. Tap <b>Sit here</b> on any free seat to change colour.</p>
-      <button class="btn primary start-button" id="start-game" type="button" hidden>Start game</button>
+    <section class="room-block" aria-labelledby="people-title">
+      <h2 id="people-title">In the room</h2>
+      <ul id="people" class="people"></ul>
+    </section>
+
+    <section class="room-block" aria-labelledby="games-title">
+      <h2 id="games-title">Games</h2>
+      <p id="picker-note" class="muted note"></p>
+      <div id="game-picker" class="game-picker"></div>
     </section>
 
     <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -190,12 +132,14 @@ const COLOURS = [
   </div>
 
   <div id="match" hidden>
-    <p id="match-note" class="muted note"></p>
+    <div class="match-head">
+      <p id="match-note" class="muted note"></p>
+      <button class="btn" id="back-to-room" type="button" hidden>Back to the room</button>
+    </div>
     <div id="match-alert" class="match-alert" role="status" aria-live="polite" hidden>
       <p id="match-alert-text"></p>
       <div id="host-recovery" class="recovery-actions" hidden>
-        <button class="btn" id="continue-bot" type="button">Continue with bot</button>
-        <button class="btn" id="restart-bot" type="button">Restart with bot</button>
+        <button class="btn" id="continue-bot" type="button">Continue with a computer</button>
       </div>
       <div id="guest-recovery" class="recovery-actions" hidden>
         <button class="btn" id="match-rescan" type="button">Scan the host's code</button>
@@ -204,7 +148,7 @@ const COLOURS = [
         <button class="btn" id="match-invite" type="button">Show a code to reconnect</button>
       </div>
     </div>
-    <iframe id="game-frame" title="Chowka Bhara match with friends" allow="fullscreen" loading="eager"></iframe>
+    <iframe id="game-frame" title="Game" allow="fullscreen" loading="eager"></iframe>
   </div>
 
   <dialog id="scanner" class="scanner" aria-labelledby="scanner-title">
@@ -220,21 +164,15 @@ const COLOURS = [
     <button class="btn" id="reconnect-close" type="button">Done</button>
   </dialog>
 
-  <p class="muted privacy">No account, cookies, or analytics. Online rooms pass game messages through a small relay that forgets the room when it closes; each phone keeps a private key so it can rejoin its seat. Nearby games never leave your local network, though phones there can see each other's local network addresses. Names and seat choices are shared with the people in the room.</p>
+  <p class="muted privacy">No account, cookies, or analytics. Online rooms pass game messages through a small relay that forgets the room when it closes; each phone keeps a private key so it can rejoin its seat. Nearby games never leave your local network, though phones there can see each other's local network addresses. Names are shared with the people in the room.</p>
 </Base>
 
 <script>
-  import './online-lobby';
+  import './room';
 </script>
 
 <style>
   .back { margin-top: 1.5rem; }
-  .sprite { position: absolute; width: 0; height: 0; }
-  .room-setup { display: grid; gap: 1.15rem; margin-top: 1.4rem; }
-  .room-setup h2 { margin: 0; }
-  .room-setup .start-button { justify-self: start; min-height: 2.9rem; padding-inline: 1.5rem; font-size: 1rem; }
-  .room-setup .start-button:disabled { opacity: .5; cursor: not-allowed; }
-  .room-setup .hint { margin: .4rem 0 0; font-size: .85rem; }
   h1 { margin-bottom: .3rem; }
   .intro { margin-top: 0; max-width: 36rem; }
   .lobby-card { max-width: 46rem; padding: clamp(1.1rem, 4vw, 2rem); margin: 1.5rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 12px 35px rgb(0 0 0 / .08); }
@@ -298,9 +236,21 @@ const COLOURS = [
   .nearby-reply .field { margin-bottom: 1rem; }
   .status { margin-bottom: 0; min-height: 1.5em; }
   .status.error { padding: .8rem 1rem; border: 1px solid light-dark(#dcaa9d, #8a554b); border-radius: 14px; background: light-dark(#fff1ec, #35231f); color: light-dark(#7d3527, #ffcfbf); }
-  #start-game { margin-top: 1rem; min-height: 3.2rem; min-width: 11rem; padding: .7rem 1.35rem; font-size: 1rem; font-weight: 700; box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 22%, transparent); }
-  #start-game::after { content: '→'; margin-left: .55rem; }
-  #start-game:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
+  .room-block h2 { margin: 1.5rem 0 .6rem; font-size: 1rem; }
+  .people { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; max-width: 30rem; }
+  .people :global(.person) { display: flex; align-items: center; gap: .7rem; padding: .6rem .85rem; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+  .people :global(.person.open) { border-style: dashed; }
+  .people :global(.presence) { width: 1.2rem; text-align: center; color: var(--muted); }
+  .people :global(.person.here .presence) { color: light-dark(#1d7a47, #7fd6a2); }
+  .people :global(.person-name) { display: grid; flex: 1 1 auto; }
+  .people :global(.person-name small), .people :global(.wins) { color: var(--muted); font-size: .8rem; }
+  .game-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .6rem; }
+  .game-picker :global(.game-pick) { display: grid; gap: .2rem; text-align: left; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); color: var(--fg); font: inherit; cursor: pointer; }
+  .game-picker :global(.game-pick small) { color: var(--muted); font-size: .8rem; }
+  .game-picker :global(.game-pick:hover:not(:disabled)) { border-color: var(--accent); }
+  .game-picker :global(.game-pick:disabled) { opacity: .45; cursor: not-allowed; }
+  .match-head { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; }
+  .suggested:empty { display: none; }
   .room-foot { display: flex; justify-content: flex-end; margin-top: 1rem; }
 
   .match-alert { position: sticky; top: .75rem; z-index: 2; max-width: 42rem; margin: 1rem 0; padding: 1rem 1.2rem; border: 1px solid var(--accent); border-radius: 18px; background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .18); }

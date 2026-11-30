@@ -1,8 +1,9 @@
 ---
 // Four in a Row page: setup form, the wooden rack, the coach panel and the
-// rules. The frontmatter only builds the rack's static artwork; everything
-// interactive is in the client script below, with the engines in
-// src/games/four-in-a-row/.
+// rules. It also runs as a game frame in a Play with friends room (`?room=1`,
+// see src/multiplayer/room-frame.ts), between two phones. The frontmatter only
+// builds the rack's static artwork; everything interactive is in the client
+// script below, with the engines in src/games/four-in-a-row/.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 
@@ -81,6 +82,11 @@ const grain = Array.from({ length: 46 }, () => {
         <ZenToggle />
       </div>
     </form>
+
+    <div id="room-setup" class="room-setup" hidden>
+      <span>Who moves first? They play brass.</span>
+      <span id="room-first-choices" class="room-choices"></span>
+    </div>
 
     <div id="matchbar" class="matchbar" hidden>
       <span id="summary" class="muted"></span>
@@ -229,6 +235,9 @@ const grain = Array.from({ length: 46 }, () => {
   // - Coach: an SVG overlay on the rack, per-column verdicts and played-out
   //   lines from coach.worker.ts, the rule of thumb and move notes.
   // - Setup and input wiring.
+  // - Play with friends: in a room the host's frame runs the game for two
+  //   phones and sends snapshots; the guest's frame draws them and sends its
+  //   taps to the host, which checks them.
   // The game's asynchronous steps (computer moves, hints, falling coins)
   // check `gameId`, so a reply arriving after a new game or an undo is dropped.
   import { recordResult, renderRecord } from '../../shared/scores';
@@ -237,6 +246,7 @@ const grain = Array.from({ length: 46 }, () => {
   import type { MoveRequest, MoveResponse } from './ai.worker';
   import type { CoachRequest, CoachResponse, Verdict } from './coach.worker';
   import { gridOf, openLines, review, ruleOfThumb, square, threats, warnings, colName, type ThumbPick } from './coach';
+  import { roomLink } from '../../multiplayer/room-frame';
 
   const W = 7;
   const H = 6;
@@ -258,6 +268,7 @@ const grain = Array.from({ length: 46 }, () => {
   const boardEl = $('board');
   const undoEl = $<HTMLButtonElement>('undo');
   const hintEl = $<HTMLButtonElement>('hint');
+  const newGameEl = $<HTMLButtonElement>('newgame');
   const statsEl = $('stats');
   const colEls = [...document.querySelectorAll<HTMLButtonElement>('.col')];
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -296,7 +307,27 @@ const grain = Array.from({ length: 46 }, () => {
   let hintsUsed = 0;
   let hinting = false;
 
+  /**
+   * Room mode: the two seats in move order, each a room person id (empty for the computer, after
+   * its player left for good), their name and coin. `players` is derived from it on every phone.
+   * Null outside a room, and on the host until the host picks who moves first.
+   */
+  let seats: [Seat, Seat] | null = null;
+  type Seat = { id: string; name: string; coin: Coin };
+  /** Room mode: whether this frame runs the game (the host's) or draws the host's snapshots. */
+  let hosting = false;
+  /** Room mode: this phone's room person id. */
+  let self = '';
+  /** Room mode: a player is away, so nobody may drop a coin until the room resumes. */
+  let paused = false;
+
   const toMove = () => players[seq.length % 2];
+  /**
+   * Whether this device may drop a coin now: a person is to move and nothing is in flight; in a
+   * room, only on the phone of the seat to move, and not while the room is paused.
+   */
+  const canPlay = () => started && !over && !thinking && !toMove().computer
+    && (!seats || (seats[seq.length % 2].id === self && !paused));
   const heights = () => {
     const h = Array(W).fill(0);
     seq.forEach((c) => h[c]++);
@@ -399,7 +430,7 @@ const grain = Array.from({ length: 46 }, () => {
   function renderGhost() {
     const who = toMove();
     const at = hover ?? hintCol;
-    const show = started && !over && !thinking && at !== null && !who.computer && heights()[at] < H;
+    const show = canPlay() && at !== null && heights()[at] < H;
     ghostEl.hidden = !show;
     if (show) {
       ghostEl.style.setProperty('--c', String(at));
@@ -411,7 +442,7 @@ const grain = Array.from({ length: 46 }, () => {
   function render() {
     const h = heights();
     const who = toMove();
-    const humanTurn = started && !over && !thinking && !who.computer;
+    const humanTurn = canPlay();
     colEls.forEach((el, c) => {
       el.disabled = !humanTurn || h[c] >= H;
       el.classList.toggle('hinted', humanTurn && c === hintCol);
@@ -424,6 +455,8 @@ const grain = Array.from({ length: 46 }, () => {
     undoEl.disabled = thinking || seq.length === 0 || (vsComputer && humanMoves === 0);
     renderRecord(statsEl, vsComputer ? `four-in-a-row-${level}` : null);
     coachUpdate();
+    if (seats) newGameEl.hidden = !hosting || !over;
+    if (seats && hosting) room?.send({ type: 'snapshot', snapshot: snapshot(), playing: seats.map((p) => p.id).filter(Boolean) });
   }
 
   function setStatus(text: string, coin?: Coin) {
@@ -436,8 +469,10 @@ const grain = Array.from({ length: 46 }, () => {
     const who = toMove();
     if (vsComputer) {
       setStatus(who.computer ? 'Computer is thinking…' : seq.length < 2 ? 'Your move. Tap a column.' : 'Your move.', who.coin);
+    } else if (who.computer) {
+      setStatus('Computer is thinking…', who.coin);
     } else {
-      setStatus(`${who.name}'s move.`, who.coin);
+      setStatus(who.name === 'You' ? 'Your move.' : `${who.name}'s move.`, who.coin);
     }
     statusEl.parentElement!.classList.toggle('thinking', who.computer);
     insightEl.textContent = level === 'hard' && vsComputer && lastProof === 1 && !over
@@ -525,6 +560,7 @@ const grain = Array.from({ length: 46 }, () => {
     const hints = hintsUsed ? ` · ${hintsUsed} ${hintsUsed === 1 ? 'hint' : 'hints'}` : '';
     summaryEl.textContent = (vsComputer
       ? `${level[0].toUpperCase()}${level.slice(1)} computer · ${players[0].computer ? 'computer starts' : 'you start'}`
+      : seats ? `${players[0].name} start${players[0].name === 'You' ? '' : 's'} with brass`
       : 'Two players') + hints;
   }
 
@@ -570,24 +606,48 @@ const grain = Array.from({ length: 46 }, () => {
     await dropAnimation(el, r);
     if (id !== gameId) return;
     thinking = false;
-    const four = fourAt(owners(), c, r);
-    if (four) return finish(seq.length % 2 === 1 ? 0 : 1, four);
-    if (seq.length === W * H) return finish(null, null);
+    settle();
+  }
+
+  /** How the game in `seq` stands after its last coin: the winner by move order (null for a full rack) and the four, or undefined while play goes on. */
+  function ending(): { winner: 0 | 1 | null; four: [number, number][] | null } | undefined {
+    if (!seq.length) return undefined;
+    const c = seq[seq.length - 1];
+    const four = fourAt(owners(), c, heights()[c] - 1);
+    if (four) return { winner: seq.length % 2 === 1 ? 0 : 1, four };
+    if (seq.length === W * H) return { winner: null, four: null };
+    return undefined;
+  }
+
+  /** After a coin has landed: finishes the game, or hands the turn on and starts the computer's turn if it is next. */
+  function settle() {
+    const end = ending();
+    if (end) return finish(end.winner, end.four);
     turnStatus();
     render();
     if (toMove().computer) computerTurn();
   }
 
-  /** Ends the game: `winner` by move order, or null for a draw; records the result against the computer. */
+  /**
+   * Ends the game: `winner` by move order, or null for a draw. Records the result against the
+   * computer; in a room (on the host) reports the winner's person id to the room.
+   */
   function finish(winner: 0 | 1 | null, four: [number, number][] | null) {
     over = true;
+    const who = winner === null ? null : players[winner];
+    if (vsComputer) recordResult(`four-in-a-row-${level}`, !who ? 'draw' : who.computer ? 'loss' : 'win');
+    if (seats) room?.send({ type: 'result', winners: winner !== null && seats[winner].id ? [seats[winner].id] : [] });
+    showEnd(winner, four);
+  }
+
+  /** Shows a finished game: the win line, the result in the status line, and the rack's won state. */
+  function showEnd(winner: 0 | 1 | null, four: [number, number][] | null) {
     if (four) drawWin(four);
     const who = winner === null ? null : players[winner];
     if (vsComputer) {
       setStatus(!who ? 'Draw. The rack is full.' : who.computer ? 'Computer wins.' : 'You win!', who?.coin ?? toMove().coin);
-      recordResult(`four-in-a-row-${level}`, !who ? 'draw' : who.computer ? 'loss' : 'win');
     } else {
-      setStatus(!who ? 'Draw. The rack is full.' : `${who.name} wins!`, who?.coin ?? toMove().coin);
+      setStatus(!who ? 'Draw. The rack is full.' : who.name === 'You' ? 'You win!' : `${who.name} wins!`, who?.coin ?? toMove().coin);
     }
     statusEl.parentElement!.classList.remove('thinking');
     insightEl.textContent = '';
@@ -1084,7 +1144,8 @@ const grain = Array.from({ length: 46 }, () => {
     matchbarEl.hidden = false;
     newGame();
   });
-  $('newgame').addEventListener('click', () => {
+  newGameEl.addEventListener('click', () => {
+    if (seats) return playAgain();
     started = false;
     gameId++;
     thinking = false;
@@ -1108,7 +1169,12 @@ const grain = Array.from({ length: 46 }, () => {
   colEls.forEach((el, c) => {
     el.addEventListener('pointerenter', () => { hover = c; renderGhost(); });
     el.addEventListener('focus', () => { hover = c; renderGhost(); });
-    el.addEventListener('click', () => { hover = c; drop(c); });
+    el.addEventListener('click', () => {
+      hover = c;
+      if (!canPlay()) return;
+      if (seats && !hosting) room?.send({ type: 'command', command: { type: 'drop', col: c } });
+      else drop(c);
+    });
     el.addEventListener('keydown', (event) => {
       const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
       if (!step) return;
@@ -1120,9 +1186,166 @@ const grain = Array.from({ length: 46 }, () => {
   });
   $('cols').addEventListener('pointerleave', () => { hover = null; renderGhost(); });
 
-  readSetup();
-  setStatus('Choose your game and press Start.', players[0].coin);
-  render();
+  // ---- Play with friends ----
+  /** The game as the host sends it to the guest after every change; `busy` is true while a coin falls or the computer thinks. */
+  type Snapshot = { seats: [Seat, Seat]; seq: number[]; over: boolean; busy: boolean };
+  const snapshot = (): Snapshot => ({ seats: seats!, seq, over, busy: thinking });
+
+  /** Derives `players` from `seats` for this phone: its own seat is 'You', an empty id the computer. */
+  function syncPlayers() {
+    players = seats!.map((p) => ({ coin: p.coin, computer: !p.id, name: p.id === self ? 'You' : p.name || 'Computer' })) as [Who, Who];
+  }
+
+  /** Shows the room's match bar in place of the setup, with only what fits a game between two phones. */
+  function enterRoomGame() {
+    started = true;
+    $('room-setup').hidden = true;
+    matchbarEl.hidden = false;
+    syncPlayers();
+    updateSummary();
+  }
+
+  /** Host: starts a fresh game with the current seats; the computer moves at once if it holds the first seat. */
+  function startRoomGame() {
+    gameId++;
+    enterRoomGame();
+    seq = [];
+    over = false;
+    thinking = false;
+    boardEl.classList.remove('won');
+    clearWin();
+    redrawCoins();
+    turnStatus();
+    render();
+    if (toMove().computer) computerTurn();
+  }
+
+  /** Host, after a game: the other seat starts the next one. Each person keeps their coin. */
+  function playAgain() {
+    if (!seats || !hosting || !over) return;
+    seats = [seats[1], seats[0]];
+    startRoomGame();
+  }
+
+  /**
+   * Guest: draws the host's snapshot. A snapshot one coin on from the shown game drops that
+   * coin with its animation; the same game is left alone (so a falling coin is not redrawn);
+   * anything else redraws the rack.
+   */
+  function showSnapshot(s: Snapshot) {
+    const before = seq;
+    const sameCoins = seats !== null && s.seats.every((p, i) => p.coin === seats![i].coin);
+    seats = s.seats;
+    enterRoomGame();
+    seq = [...s.seq];
+    over = s.over;
+    thinking = s.busy;
+    const prefix = sameCoins && before.every((c, i) => seq[i] === c);
+    if (prefix && seq.length === before.length + 1) {
+      const c = seq[seq.length - 1];
+      const r = heights()[c] - 1;
+      dropAnimation(placeCoin(c, r, players[(seq.length - 1) % 2].coin), r);
+    } else if (!prefix || seq.length !== before.length) {
+      redrawCoins();
+    }
+    clearWin();
+    boardEl.classList.remove('won');
+    const end = over ? ending() : undefined;
+    if (end) return showEnd(end.winner, end.four);
+    turnStatus();
+    render();
+  }
+
+  const room = roomLink({
+    init(message) {
+      hosting = message.hosting;
+      self = message.self;
+      // Both sides are people, so the computer only plays a seat its player left, at full strength.
+      // Hint, coach and undo stay hidden: the first two hand one player the solver's answers,
+      // and taking back a move needs both players to agree.
+      vsComputer = false;
+      level = 'hard';
+      hintEl.hidden = true;
+      $('coach').hidden = true;
+      undoEl.hidden = true;
+      newGameEl.textContent = 'Play again';
+      newGameEl.hidden = true;
+      const restore = message.restore as Snapshot | null;
+      if (hosting && restore?.seats && Array.isArray(restore.seq)) {
+        // Resume after the host's tab reloaded. A snapshot taken while the last coin was still
+        // falling has not judged that coin yet, so the game is settled again from its move list.
+        seats = restore.seats;
+        enterRoomGame();
+        seq = [...restore.seq];
+        over = false;
+        redrawCoins();
+        const end = ending();
+        if (end && restore.over) {
+          over = true;
+          showEnd(end.winner, end.four);
+        } else settle();
+      } else if (hosting) {
+        // The host's setup: who moves first, between the room's two people.
+        const people = message.people.slice(0, 2);
+        $('room-first-choices').replaceChildren(...people.map((p, i) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn';
+          button.textContent = p.id === self ? 'Me' : p.name;
+          button.onclick = () => {
+            const [first, second] = [people[i], people[1 - i]];
+            seats = [{ ...first, coin: 'brass' }, { ...second, coin: 'silver' }];
+            startRoomGame();
+          };
+          return button;
+        }));
+        $('room-setup').hidden = false;
+        setStatus('Pick who moves first to start.', 'brass');
+        render();
+      } else {
+        setStatus(`Waiting for ${message.people[0]?.name ?? 'the host'} to start…`, 'brass');
+        render();
+      }
+    },
+    snapshot(message) {
+      const s = message.snapshot as Snapshot;
+      if (hosting || !Array.isArray(s?.seq) || !Array.isArray(s.seats) || s.seats.length !== 2) return;
+      showSnapshot(s);
+    },
+    command(message) {
+      const command = message.command as { type?: string; col?: unknown };
+      const col = command?.col;
+      // Untrusted: a guest's coin counts only on their own turn, in a column with room, while nothing is in flight.
+      if (!hosting || !seats || !started || paused || over || thinking || command?.type !== 'drop'
+        || !Number.isInteger(col) || (col as number) < 0 || (col as number) >= W || heights()[col as number] >= H
+        || seats[seq.length % 2].id !== message.from) return;
+      drop(col as number);
+    },
+    pause() { paused = true; render(); },
+    resume() { paused = false; render(); },
+    replace(message) {
+      if (!seats) return;
+      seats = seats.map((p) => (p.id === message.id ? { id: '', name: 'Computer', coin: p.coin } : p)) as [Seat, Seat];
+      syncPlayers();
+      updateSummary();
+      // A falling coin hands the turn on by itself when it lands.
+      if (started && !over && !thinking && toMove().computer) computerTurn();
+      else render();
+    },
+    reseat(message) {
+      if (!seats) return;
+      seats = seats.map((p) => (p.id === message.from ? { ...p, id: message.to } : p)) as [Seat, Seat];
+      syncPlayers();
+      render();
+    },
+    end() { over = true; paused = true; render(); },
+  });
+
+  if (!room) {
+    readSetup();
+    setStatus('Choose your game and press Start.', players[0].coin);
+    render();
+  }
 </script>
 
 <style>
@@ -1145,6 +1368,31 @@ const grain = Array.from({ length: 46 }, () => {
     height: 0;
   }
 
+  /* A room game has no back link, page heading, records or rules: the room around it holds the match. */
+  :global(html[data-room]) .back,
+  :global(html[data-room]) h1,
+  :global(html[data-room]) .intro,
+  :global(html[data-room]) .setup,
+  :global(html[data-room]) .stats,
+  :global(html[data-room]) .note,
+  :global(html[data-room]) .rules,
+  :global(html[data-room]) .site-header,
+  :global(html[data-room]) .site-footer { display: none; }
+
+  .room-setup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin: 1.25rem 0 0;
+  }
+
+  .room-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
   /* ---- Setup, in the playroom's chip style ---- */
   .setup {
     display: grid;
@@ -1156,6 +1404,7 @@ const grain = Array.from({ length: 46 }, () => {
   }
 
   .setup[hidden],
+  .room-setup[hidden],
   .matchbar[hidden],
   fieldset[hidden] {
     display: none;

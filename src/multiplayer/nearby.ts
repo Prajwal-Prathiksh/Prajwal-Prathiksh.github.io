@@ -1,6 +1,6 @@
-// The nearby link for Chowka Bhara: direct WebRTC data channels between phones
+// The nearby link for Play with friends rooms: direct WebRTC data channels between phones
 // on the same Wi-Fi or hotspot, with no internet and no server. Used by the
-// session layer in src/games/chowka-bhara/online-lobby.ts, which treats it like
+// room session in src/multiplayer/room.ts, which treats it like
 // the online relay link (src/multiplayer/relay.ts).
 //
 // WebRTC needs the two phones to swap a connection offer and answer once.
@@ -235,7 +235,7 @@ export class NearbyHost {
    */
   async accept(text: string): Promise<{ id: string; name: string }> {
     const answer = await unpack<Answer>(text);
-    if (!answer || !answer.g || !answer.o) throw new Error('That is not a Chowka Bhara reply code.');
+    if (!answer || !answer.g || !answer.o) throw new Error('That is not a reply code from this room.');
     if (answer.r !== this.room) throw new Error('That reply is for a different game.');
     const invite = this.invites.get(answer.o);
     if (!invite) throw new Error('That reply is for an older code. Ask them to scan the new one.');

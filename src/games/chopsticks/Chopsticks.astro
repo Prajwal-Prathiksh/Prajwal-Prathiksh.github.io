@@ -1,20 +1,22 @@
 ---
 // Chopsticks page: two pairs of hands, you against the computer, which plays from the exact
-// solution in src/games/chopsticks/game.ts (with random moves mixed in on Easy). The client
-// script owns turns, tap and drag input, the repetition draw and the per-mode record.
+// solution in src/games/chopsticks/game.ts (with random moves mixed in on Easy), or two phones in
+// a Play with friends room (`?room=1`, see src/multiplayer/room-frame.ts). The client script owns
+// turns, tap and drag input, the repetition draw, the room seats and the per-mode record.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 import Hand from './Hand.astro';
 
-// Player 1 is the computer (top), player 0 is you (bottom). Index 0 is the
-// hand on the left of the screen. Thumbs point toward the middle.
-const sides = [
-  { player: 1, name: 'Computer' },
-  { player: 0, name: 'You' },
+// Row 1 is the far side of the table (top), row 0 the near side (bottom). On one device the
+// computer sits far and you near; in a room every phone puts its own player near. Column 0 is
+// the left of the screen. Thumbs point toward the middle.
+const rows = [
+  { row: 1, name: 'Computer' },
+  { row: 0, name: 'You' },
 ];
 ---
 
-<Base title="Chopsticks" description="The finger-counting game Chopsticks, against the computer.">
+<Base title="Chopsticks" description="The finger-counting game Chopsticks, against the computer or a friend.">
   <p class="back"><a href="/playroom/">← Playroom</a></p>
   <h1>Chopsticks</h1>
 
@@ -28,23 +30,27 @@ const sides = [
       </select>
     </label>
     <button class="btn" type="button" id="reset">New game</button>
+    <div id="room-setup" class="room-setup" hidden>
+      <span>Who moves first?</span>
+      <span id="room-first-choices" class="room-choices"></span>
+    </div>
     <ZenToggle />
   </div>
 
   <div class="table">
     {
-      sides.map(({ player, name }) => (
-        <section class="side" data-side={player} aria-label={name}>
+      rows.map(({ row, name }) => (
+        <section class="side" data-row={row} aria-label={name}>
           <p class="name">{name}</p>
           <div class="hands">
-            {[0, 1].map((i) => (
-              <button type="button" class="hand" data-player={player} data-i={i}>
-                <Hand mirrored={player === 0 ? i === 0 : i === 1} />
+            {[0, 1].map((col) => (
+              <button type="button" class="hand" data-row={row} data-col={col}>
+                <Hand mirrored={row === 0 ? col === 0 : col === 1} />
                 <span class="count" />
               </button>
             ))}
           </div>
-          {player === 0 && <div id="splits" class="splits" />}
+          {row === 0 && <div id="splits" class="splits" />}
         </section>
       ))
     }
@@ -58,9 +64,9 @@ const sides = [
 
   <details>
     <summary>How to play</summary>
-    <p>You and the computer each start with one finger up on each hand. On your turn, attack or split.</p>
+    <p>Both players start with one finger up on each hand. On your turn, attack or split.</p>
     <p>
-      To attack, drag one of your hands onto one of the computer's, or tap yours and then theirs.
+      To attack, drag one of your hands onto one of your opponent's, or tap yours and then theirs.
       Their hand gains as many fingers as yours shows. A hand that reaches exactly 5 is out. Past 5
       it wraps around, so 4 + 3 leaves 2.
     </p>
@@ -79,13 +85,19 @@ const sides = [
 </Base>
 
 <script>
-  // Game flow in this order: state, rendering the hands and split buttons, playing a move,
-  // then tap and drag input and reset. Positions are counted in `seen` for the repetition draw.
+  // Game flow in this order: state, the room seats and where each player sits on screen, the
+  // texts, rendering, playing a move, tap and drag input, reset, then the Play with friends room.
+  // Positions are counted in `seen` for the repetition draw.
   import { apply, bestMove, isDead, key, legalMoves, type Hands, type Move } from './game';
   import { recordResult, renderRecord } from '../../shared/scores';
+  import { inRoom, roomLink } from '../../multiplayer/room-frame';
 
+  /** A player in the game; player 0 moves first. On one device 0 is you and 1 the computer; in a room, `seats[p]`. */
   type Player = 0 | 1;
+  /** A hand's index within its player's `Hands`, or a column on screen (0 on the left). */
   type Side = 0 | 1;
+  /** A row of the table on screen: 0 is the near side (bottom), 1 the far side (top). */
+  type Row = 0 | 1;
 
   const YOU: Player = 0;
   const COMPUTER: Player = 1;
@@ -95,26 +107,90 @@ const sides = [
   const DRAG_THRESHOLD = 8;
 
   const modeEl = document.getElementById('mode') as HTMLSelectElement;
+  const resetEl = document.getElementById('reset') as HTMLButtonElement;
   const statusEl = document.getElementById('status')!;
   const lastEl = document.getElementById('last')!;
   const splitsEl = document.getElementById('splits')!;
   const statsEl = document.getElementById('stats')!;
-  const handEl = (p: Player, i: Side) =>
-    document.querySelector<HTMLButtonElement>(`.hand[data-player="${p}"][data-i="${i}"]`)!;
+  const sideEl = (row: Row) => document.querySelector<HTMLElement>(`.side[data-row="${row}"]`)!;
+  const cellEl = (row: Row, col: Side) =>
+    document.querySelector<HTMLButtonElement>(`.hand[data-row="${row}"][data-col="${col}"]`)!;
 
-  /** Indexed by Player: `hands[YOU]` and `hands[COMPUTER]`, each in screen order. */
-  let hands: [Hands, Hands];
-  let turn: Player;
-  /** Your hand chosen to attack with, waiting for a target. */
-  let selected: Side | null;
-  let over: boolean;
+  /** The last move and the finger counts it was played with ([attacking hand, target]; unused for a split). */
+  type LastMove = { player: Player; move: Move; fingers: [number, number] };
+
+  /** Indexed by Player, each player's hands in their own order (index 0 is their left). */
+  let hands: [Hands, Hands] = [[1, 1], [1, 1]];
+  let turn: Player = 0;
+  /** This phone's hand chosen to attack with, waiting for a target. */
+  let selected: Side | null = null;
+  let over = false;
+  /** Who won a finished game; null for a draw, and while play goes on. */
+  let winner: Player | null = null;
   /** How often each position has occurred, keyed by the player to move and the position; a third occurrence is a draw. */
-  let seen: Map<string, number>;
-  /** Bumped by every new game so a pending computer move from the last one is dropped. */
-  let gameId = 0;
+  let seen = new Map<string, number>();
+  /** Moves played this game: a guest animates a snapshot only when it is exactly one move on. */
+  let moves = 0;
+  let last: LastMove | null = null;
+  /** The computer's pending move, cleared by every change so a stale one never plays. */
+  let computerTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const recordKey = () => `chopsticks-${modeEl.value}`;
-  const yourTurn = () => !over && turn === YOU;
+  // ---- Play with friends: seats ----
+  /**
+   * Room mode: who plays player 0 (moves first) and player 1, by room person id and name; an
+   * empty id is the computer, after a player left for good. Null outside a room, and in a room
+   * until the host picks who moves first.
+   */
+  let seats: { id: string; name: string }[] | null = null;
+  let hosting = false;
+  /** This phone's room person id. */
+  let self = '';
+  /** A player is away: nobody moves until the room resumes. */
+  let paused = false;
+
+  /** Whether `p` is this phone's player. In a room before the host's setup, the near player stands in. */
+  const mine = (p: Player) => (seats ? seats[p].id === self : p === YOU);
+  const isComputer = (p: Player) => (seats ? !seats[p].id : !inRoom && p === COMPUTER);
+  /** The player on the near side: this phone's own, or player 0 on a phone without a seat. */
+  const near = (): Player => (seats?.[1].id === self ? 1 : 0);
+  const rowOf = (p: Player): Row => (p === near() ? 0 : 1);
+  /**
+   * The screen column of hand `i` in `row`, and equally the hand at a column (the mapping is its
+   * own inverse). A room mirrors the far row as across a table, so the opponent's left hand sits
+   * on this phone's right; one device keeps the computer's hands in index order.
+   */
+  const colOf = (row: Row, i: Side): Side => (inRoom && row === 1 ? ((1 - i) as Side) : i);
+  const handEl = (p: Player, i: Side) => cellEl(rowOf(p), colOf(rowOf(p), i));
+
+  // ---- Texts, from this phone's side ----
+  const named = (p: Player) => seats?.[p].id ? seats[p].name : '';
+  /** "You", a room person's name, "Computer", or "Opponent" in a room before the setup. */
+  const subject = (p: Player) => (mine(p) ? 'You' : named(p) || (isComputer(p) ? 'Computer' : 'Opponent'));
+  /** `p`'s possessive mid-sentence: "your", "Asha's", "the computer's" or "the opponent's". */
+  const whose = (p: Player) =>
+    mine(p) ? 'your' : named(p) ? `${named(p)}'s` : isComputer(p) ? "the computer's" : "the opponent's";
+  /** `p`'s possessive at the start of a label: "Your", "Asha's", "Computer's" or "Opponent's". */
+  const owner = (p: Player) => (mine(p) ? 'Your' : `${subject(p)}'s`);
+
+  const describe = (l: LastMove | null) => {
+    if (!l) return '';
+    if (l.move.kind === 'split') return `${subject(l.player)} split into ${l.move.into.join(' · ')}.`;
+    const its = mine(l.player) ? 'your' : named(l.player) ? 'their' : 'its';
+    return `${subject(l.player)} hit ${whose((1 - l.player) as Player)} ${l.fingers[1]} with ${its} ${l.fingers[0]}.`;
+  };
+
+  const recordKey = () => (inRoom ? null : `chopsticks-${modeEl.value}`);
+  /** This phone may move now: the game is on, not paused, and its player is to move. */
+  const myTurn = () => !over && !paused && (!inRoom || seats !== null) && mine(turn);
+
+  const statusText = () => {
+    if (over) return winner === null ? 'Draw: the same position came up three times.' : `${subject(winner)} win${mine(winner) ? '' : 's'}.`;
+    if (paused) return 'Paused until everyone is back.';
+    if (!mine(turn)) return isComputer(turn) ? 'Computer is thinking…' : `${subject(turn)} to move.`;
+    const other = (1 - turn) as Player;
+    if (selected === null) return `Your turn. Drag a hand onto ${whose(other)}, or split.`;
+    return seats ? `Now tap ${whose(other)} hand to hit.` : 'Now tap the computer hand to hit.';
+  };
 
   const flash = (el: HTMLElement, cls: string) => {
     el.classList.remove(cls);
@@ -123,30 +199,39 @@ const sides = [
     el.addEventListener('animationend', () => el.classList.remove(cls), { once: true });
   };
 
+  /** Plays the attack animation of `l`: the attacker lunges toward the other row, the target flinches. */
+  const animate = (l: LastMove) => {
+    if (l.move.kind !== 'attack') return;
+    flash(handEl(l.player, l.move.from), rowOf(l.player) === 0 ? 'lunge-up' : 'lunge-down');
+    flash(handEl((1 - l.player) as Player, l.move.to), 'hit');
+  };
+
   const render = () => {
-    for (const p of [YOU, COMPUTER]) {
+    const started = !inRoom || seats !== null;
+    for (const p of [0, 1] as const) {
+      const nearSide = rowOf(p) === 0;
       for (const i of [0, 1] as const) {
         const el = handEl(p, i);
         const value = hands[p][i];
         el.querySelectorAll('.finger').forEach((f, n) => f.classList.toggle('up', n < value));
         el.querySelector('.count')!.textContent = String(value);
         el.classList.toggle('dead', value === 0);
-        el.classList.toggle('selected', p === YOU && selected === i && yourTurn());
-        el.classList.toggle('target', p === COMPUTER && selected !== null && value > 0 && yourTurn());
-        el.disabled = !yourTurn() || value === 0 || (p === COMPUTER && selected === null);
-        const side = p === YOU ? 'Your' : "Computer's";
-        el.setAttribute('aria-label', `${side} ${i ? 'right' : 'left'} hand: ${value || 'out'}`);
-        if (p === YOU) el.setAttribute('aria-pressed', String(selected === i));
+        el.classList.toggle('selected', nearSide && selected === i && myTurn());
+        el.classList.toggle('target', !nearSide && selected !== null && value > 0 && myTurn());
+        el.disabled = !myTurn() || value === 0 || (!nearSide && selected === null);
+        el.setAttribute('aria-label', `${owner(p)} ${i ? 'right' : 'left'} hand: ${value || 'out'}`);
+        if (nearSide) el.setAttribute('aria-pressed', String(selected === i));
+        else el.removeAttribute('aria-pressed');
       }
+      const side = sideEl(rowOf(p));
+      side.classList.toggle('active', started && !over && p === turn);
+      side.querySelector('.name')!.textContent = subject(p);
+      side.setAttribute('aria-label', subject(p));
     }
 
-    document.querySelectorAll<HTMLElement>('.side').forEach((side) => {
-      side.classList.toggle('active', !over && Number(side.dataset.side) === turn);
-    });
-
     splitsEl.innerHTML = '';
-    const splits = yourTurn()
-      ? legalMoves(hands[YOU], hands[COMPUTER]).filter((m) => m.kind === 'split')
+    const splits = myTurn()
+      ? legalMoves(hands[turn], hands[1 - turn]).filter((m) => m.kind === 'split')
       : [];
     if (splits.length) {
       const label = document.createElement('span');
@@ -160,107 +245,142 @@ const sides = [
       btn.className = 'btn';
       btn.textContent = move.into.join(' · ');
       btn.setAttribute('aria-label', `Split into ${move.into.join(' and ')}`);
-      btn.addEventListener('click', () => play(move));
+      btn.addEventListener('click', () => submit(move));
       splitsEl.append(btn);
     }
 
-    if (!over) {
-      statusEl.textContent = !yourTurn()
-        ? 'Computer is thinking…'
-        : selected === null
-          ? "Your turn. Drag a hand onto the computer's, or split."
-          : 'Now tap the computer hand to hit.';
-    }
+    // Before the room's setup the status holds the setup or waiting line from `init`.
+    if (started) statusEl.textContent = statusText();
+    lastEl.textContent = describe(last);
+    if (inRoom) resetEl.hidden = !hosting || !seats || !over;
     renderRecord(statsEl, recordKey());
   };
 
-  const finish = (text: string, result: 'win' | 'loss' | 'draw') => {
-    over = true;
-    statusEl.textContent = text;
-    recordResult(recordKey(), result);
+  /** The game as the host sends it to the guests after every change, and gets back in `init.restore`. */
+  type Snapshot = {
+    seats: { id: string; name: string }[];
+    hands: [Hands, Hands];
+    turn: Player;
+    over: boolean;
+    winner: Player | null;
+    seen: [string, number][];
+    moves: number;
+    last: LastMove | null;
+  };
+  const snapshot = (): Snapshot => ({ seats: seats!, hands, turn, over, winner, seen: [...seen], moves, last });
+  const load = (s: Snapshot) => {
+    ({ seats, hands, turn, over, winner, moves, last } = s);
+    seen = new Map(s.seen ?? []);
   };
 
   /**
-   * Plays `move` for the player whose turn it is, then checks for a win or a threefold repetition,
-   * records a finished game in localStorage and schedules the computer's reply.
+   * Starts the computer's move after a short pause when it is due: on one device, or on a room's
+   * host for a seat the computer took over (at full strength). Any earlier pending move is
+   * dropped, and the move is checked again when the pause ends.
+   */
+  const scheduleComputer = () => {
+    clearTimeout(computerTimer);
+    const due = () => !over && !paused && isComputer(turn);
+    if (!due() || (inRoom && !hosting)) return;
+    computerTimer = setTimeout(() => {
+      if (due()) play(bestMove(hands[turn], hands[1 - turn], seats || modeEl.value === 'hard' ? 0 : 0.5));
+    }, DELAY_MS);
+  };
+
+  /** After every change to the game: redraws, sends the host's snapshot to the guests, and schedules a computer move that is due. */
+  const changed = () => {
+    render();
+    if (seats && hosting) room?.send({ type: 'snapshot', snapshot: snapshot(), playing: seats.map((p) => p.id).filter(Boolean) });
+    scheduleComputer();
+  };
+
+  /** Ends the game with `w` winning (null for a draw): records it on one device, reports the winner to a room. */
+  const finish = (w: Player | null) => {
+    over = true;
+    winner = w;
+    if (seats) room?.send({ type: 'result', winners: w !== null && seats[w].id ? [seats[w].id] : [] });
+    else recordResult(recordKey()!, w === null ? 'draw' : w === YOU ? 'win' : 'loss');
+  };
+
+  /**
+   * Plays `move` for the player whose turn it is, then checks for a win or a threefold repetition
+   * and schedules the computer's reply. In a room this runs on the host only.
    */
   function play(move: Move) {
     const opponent = (1 - turn) as Player;
-    if (move.kind === 'attack') {
-      const self = hands[turn][move.from];
-      const target = hands[opponent][move.to];
-      lastEl.textContent =
-        turn === COMPUTER
-          ? `Computer hit your ${target} with its ${self}.`
-          : `You hit the computer's ${target} with your ${self}.`;
-      flash(handEl(turn, move.from), turn === COMPUTER ? 'lunge-down' : 'lunge-up');
-      flash(handEl(opponent, move.to), 'hit');
-    } else {
-      lastEl.textContent = `${turn === COMPUTER ? 'Computer' : 'You'} split into ${move.into.join(' · ')}.`;
-    }
+    last = {
+      player: turn,
+      move,
+      fingers: move.kind === 'attack' ? [hands[turn][move.from], hands[opponent][move.to]] : [0, 0],
+    };
+    moves++;
+    animate(last);
 
-    const [mine, theirs] = apply(hands[turn], hands[opponent], move);
-    hands[turn] = mine;
+    const [movers, theirs] = apply(hands[turn], hands[opponent], move);
+    hands[turn] = movers;
     hands[opponent] = theirs;
     selected = null;
 
     if (isDead(theirs)) {
-      finish(turn === COMPUTER ? 'Computer wins.' : 'You win.', turn === COMPUTER ? 'loss' : 'win');
-      render();
-      return;
+      finish(turn);
+    } else {
+      turn = opponent;
+      const position = `${turn}:${key(hands[turn], hands[1 - turn])}`;
+      const count = (seen.get(position) ?? 0) + 1;
+      seen.set(position, count);
+      if (count >= 3) finish(null);
     }
-
-    turn = opponent;
-    const position = `${turn}:${key(hands[turn], hands[1 - turn])}`;
-    const count = (seen.get(position) ?? 0) + 1;
-    seen.set(position, count);
-    if (count >= 3) finish('Draw: the same position came up three times.', 'draw');
-
-    render();
-    if (!over && turn === COMPUTER) {
-      const id = gameId;
-      setTimeout(() => {
-        if (id !== gameId) return;
-        play(bestMove(hands[COMPUTER], hands[YOU], modeEl.value === 'easy' ? 0.5 : 0));
-      }, DELAY_MS);
-    }
+    changed();
   }
 
-  const attack = (from: Side, to: Side) => {
-    if (yourTurn() && hands[YOU][from] > 0 && hands[COMPUTER][to] > 0) {
-      play({ kind: 'attack', from, to });
+  /** Plays this phone's move: on one device or the host it is played here, a guest sends it to the host's frame. */
+  const submit = (move: Move) => {
+    if (!myTurn()) return;
+    if (seats && !hosting) {
+      selected = null;
+      room?.send({ type: 'command', command: move });
+      render();
+    } else {
+      play(move);
     }
   };
 
-  // Tap (or keyboard): select one of your hands, then a computer hand.
+  const attack = (from: Side, to: Side) => {
+    if (myTurn() && hands[turn][from] > 0 && hands[1 - turn][to] > 0) submit({ kind: 'attack', from, to });
+  };
+
+  // Tap (or keyboard): select one of your hands, then one of the far hands. The near row is
+  // never mirrored, so its column is the hand's index.
   let suppressClick = false;
-  for (const i of [0, 1] as const) {
-    handEl(YOU, i).addEventListener('click', () => {
+  for (const col of [0, 1] as const) {
+    cellEl(0, col).addEventListener('click', () => {
       if (suppressClick) return;
-      selected = selected === i ? null : i;
+      selected = selected === col ? null : col;
       render();
     });
-    handEl(COMPUTER, i).addEventListener('click', () => {
-      if (selected !== null) attack(selected, i);
+    cellEl(1, col).addEventListener('click', () => {
+      if (selected !== null) attack(selected, colOf(1, col));
     });
   }
 
-  // Drag: pull one of your hands onto a computer hand.
-  const targetAt = (x: number, y: number): Side | null => {
-    for (const i of [0, 1] as const) {
-      const r = handEl(COMPUTER, i).getBoundingClientRect();
-      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && hands[COMPUTER][i] > 0) return i;
+  /** The column of the live far hand under the point, or null. */
+  const farColAt = (x: number, y: number): Side | null => {
+    const far = (1 - near()) as Player;
+    for (const col of [0, 1] as const) {
+      const r = cellEl(1, col).getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && hands[far][colOf(1, col)] > 0) return col;
     }
     return null;
   };
 
+  // Drag: pull one of your hands onto a far hand.
   for (const i of [0, 1] as const) {
-    const el = handEl(YOU, i);
+    const el = cellEl(0, i);
     let start: { x: number; y: number; id: number } | null = null;
     let dragging = false;
 
     el.addEventListener('pointerdown', (e) => {
-      if (!yourTurn() || hands[YOU][i] === 0) return;
+      if (!myTurn() || hands[near()][i] === 0) return;
       start = { x: e.clientX, y: e.clientY, id: e.pointerId };
       dragging = false;
       suppressClick = false;
@@ -279,8 +399,8 @@ const sides = [
         el.classList.add('dragging');
       }
       el.style.translate = `${dx}px ${dy}px`;
-      const t = targetAt(e.clientX, e.clientY);
-      for (const j of [0, 1] as const) handEl(COMPUTER, j).classList.toggle('over', t === j);
+      const t = farColAt(e.clientX, e.clientY);
+      for (const j of [0, 1] as const) cellEl(1, j).classList.toggle('over', t === j);
     });
 
     const end = (e: PointerEvent, commit: boolean) => {
@@ -288,13 +408,13 @@ const sides = [
       start = null;
       el.classList.remove('dragging');
       el.style.translate = '';
-      for (const j of [0, 1] as const) handEl(COMPUTER, j).classList.remove('over');
+      for (const j of [0, 1] as const) cellEl(1, j).classList.remove('over');
       if (!dragging) return;
       suppressClick = true; // the click that follows a drag is not a tap
       setTimeout(() => (suppressClick = false));
-      const t = commit ? targetAt(e.clientX, e.clientY) : null;
+      const t = commit ? farColAt(e.clientX, e.clientY) : null;
       if (t !== null) {
-        attack(i, t);
+        attack(i, colOf(1, t));
       } else {
         selected = null;
         render();
@@ -305,28 +425,145 @@ const sides = [
   }
 
   const reset = () => {
-    gameId++;
     hands = [
       [1, 1],
       [1, 1],
     ];
-    turn = YOU;
+    turn = 0;
     selected = null;
     over = false;
+    winner = null;
+    moves = 0;
+    last = null;
     seen = new Map([[`0:${key(hands[0], hands[1])}`, 1]]);
-    lastEl.textContent = '';
-    render();
+    changed();
   };
 
-  document.getElementById('reset')!.addEventListener('click', reset);
+  resetEl.addEventListener('click', () => {
+    // In a room the host's "Play again" swaps the seats, so the first move alternates.
+    if (seats) seats = [seats[1], seats[0]];
+    reset();
+  });
   modeEl.addEventListener('change', reset);
-  reset();
+
+  // ---- Play with friends: the room ----
+  /** The legal move for the player to move that matches a guest's untrusted command, if any. */
+  const legalMatch = (command: unknown) => {
+    const c = command as { kind?: unknown; from?: unknown; to?: unknown; into?: unknown } | null;
+    return legalMoves(hands[turn], hands[1 - turn]).find((m) =>
+      m.kind === 'attack'
+        ? c?.kind === 'attack' && c.from === m.from && c.to === m.to
+        : c?.kind === 'split' && Array.isArray(c.into) && c.into[0] === m.into[0] && c.into[1] === m.into[1],
+    );
+  };
+
+  /** Host: starts a room game with `people[first]` moving first against the room's other person. */
+  const startRoomGame = (people: { id: string; name: string }[], first: number) => {
+    seats = [people[first], people[1 - first]];
+    document.getElementById('room-setup')!.hidden = true;
+    resetEl.textContent = 'Play again';
+    reset();
+  };
+
+  const room = roomLink({
+    init(message) {
+      hosting = message.hosting;
+      self = message.self;
+      modeEl.closest('label')!.hidden = true;
+      resetEl.hidden = true;
+      const restore = message.restore as Snapshot | null;
+      if (hosting && restore?.seats) {
+        load(restore);
+        resetEl.textContent = 'Play again';
+        changed();
+      } else if (hosting) {
+        // The host's setup: who moves first, between the room's two people.
+        const people = message.people.slice(0, 2);
+        document.getElementById('room-first-choices')!.replaceChildren(...people.map((p, i) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn';
+          button.textContent = p.id === self ? 'Me' : p.name;
+          button.onclick = () => startRoomGame(people, i);
+          return button;
+        }));
+        document.getElementById('room-setup')!.hidden = false;
+        render();
+        statusEl.textContent = 'Pick who moves first to start.';
+      } else {
+        render();
+        statusEl.textContent = `Waiting for ${message.people[0]?.name ?? 'the host'} to start…`;
+      }
+    },
+    snapshot(message) {
+      const s = message.snapshot as Snapshot;
+      if (hosting || !Array.isArray(s?.seats) || s.seats.length !== 2 || !Array.isArray(s.hands)) return;
+      const next = s.moves === moves + 1 ? s.last : null;
+      if (s.moves !== moves) selected = null;
+      load(s);
+      render();
+      if (next) animate(next);
+    },
+    command(message) {
+      // Untrusted: a guest's move counts only on their own turn, and only if it is legal.
+      if (!hosting || !seats || paused || over || seats[turn].id !== message.from) return;
+      const move = legalMatch(message.command);
+      if (move) play(move);
+    },
+    pause() {
+      paused = true;
+      clearTimeout(computerTimer);
+      if (seats) render();
+    },
+    resume() {
+      paused = false;
+      if (seats) {
+        render();
+        scheduleComputer();
+      }
+    },
+    replace(message) {
+      if (!seats) return;
+      seats = seats.map((p) => (p.id === message.id ? { id: '', name: 'Computer' } : p));
+      changed();
+    },
+    reseat(message) {
+      if (!seats) return;
+      seats = seats.map((p) => (p.id === message.from ? { ...p, id: message.to } : p));
+      changed();
+    },
+    end() {
+      paused = true;
+      clearTimeout(computerTimer);
+      if (seats) render();
+    },
+  });
+  if (!room) reset();
 </script>
 
 <style>
   .back {
     margin-top: 1.5rem;
     font-size: 0.9rem;
+  }
+
+  :global(html[data-room]) .back,
+  :global(html[data-room]) h1,
+  :global(html[data-room]) .stats,
+  :global(html[data-room]) .note,
+  :global(html[data-room]) .site-header,
+  :global(html[data-room]) .site-footer { display: none; }
+
+  .room-setup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .room-choices {
+    display: flex;
+    gap: 0.5rem;
   }
 
   .controls {
@@ -414,11 +651,11 @@ const sides = [
       opacity 0.2s ease;
   }
 
-  .side[data-side='0'] .hand {
+  .side[data-row='0'] .hand {
     touch-action: none; /* lets a finger drag the hand instead of scrolling */
   }
 
-  .side[data-side='1'] .hand :global(.hand-svg) {
+  .side[data-row='1'] .hand :global(.hand-svg) {
     rotate: 180deg;
   }
 

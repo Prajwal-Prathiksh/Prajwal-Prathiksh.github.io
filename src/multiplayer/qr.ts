@@ -1,5 +1,5 @@
-// QR codes for Chowka Bhara invites: drawing them as SVG and reading them from
-// the camera. Used by the online and nearby lobby (src/games/chowka-bhara/online-lobby.ts).
+// QR codes for room invites: drawing them as SVG and reading them from
+// the camera. Used by the room session (src/multiplayer/room.ts).
 //
 // Drawing uses lean-qr. Reading uses the browser's BarcodeDetector where it
 // exists (Chrome on Android) and jsQR everywhere else, including Safari on

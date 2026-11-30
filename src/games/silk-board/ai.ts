@@ -41,6 +41,16 @@ export interface ComputerOptions {
   params?: EvalParams;
   /** Value noise on every judgement (Easy's, or exploration in training); defaults by level. */
   noise?: number;
+  /** Hard only: false rates every option with the network instead of shortlisting with Medium's evaluator (for comparisons). */
+  screen?: boolean;
+  /** Hard only: options the shortlist keeps for the network (default 5). */
+  shortlist?: number;
+  /**
+   * Hard only: true searches offers with the shortlisting evaluator and confirms them with the
+   * network. Off by default: most of the network's edge over Medium is in which trades it offers,
+   * and an offer search run by Medium's evaluator finds Medium's trades.
+   */
+  screenOffers?: boolean;
 }
 
 /**
@@ -52,9 +62,12 @@ export function makeComputers(level: Level, players: number, opts: ComputerOptio
   const judge: Judge = level === 'hard' && opts.model
     ? netJudge(opts.model, (s) => roundsLeft(s, now))
     : evaluatorJudge(opts.params ?? MEDIUM, () => now);
+  const hard = level === 'hard' && !!opts.model;
   const o = {
     judge, now: 0, memory: newMemory(players), margin: 0.002, tradeMargin: 0.01,
     offers: level !== 'easy', noise: opts.noise ?? (level === 'easy' ? 0.04 : 0), random: opts.random ?? Math.random,
+    screen: hard && opts.screen !== false ? evaluatorJudge(opts.params ?? MEDIUM, () => now) : null,
+    shortlist: opts.shortlist ?? 5, screenOffers: opts.screenOffers ?? false,
   };
   return (s, p, clock) => { now = clock; o.now = clock; return decide(s, p, o); };
 }

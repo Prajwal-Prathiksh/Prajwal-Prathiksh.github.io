@@ -13,9 +13,10 @@
 //      winning, as the TD(λ) return worked back from the outcome through the network's own
 //      judgements of later positions. The outcome is the winner, or for a game stopped at the
 //      turn cap a softmax over net worth.
-//   3. Fit. Minibatch Adam on the cross-entropy between the softmax of the strengths (Medium's
-//      logit plus the network's correction) and the targets, plus an L2 penalty on the
-//      correction (`--anchor`), over the last few rounds' positions.
+//   3. Fit. Every worker runs minibatch Adam over the positions it recorded in the last
+//      `--window` rounds, all at once on the same shared weights: the cross-entropy between the
+//      softmax of the strengths (Medium's logit plus the network's correction) and the targets,
+//      plus an L2 penalty on the correction (`--anchor`).
 //   4. Check. Every `--check-every` rounds, Hard with the network plays Medium on part of the
 //      arena suite; the best network so far is written to `--output`.
 //
@@ -100,17 +101,48 @@ class Builder {
   }
 }
 
-// ---- Worker: play and record ----
+// ---- Worker: play, record and fit ----
+//
+// The network's weights and the optimiser's moments live in shared memory (SharedArrayBuffer)
+// that every worker reads and writes. Each worker keeps the positions it played in its own
+// store and fits on them; all workers fit at once without locks ("Hogwild": with sparse inputs
+// two workers rarely touch the same weights at the same moment, and when they do one update is
+// partly lost, which costs nothing measurable). No training data crosses between threads.
 
+/** The shared parameters: the network's layers, Adam's moments over all of them (w1, b1, w2, b2 in that order) and Adam's step count. */
+interface Shared {
+  hidden: number;
+  w1: Float32Array; b1: Float32Array; w2: Float32Array;
+  /** The output bias, as a one-element array so it can be shared. */
+  b2: Float32Array;
+  m: Float32Array; v: Float32Array;
+  step: Int32Array;
+}
+
+interface InitTask { kind: 'init'; shared: Shared }
 interface PlayTask {
   kind: 'play';
-  model: { hidden: number; w1: Float32Array; b1: Float32Array; w2: Float32Array; b2: number };
   seeds: number[]; distill: boolean; lambda: number; keep: number; explore: number; league: number; maxTurns: number;
+  /** The training round these games belong to; a worker keeps its positions from the last `window` rounds for fitting. */
+  round: number;
+  window: number;
 }
+interface FitTask { kind: 'fit'; rate: number; batchSize: number; anchor: number; epochs: number; seed: number }
 /** Games of Hard with the network (in `seat`) against Medium (every other seat), one per job. */
-interface CheckTask { kind: 'check'; model: PlayTask['model']; jobs: { setup: string; seed: number; seat: number }[]; maxTurns: number }
+interface CheckTask { kind: 'check'; jobs: { setup: string; seed: number; seat: number }[]; maxTurns: number }
+type Task = InitTask | PlayTask | FitTask | CheckTask;
 
-const asModel = (m: PlayTask['model']): NetModel => ({ inputs: m.w1.length / m.hidden, hidden: m.hidden, w1: m.w1, b1: m.b1, w2: m.w2, b2: m.b2, generation: 0, games: 0 });
+let shared: Shared | null = null;
+/** This worker's view of the shared network. */
+let net: NetModel | null = null;
+/** This worker's recent positions, one batch per play task, tagged with their round. */
+const store: { round: number; batch: Batch }[] = [];
+
+/** The shared network, with the output bias read fresh. */
+function live(): NetModel {
+  net!.b2 = shared!.b2[0];
+  return net!;
+}
 
 function seeded(seed: number) {
   let r = seed >>> 0 || 1;
@@ -135,8 +167,8 @@ function outcome(s: State, winner: number, capped: boolean): Float64Array {
   return z;
 }
 
-function play(task: PlayTask): Batch {
-  const model = asModel(task.model);
+function play(task: PlayTask): { games: number; turns: number; capped: number; stuck: number; positions: number } {
+  const model = live();
   const b = new Builder();
   const probs = new Float64Array(8);
   let games = 0, turns = 0, capped = 0, stuck = 0;
@@ -190,16 +222,18 @@ function play(task: PlayTask): Batch {
       alive.forEach((p, e) => { b.target[start + e] = total > 0 ? tgt[p] / total : 1 / alive.length; });
     }
   }
-  return {
+  store.push({ round: task.round, batch: {
     positions: b.positions, posStart: b.posStart.slice(0, b.positions), posCount: b.posCount.slice(0, b.positions),
     entryStart: b.entryStart.slice(0, b.entries), entryLen: b.entryLen.slice(0, b.entries), target: b.target.slice(0, b.entries), base: b.base.slice(0, b.entries),
     index: b.index.slice(0, b.inputs), value: b.value.slice(0, b.inputs), games, turns, capped, stuck, ms: performance.now() - t0,
-  };
+  } });
+  while (store.length && store[0].round <= task.round - task.window) store.shift();
+  return { games, turns, capped, stuck, positions: b.positions };
 }
 
 /** Hard with the network against Medium: for each job, 1 when Hard won, else 0, with the game's length and time. */
 function check(task: CheckTask): { setup: string; seed: number; seat: number; won: number; turns: number; ms: number }[] {
-  const model = asModel(task.model);
+  const model = live();
   return task.jobs.map(({ setup: name, seed, seat }) => {
     const setup = SUITE.find((x) => x.name === name)!;
     const n = setup.players;
@@ -211,17 +245,14 @@ function check(task: CheckTask): { setup: string; seed: number; seat: number; wo
   });
 }
 
-// ---- Main: fitting ----
-
-/** Adam state over all parameters, flattened in the order w1, b1, w2, b2. */
-interface Adam { m: Float32Array; v: Float32Array; t: number }
+// ---- Fitting (in every worker at once, on its own store) ----
 
 /**
  * One epoch of minibatch Adam over `batches`; returns the mean cross-entropy. For each position
  * the strengths of its entries go through a softmax; the gradient on an entry's strength is its
  * chance minus its target.
  */
-function fit(model: NetModel, adam: Adam, batches: Batch[], rate: number, batchSize: number, anchor: number, random: () => number): number {
+function fit(model: NetModel, sh: Shared, batches: Batch[], rate: number, batchSize: number, anchor: number, random: () => number): number {
   const H = model.hidden, N = model.inputs;
   const size = N * H + H + H + 1;
   const grad = new Float32Array(size);
@@ -235,6 +266,7 @@ function fit(model: NetModel, adam: Adam, batches: Batch[], rate: number, batchS
   const rows: number[] = [];
   for (let from = 0; from < order.length; from += batchSize) {
     const to = Math.min(order.length, from + batchSize);
+    model.b2 = sh.b2[0];
     for (let q = from; q < to; q++) {
       const [bi, p] = order[q];
       const b = batches[bi];
@@ -273,13 +305,15 @@ function fit(model: NetModel, adam: Adam, batches: Batch[], rate: number, batchS
     }
     // Adam, dense on the small layers and sparse on the first layer's touched rows (lazy updates:
     // rows not seen this step keep their moments, a standard shortcut for sparse inputs).
-    adam.t++;
-    const b1c = 1 - 0.9 ** adam.t, b2c = 1 - 0.999 ** adam.t, scale = 1 / (to - from);
+    // The step count is shared too, so bias correction follows the total number of updates.
+    const t = Atomics.add(sh.step, 0, 1) + 1;
+    const b1c = 1 - 0.9 ** t, b2c = 1 - 0.999 ** t, scale = 1 / (to - from);
+    const m = sh.m, v = sh.v;
     const step = (k: number, set: (d: number) => void) => {
       const g = grad[k] * scale;
-      adam.m[k] = 0.9 * adam.m[k] + 0.1 * g;
-      adam.v[k] = 0.999 * adam.v[k] + 0.001 * g * g;
-      set(rate * (adam.m[k] / b1c) / (Math.sqrt(adam.v[k] / b2c) + 1e-8));
+      m[k] = 0.9 * m[k] + 0.1 * g;
+      v[k] = 0.999 * v[k] + 0.001 * g * g;
+      set(rate * (m[k] / b1c) / (Math.sqrt(v[k] / b2c) + 1e-8));
       grad[k] = 0;
     };
     for (const i of rows) { for (let j = 0; j < H; j++) { const k = i * H + j; step(k, (d) => { model.w1[k] -= d; }); } touched[i] = 0; }
@@ -288,7 +322,7 @@ function fit(model: NetModel, adam: Adam, batches: Batch[], rate: number, batchS
       step(N * H + j, (d) => { model.b1[j] -= d; });
       step(N * H + H + j, (d) => { model.w2[j] -= d; });
     }
-    step(size - 1, (d) => { model.b2 -= d; });
+    step(size - 1, (d) => { sh.b2[0] -= d; });
   }
   return loss / Math.max(1, order.length);
 }
@@ -301,6 +335,8 @@ interface Checkpoint {
 }
 const b64 = (a: Float32Array) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
 const f32 = (s: string) => { const buf = Buffer.from(s, 'base64'); return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)); };
+/** A Float32Array of `n` zeros in shared memory. */
+const sharedF32 = (n: number) => new Float32Array(new SharedArrayBuffer(n * 4));
 
 async function main() {
   const args = new Map(process.argv.slice(2).map((arg) => {
@@ -313,62 +349,61 @@ async function main() {
   const keep = num('keep', 0.25), explore = num('explore', 0.004), league = num('league', 0.25), maxTurns = num('max-turns', 800);
   const checkEvery = num('check-every', 10), checkSeeds = num('check-seeds', 12);
   const output = args.get('output') ?? NET_FILE;
-  const workers = Math.max(1, Math.min(num('workers', availableParallelism() - 1), availableParallelism()));
+  const workers = Math.max(1, Math.min(num('workers', availableParallelism()), availableParallelism()));
   mkdirSync(CHECKPOINT_DIR, { recursive: true });
   mkdirSync(dirname(output), { recursive: true });
   const ckptFile = `${CHECKPOINT_DIR}/checkpoint.json`;
 
-  let model = newNet(hidden, 7);
+  let start = newNet(hidden, 7);
   let round = 0, best = -Infinity;
   const saved = existsSync(ckptFile) && !args.has('fresh') ? JSON.parse(readFileSync(ckptFile, 'utf8')) as Checkpoint : null;
-  if (saved && f32(saved.model.w1).length !== model.inputs * saved.hidden) console.log('The checkpoint is for a different input layout; starting over.');
+  if (saved && f32(saved.model.w1).length !== start.inputs * saved.hidden) console.log('The checkpoint is for a different input layout; starting over.');
   else if (saved) {
     const c = saved;
-    model = { ...newNet(c.hidden, 7), w1: f32(c.model.w1), b1: Float32Array.from(c.model.b1), w2: Float32Array.from(c.model.w2), b2: c.model.b2, generation: c.model.generation, games: c.model.games };
+    start = { ...newNet(c.hidden, 7), w1: f32(c.model.w1), b1: Float32Array.from(c.model.b1), w2: Float32Array.from(c.model.w2), b2: c.model.b2, generation: c.model.generation, games: c.model.games };
     round = c.round; best = c.best;
     console.log(`Resuming at round ${round} (best check ${best.toFixed(2)}).`);
   }
-  const size = model.inputs * model.hidden + 2 * model.hidden + 1;
-  const adam: Adam = { m: new Float32Array(size), v: new Float32Array(size), t: 0 };
-  const random = seeded(12345 + round);
+  // The network and Adam's moments in shared memory; every worker trains the same copy.
+  const H = start.hidden, N = start.inputs, size = N * H + 2 * H + 1;
+  const sh: Shared = {
+    hidden: H, w1: sharedF32(N * H), b1: sharedF32(H), w2: sharedF32(H), b2: sharedF32(1),
+    m: sharedF32(size), v: sharedF32(size), step: new Int32Array(new SharedArrayBuffer(4)),
+  };
+  sh.w1.set(start.w1); sh.b1.set(start.b1); sh.w2.set(start.w2); sh.b2[0] = start.b2;
+  const model: NetModel = { ...start, w1: sh.w1, b1: sh.b1, w2: sh.w2 };
   const pool = Array.from({ length: workers }, () => new Worker(new URL(import.meta.url)));
-  const run = <T,>(w: Worker, task: PlayTask | CheckTask) => new Promise<T>((done, fail) => {
+  const run = <T,>(w: Worker, task: Task) => new Promise<T>((done, fail) => {
     const onMessage = (r: T) => { w.off('error', fail); done(r); };
     w.once('message', onMessage); w.once('error', fail); w.postMessage(task);
   });
-  const recent: Batch[] = [];
+  const all = <T,>(task: (i: number) => Task) => Promise.all(pool.map((w, i) => run<T>(w, task(i))));
+  await all(() => ({ kind: 'init', shared: sh }));
   const checkSetups = ['classic-4', 'classic-2', 'classic-3', 'scarce-4', 'timed-20', 'odd-bank-5'];
   try {
-    // Rounds are pipelined: while the main thread fits round r, the workers already play round
-    // r + 1 with the weights from before that fit (a round behind, which self-play tolerates).
-    // A check round fits first and checks with the new weights before the next round starts.
-    const startPlay = (r: number) => {
-      const weights = { hidden: model.hidden, w1: model.w1, b1: model.b1, w2: model.w2, b2: model.b2 };
-      const per = Math.ceil(gamesPerRound / workers);
-      // postMessage copies the weights as it sends, so fitting afterwards cannot change them.
-      return Promise.all(pool.map((w, i) => run<Batch>(w, {
-        kind: 'play', model: weights, distill: r < distill, lambda, keep, explore, league, maxTurns,
-        seeds: Array.from({ length: per }, (_, k) => 1 + (r * 100_003 + i * per + k) * 7919),
-      })));
-    };
-    let pending: Promise<Batch[]> | null = round < rounds ? startPlay(round) : null;
-    let t0 = performance.now();
     for (; round < rounds; round++) {
       const warm = round < distill;
-      const batches = await pending!;
+      const t0 = performance.now();
+      // Games go out two at a time to whichever worker is free: game lengths vary a lot (a few
+      // reach the turn cap), and fixed shares would leave the round waiting on the unluckiest worker.
+      const seeds = Array.from({ length: gamesPerRound }, (_, k) => 1 + (round * 100_003 + k) * 7919);
+      const stats: ReturnType<typeof play>[] = [];
+      let next = 0;
+      await Promise.all(pool.map(async (w) => {
+        while (next < seeds.length) {
+          const chunk = seeds.slice(next, next + 2);
+          next += chunk.length;
+          stats.push(await run<ReturnType<typeof play>>(w, { kind: 'play', distill: warm, lambda, keep, explore, league, maxTurns, round, window, seeds: chunk }));
+        }
+      }));
       const tPlay = performance.now() - t0;
-      const checking = (round + 1) % checkEvery === 0;
-      pending = !checking && round + 1 < rounds ? startPlay(round + 1) : null;
-      t0 = performance.now();
-      recent.push(...batches);
-      while (recent.length > window * workers) recent.shift();
-      let loss = 0;
       const t1 = performance.now();
-      for (let e = 0; e < epochs; e++) loss = fit(model, adam, recent, rate, batchSize, anchor, random);
+      const fits = await all<{ loss: number; positions: number }>((i) => ({ kind: 'fit', rate, batchSize, anchor, epochs, seed: round * 977 + i }));
       const tFit = performance.now() - t1;
-      const games = batches.reduce((a, b) => a + b.games, 0), turns = batches.reduce((a, b) => a + b.turns, 0);
-      const stuck = batches.reduce((a, b) => a + b.stuck, 0);
-      const capped = batches.reduce((a, b) => a + b.capped, 0), positions = batches.reduce((a, b) => a + b.positions, 0);
+      const loss = fits.reduce((a, f) => a + f.loss * f.positions, 0) / Math.max(1, fits.reduce((a, f) => a + f.positions, 0));
+      const games = stats.reduce((a, b) => a + b.games, 0), turns = stats.reduce((a, b) => a + b.turns, 0);
+      const stuck = stats.reduce((a, b) => a + b.stuck, 0);
+      const capped = stats.reduce((a, b) => a + b.capped, 0), positions = stats.reduce((a, b) => a + b.positions, 0);
       model.games += games;
       model.generation++;
       console.log(`round ${round + 1}${warm ? ' (warm-up)' : ''}: ${games} games, ${(turns / games).toFixed(0)} turns/game, ${capped} capped${stuck ? ` (${stuck} stuck in a turn)` : ''}, ${positions} positions; loss ${loss.toFixed(4)}; play ${(tPlay / 1000).toFixed(1)} s, fit ${(tFit / 1000).toFixed(1)} s`);
@@ -381,27 +416,25 @@ async function main() {
           for (let seat = 0; seat < SUITE.find((x) => x.name === setup)!.players; seat++) jobs.push({ setup, seed, seat });
         }
         const t2 = performance.now();
-        console.log(`  checking: ${jobs.length} games of Hard against Medium on ${workers} workers...`);
-        const weightsNow = { hidden: model.hidden, w1: model.w1, b1: model.b1, w2: model.w2, b2: model.b2 };
-        const results = (await Promise.all(pool.map((w, i) => run<ReturnType<typeof check>>(w, { kind: 'check', model: weightsNow, jobs: jobs.filter((_, k) => k % workers === i), maxTurns })))).flat();
+        const results = (await all<ReturnType<typeof check>>((i) => ({ kind: 'check', jobs: jobs.filter((_, k) => k % workers === i), maxTurns }))).flat();
         const slow = results.filter((r) => r.ms > 5000).sort((x, y) => y.ms - x.ms).slice(0, 5);
         for (const r of slow) console.log(`  slow check game: ${r.setup} seed ${r.seed} seat ${r.seat}, ${r.turns} turns, ${(r.ms / 1000).toFixed(1)} s`);
         const perSeed = new Map<string, number>();
         for (const r of results) perSeed.set(`${r.setup}:${r.seed}`, (perSeed.get(`${r.setup}:${r.seed}`) ?? 0) + r.won);
-        const all = [...perSeed.values()];
-        const mean = all.reduce((a, b) => a + b, 0) / all.length;
-        const sd = Math.sqrt(all.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, all.length - 1));
-        const margin = 1.96 * sd / Math.sqrt(all.length);
-        console.log(`  check vs medium: ${mean.toFixed(2)} ± ${margin.toFixed(2)} of an even share (${all.length} seeds, ${results.length} games, ${((performance.now() - t2) / 1000).toFixed(1)} s)`);
+        const scores = [...perSeed.values()];
+        const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
+        const sd = Math.sqrt(scores.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, scores.length - 1));
+        const margin = 1.96 * sd / Math.sqrt(scores.length);
+        console.log(`  check vs medium: ${mean.toFixed(2)} ± ${margin.toFixed(2)} of an even share (${scores.length} seeds, ${results.length} games, ${((performance.now() - t2) / 1000).toFixed(1)} s)`);
         model.metrics = { checkVsMedium: Number(mean.toFixed(3)), checkMargin: Number(margin.toFixed(3)), round: round + 1 };
         if (mean > best) {
           best = mean;
+          model.b2 = sh.b2[0];
           writeFileSync(output, JSON.stringify(packNet(model)) + '\n');
           console.log(`  best so far: written to ${output}`);
         }
       }
-      if (!pending && round + 1 < rounds) { pending = startPlay(round + 1); t0 = performance.now(); }
-      const ckpt: Checkpoint = { round: round + 1, best, hidden: model.hidden, model: { w1: b64(model.w1), b1: Array.from(model.b1), w2: Array.from(model.w2), b2: model.b2, generation: model.generation, games: model.games } };
+      const ckpt: Checkpoint = { round: round + 1, best, hidden: H, model: { w1: b64(sh.w1), b1: Array.from(sh.b1), w2: Array.from(sh.w2), b2: sh.b2[0], generation: model.generation, games: model.games } };
       writeFileSync(ckptFile, JSON.stringify(ckpt));
     }
   } finally {
@@ -410,7 +443,19 @@ async function main() {
 }
 
 if (!isMainThread) {
-  parentPort!.on('message', (task: PlayTask | CheckTask) => parentPort!.postMessage(task.kind === 'play' ? play(task) : check(task)));
+  parentPort!.on('message', (task: Task) => {
+    if (task.kind === 'init') {
+      shared = task.shared;
+      net = { inputs: shared.w1.length / shared.hidden, hidden: shared.hidden, w1: shared.w1, b1: shared.b1, w2: shared.w2, b2: shared.b2[0], generation: 0, games: 0 };
+      parentPort!.postMessage(true);
+    } else if (task.kind === 'play') parentPort!.postMessage(play(task));
+    else if (task.kind === 'fit') {
+      let loss = 0;
+      const batches = store.map((x) => x.batch);
+      for (let e = 0; e < task.epochs; e++) loss = fit(live(), shared!, batches, task.rate, task.batchSize, task.anchor, seeded(task.seed + e));
+      parentPort!.postMessage({ loss, positions: batches.reduce((a, b) => a + b.positions, 0) });
+    } else parentPort!.postMessage(check(task));
+  });
 } else if (!process.env.SILK_NO_MAIN) {
   await main();
 }

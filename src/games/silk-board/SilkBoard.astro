@@ -27,6 +27,15 @@ import '@fontsource-variable/cinzel';
         <div class="section-head"><h2>Players</h2><button type="button" class="chip-btn" id="add-seat">+ Add player</button></div>
         <ol class="seats" id="seats"></ol>
       </section>
+      <section class="setup-section" id="level-section">
+        <h2>Computers play</h2>
+        <div class="pills" role="radiogroup" aria-label="How well the computers play">
+          <label><input type="radio" name="level" value="easy" /><span>Easy</span></label>
+          <label><input type="radio" name="level" value="medium" /><span>Medium</span></label>
+          <label><input type="radio" name="level" value="hard" checked /><span>Hard</span></label>
+        </div>
+        <p class="hint" id="level-hint"></p>
+      </section>
       <section class="setup-section">
         <h2>Game length</h2>
         <div class="pills" role="radiogroup" aria-label="Game length">
@@ -287,7 +296,8 @@ import '@fontsource-variable/cinzel';
     CLASSIC_BANK, act, bankLeft, toPlain, fromPlain, mortgageFee, taxDue, taxWorth, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
     type Action, type Rules, type State, type TradeSide,
   } from './rules';
-  import { makeComputers, randomAction } from './ai';
+  import { makeComputers, randomAction, type Level } from './ai';
+  import { unpackNet, type NetModel } from './net';
   import type { Policy } from './match';
   import { recordResult } from '../../shared/scores';
   import { iconUrl, shade } from './scene/board-face';
@@ -525,6 +535,18 @@ import '@fontsource-variable/cinzel';
   /** The table's height in CSS pixels: the overlays' insets are measured against it. */
   const tableHeight = () => $('game').getBoundingClientRect().height || innerHeight;
 
+  // ---- Computer level ----
+  // Hard judges with the trained network, a separate download (about 150 KB) fetched only when
+  // Hard is chosen; without it (offline before it was ever cached, or a file for other inputs)
+  // Hard plays like Medium.
+
+  const levelKey = 'silk-board:level';
+  let level: Level = 'hard';
+  try { const saved = localStorage.getItem(levelKey); if (saved === 'easy' || saved === 'medium' || saved === 'hard') level = saved; } catch { /* default */ }
+  let netLoad: Promise<NetModel | null> | null = null;
+  const loadNet = () => (netLoad ??= import('./data/net.json').then((m) => unpackNet(m.default)).catch(() => null));
+  if (level === 'hard') setTimeout(loadNet, 1500);
+
   // ---- Setup: a glass panel on the table; the chosen tokens wait on Majestic in 3D ----
 
   const seats: Seat[] = [
@@ -566,6 +588,7 @@ import '@fontsource-variable/cinzel';
       </li>`;
     }).join('');
     $<HTMLButtonElement>('add-seat').hidden = seated >= seats.length;
+    $('level-section').hidden = !seats.some((seat) => seat.kind === 'computer');
     previewTokens();
   }
 
@@ -586,6 +609,9 @@ import '@fontsource-variable/cinzel';
     bonus: `Landing in the park pays ${money(100)}.`,
     classic: `32 flats and 12 towers, as in the classic game. When they run out, nobody can build until someone sells.`,
     unlimited: 'The bank never runs out: build as much as you can afford.',
+    'level-easy': 'Casual: buys and builds sensibly, now and then misjudges a deal, and never offers trades.',
+    'level-medium': 'A sound game by the numbers: builds where rent pays, keeps cash for rent, trades to complete groups.',
+    'level-hard': 'Trained by playing itself across every setup: judges when to buy, bid, build and trade best.',
     custom: 'Your own stock. A scarce bank makes buildings a race; a tower gives four flats back to the bank.',
     'shortage-auction': 'Classic: when more players could build than the bank has buildings left, each of the last ones goes to the highest bidder.',
     'shortage-first': 'Whoever builds first gets the last flats and towers.',
@@ -597,6 +623,7 @@ import '@fontsource-variable/cinzel';
   function showHints() {
     const f = new FormData($<HTMLFormElement>('setup'));
     $('end-hint').textContent = HINTS[String(f.get('end'))];
+    $('level-hint').textContent = HINTS[`level-${f.get('level')}`];
     $('park-hint').textContent = HINTS[String(f.get('park'))];
     $('bank-hint').textContent = HINTS[String(f.get('bank'))];
     $('shortage-hint').textContent = HINTS[`shortage-${f.get('shortage')}`] + (f.get('bank') === 'unlimited' ? ' (An unlimited bank never runs short.)' : '');
@@ -637,7 +664,14 @@ import '@fontsource-variable/cinzel';
       renderSeats();
     } else if (field === 'token') { seats[i].token = input.value; renderSeats(); }
     else if (field === 'name') seats[i].name = input.value.trim() || `Player ${i + 1}`;
-    else showHints();
+    else {
+      if (field === 'level') {
+        level = input.value as Level;
+        try { localStorage.setItem(levelKey, level); } catch { /* not remembered */ }
+        if (level === 'hard') loadNet();
+      }
+      showHints();
+    }
   });
   $('add-seat').addEventListener('click', () => {
     const i = seats.findIndex((s) => s.kind === 'off');
@@ -655,6 +689,7 @@ import '@fontsource-variable/cinzel';
     renderSeats();
   });
   renderSeats();
+  document.querySelector<HTMLInputElement>(`#setup input[name="level"][value="${level}"]`)!.checked = true;
   showHints();
 
   /** Switches the table between setting up (the panel) and playing (the bar and the drawer). */
@@ -722,7 +757,7 @@ import '@fontsource-variable/cinzel';
    */
   async function beginPlay(run: boolean) {
     const id = ++gameId;
-    if (run) computers = makeComputers('medium', state.out.length);
+    if (run) computers = makeComputers(level, state.out.length, { model: level === 'hard' ? await loadNet() : null });
     busy = false;
     const t0 = performance.now();
     scene = await buildScene();

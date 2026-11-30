@@ -388,3 +388,32 @@ thread fits the last), which halves the time per round.
 | --- | --- |
 | 2 | 1.29 ± 0.17 |
 | 4 | 1.35 ± 0.19 |
+| 10, 20, 30 | 1.40 ± 0.14, 1.42 ± 0.14, 1.49 ± 0.14 (144 seeds each) |
+
+### 7. Shortlisting options for speed
+
+Hard spent most of its time rating every build, sale, mortgage and redemption, and searching
+offers at many prices, with the network (about 1 s per self-play game against 0.06 s for
+Medium). Medium's evaluator (about 1 µs a position) can shortlist options for the network
+(about 14 µs). With the round-30 network against Medium on four setups (classic 3 and 4
+players, scarce bank, timed 20 minutes), 30–45 seeds each:
+
+| Hard variant | Against Medium |
+| --- | --- |
+| Network rates every option | 1.35 ± 0.15 |
+| Shortlist of 5 owner actions; offers searched with Medium, confirmed by the network | 0.81 ± 0.11 |
+| Shortlist of 12; offers searched with Medium | 0.75 ± 0.11 |
+| Shortlist of 5 owner actions; offers searched with the network | 1.44 ± 0.16 |
+
+Most of the network's edge over Medium is in which trades it offers: an offer search run by
+Medium's evaluator finds Medium's trades, and confirming them with the network only filters
+them. Hard shortlists owner actions and searches offers with the network: 0.18 s per classic
+four-player game, 5.5 times faster than rating everything, and as strong.
+
+### 8. Training throughput
+
+Fitting moved from the main thread into every worker at once, on shared weights and shared Adam
+moments without locks ("Hogwild"), each worker fitting the positions it played: about 1 s a
+round instead of about 10. Games go to whichever worker is free, two at a time. A round of 240
+games across sampled setups now takes 7–11 s, almost all of it play (about 0.35 s per sampled
+game per thread; sampled setups run longer than classic ones).

@@ -10,8 +10,8 @@
 //   npm run silk-board:arena -- --a=medium --b=random [--seeds=60] [--only=classic-4,timed-20]
 //     [--max-turns=1200] [--workers=N] [--seed=1]
 //
-// Engines: random, easy, medium, hard (the shipped network, or Medium without one) and
-// net:<file> (Hard with that network).
+// Engines: random, easy, medium, hard (the shipped network, or Medium without one),
+// net:<file> (Hard with that network) and netfull:<file> (the same without Medium's shortlist).
 // SILK_NO_MAIN=1 lets another script import this module without running a match.
 
 import { readFileSync } from 'node:fs';
@@ -30,10 +30,15 @@ type Engine = (players: number, random: () => number) => Policy;
 export function engine(spec: string): Engine {
   if (spec === 'random') return (_, random) => (s, p) => randomAction(s, p, random);
   if (spec === 'easy' || spec === 'medium' || spec === 'hard') return (players, random) => makeComputers(spec as Level, players, { random });
-  if (spec.startsWith('net:')) {
-    const model = unpackNet(JSON.parse(readFileSync(spec.slice(4), 'utf8')));
-    if (!model) throw new Error(`${spec.slice(4)} is not a network for the current inputs`);
-    return (players, random) => makeComputers('hard', players, { random, model });
+  // net:<file> is Hard with that network; netfull:<file> rates every option with the network, without Medium's shortlist.
+  // net/K:<file> shortlists K owner actions (default 5); netscreen/K:<file> also searches offers with the shortlisting evaluator.
+  const named = /^(net|netfull|netscreen)(?:\/(\d+))?:(.+)$/.exec(spec);
+  if (named) {
+    const [, kind, k, file] = named;
+    const model = unpackNet(JSON.parse(readFileSync(file, 'utf8')));
+    if (!model) throw new Error(`${file} is not a network for the current inputs`);
+    const opts = { model, screen: kind !== 'netfull', shortlist: k ? Number(k) : 5, screenOffers: kind === 'netscreen' };
+    return (players, random) => makeComputers('hard', players, { random, ...opts });
   }
   throw new Error(`unknown engine ${spec}`);
 }

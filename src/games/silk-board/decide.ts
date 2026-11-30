@@ -44,7 +44,22 @@ export interface DecideOptions {
   /** Spread of random noise added to each option's value (Easy); 0 for none. */
   noise: number;
   random: () => number;
+  /**
+   * A cheap judge that shortlists options before `judge` rates them, or null to rate every
+   * option with `judge`. Hard screens with Medium's evaluator (about 1 µs a position against
+   * about 14 µs for the network): its network is a correction to that evaluator, so the
+   * evaluator's best few owner actions almost always include the network's best (Hard with a
+   * shortlist of five plays as well as rating every option).
+   */
+  screen: Judge | null;
+  /** Options the screen keeps for `judge` to rate. */
+  shortlist: number;
+  /** Whether offers are searched with the screen (and confirmed with `judge`) or with `judge` alone. */
+  screenOffers: boolean;
 }
+
+/** The same options judged by the screen, without noise: for shortlisting. */
+const screened = (o: DecideOptions): DecideOptions => ({ ...o, judge: o.screen!, noise: 0, screen: null });
 
 const ROLL: Action = { type: 'roll' };
 const END: Action = { type: 'end-turn' };
@@ -99,7 +114,7 @@ export function decide(s: State, p: number, o: DecideOptions): Action {
       if (manage) return manage;
       if (o.offers && !o.memory.offeredThisTurn[p]) {
         o.memory.offeredThisTurn[p] = 1;
-        const offer = bestOffer(s, p, o);
+        const offer = o.screen && o.screenOffers ? confirmOffer(s, p, bestOffer(s, p, screened(o)), o) : bestOffer(s, p, o);
         if (offer) return offer;
       }
       return END;
@@ -110,18 +125,24 @@ export function decide(s: State, p: number, o: DecideOptions): Action {
 
 /** The owner action that raises `p`'s chance the most, by at least the margin; null to stop. */
 function improve(s: State, p: number, o: DecideOptions): Action | null {
-  let bestValue = value(s, p, o) + o.margin, best: Action | null = null;
+  let candidates: Action[] = [];
   for (let i = 0; i < N_SPACES; i++) {
     if (s.owner[i] !== p) continue;
-    const options: [boolean, Action['type']][] = [
-      [canBuild(s, p, i), 'build'], [canSell(s, p, i), 'sell'], [canMortgage(s, p, i), 'mortgage'], [canUnmortgage(s, p, i), 'unmortgage'],
-    ];
-    for (const [ok, type] of options) {
-      if (!ok) continue;
-      const action = { type, space: i } as Action;
-      const v = type === 'build' ? buildValue(s, p, i, o) : tryAction(s, p, action, o);
-      if (v > bestValue) { bestValue = v; best = action; }
-    }
+    if (canBuild(s, p, i)) candidates.push({ type: 'build', space: i });
+    if (canSell(s, p, i)) candidates.push({ type: 'sell', space: i });
+    if (canMortgage(s, p, i)) candidates.push({ type: 'mortgage', space: i });
+    if (canUnmortgage(s, p, i)) candidates.push({ type: 'unmortgage', space: i });
+  }
+  const rate = (a: Action, by: DecideOptions) => (a.type === 'build' ? buildValue(s, p, a.space, by) : tryAction(s, p, a, by));
+  if (o.screen && candidates.length > o.shortlist) {
+    const so = screened(o);
+    const scored = candidates.map((a) => [rate(a, so), a] as const).sort((x, y) => y[0] - x[0]);
+    candidates = scored.slice(0, o.shortlist).map(([, a]) => a);
+  }
+  let bestValue = value(s, p, o) + o.margin, best: Action | null = null;
+  for (const action of candidates) {
+    const v = rate(action, o);
+    if (v > bestValue) { bestValue = v; best = action; }
   }
   // A build that starts a shortage auction is tried once a turn: if the player then lets the
   // building go, trying again would start the same auction forever.
@@ -265,6 +286,18 @@ function tradeValues(s: State, p: number, q: number, give: number[], take: numbe
  * groups, or a lone property, with the cash found by bisection that leaves the partner just over
  * the trade margin (by `p`'s judge of their view). Null when no offer gains `p` the margin.
  */
+/**
+ * An offer found with the screen, kept only if `o.judge` agrees: it must gain the proposer the
+ * trade margin and leave the partner at least half of it.
+ */
+function confirmOffer(s: State, p: number, offer: Action | null, o: DecideOptions): Action | null {
+  if (!offer || offer.type !== 'propose') return null;
+  const before = Float64Array.from(o.judge(s, chances).subarray(0, s.out.length));
+  const after = tradeValues(s, p, offer.to, offer.give.spaces, offer.take.spaces, offer.give.cash - offer.take.cash, o);
+  if (!after) return null;
+  return after[0] - before[p] >= o.tradeMargin && after[1] - before[offer.to] >= o.tradeMargin / 2 ? offer : null;
+}
+
 function bestOffer(s: State, p: number, o: DecideOptions): Action | null {
   const base = o.judge(s, chances);
   const baseP = base[p];

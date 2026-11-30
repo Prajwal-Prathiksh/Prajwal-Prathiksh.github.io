@@ -535,3 +535,10 @@ head-to-head: two players on the same 96 fresh seeds 1.04 ± 0.13 (round 1421 ha
 over the six check setups 1.31 ± 0.12 (four players 1.56, scarce bank 1.53, timed 20 minutes
 1.27, held-out odd bank 1.81, two players 1.08; three players 0.94 ± 0.26, level within noise).
 Stronger in larger games without losing one-on-one: it ships.
+
+Continuing with round 1542 in the pool. Round 1661 against round 1542: 1.01 ± 0.09 over the six
+setups and 1.00 ± 0.12 for two players, level. Round 1802 against round 1542: 1.21 ± 0.11 over
+the six setups (four players 1.31, scarce bank 1.53, held-out odd bank 1.47), two players on 96
+fresh seeds 1.16 ± 0.14, and three players, which came out 0.81 in the six-setup run, 1.08 ±
+0.15 on 96 fresh seeds (held-out timed three players 0.99 ± 0.15). Better overall and one-on-one,
+level with three: it ships.

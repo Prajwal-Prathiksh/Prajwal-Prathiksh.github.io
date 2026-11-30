@@ -511,3 +511,10 @@ pool of shipped networks.
 
 Round 1040 (check 1.62 ± 0.09) against round 960, head-to-head: 1.03 ± 0.09, level in every
 setup. Not shipped: a high check alone is noise until a head-to-head confirms it.
+
+Round 1100 (check 1.64 ± 0.10) against round 960, head-to-head: 1.16 ± 0.10 over the six check
+setups, but mixed: three players 1.29, scarce bank 1.31, held-out odd bank with five players
+1.56, timed 20 minutes 1.13, while two players came out 0.90 ± 0.15. On 96 fresh seeds of the
+classic setups: four players 1.27 ± 0.24, two players 0.88 ± 0.12. Stronger in games of three
+or more and weaker one-on-one, a trade rather than a clear gain, so round 960 stays shipped;
+the round-1100 network is kept for comparison.

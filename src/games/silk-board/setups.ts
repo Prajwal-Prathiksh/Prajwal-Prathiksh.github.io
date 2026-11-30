@@ -28,18 +28,21 @@ export const SUITE: Setup[] = [
   v('timed-37-3', 3, { end: { kind: 'time', minutes: 37 }, park: 'pot', bankruptToBank: 'return' }, true),
 ];
 
+/** Default relative weights of two to six players in `sampleSetup`. */
+export const PLAYER_WEIGHTS: readonly number[] = [2, 3, 4, 2, 1.5];
+
 /**
  * A random setup from everything setup offers, weighted towards common games: three or four
- * players and classic rules are the most likely, timed games last 10 to 90 minutes, and custom
- * banks hold any stock the board allows.
+ * players (or `playerWeights`, for two to six players) and classic rules are the most likely,
+ * timed games last 10 to 90 minutes, and custom banks hold any stock the board allows.
  */
-export function sampleSetup(random: () => number): Setup {
+export function sampleSetup(random: () => number, playerWeights: readonly number[] = PLAYER_WEIGHTS): Setup {
   const pick = <T,>(items: T[], weights: number[]) => {
     let r = random() * weights.reduce((a, b) => a + b, 0);
     for (let k = 0; k < items.length; k++) if ((r -= weights[k]) < 0) return items[k];
     return items[items.length - 1];
   };
-  const players = pick([2, 3, 4, 5, 6], [2, 3, 4, 2, 1.5]);
+  const players = pick([2, 3, 4, 5, 6], [...playerWeights]);
   const bankKind = pick(['classic', 'unlimited', 'custom'], [6, 2, 2]);
   const bank: Rules['bank'] = bankKind === 'classic' ? { flats: BANK_FLATS, towers: BANK_TOWERS }
     : bankKind === 'unlimited' ? { flats: null, towers: null }

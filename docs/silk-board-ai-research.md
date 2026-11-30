@@ -518,3 +518,14 @@ setups, but mixed: three players 1.29, scarce bank 1.31, held-out odd bank with 
 classic setups: four players 1.27 ± 0.24, two players 0.88 ± 0.12. Stronger in games of three
 or more and weaker one-on-one, a trade rather than a clear gain, so round 960 stays shipped;
 the round-1100 network is kept for comparison.
+
+### 13. Later league networks trade one-on-one strength for larger games
+
+The run's weights at round 1421 against round 960, head-to-head: 1.15 ± 0.10 over the six check
+setups (four players 1.41, scarce bank 1.33, held-out odd bank 1.28), but on 96 fresh seeds two
+players 0.81 ± 0.16, the same pattern as round 1100. Two-player games are about 16% of the
+sampled setups, and between two strong networks they often reach the turn cap (a quarter of
+them, at about 450 turns), so the network learns little about playing one-on-one. Training
+continues from the round-1421 weights with two players at about 30% of the setups
+(`--players=4.5:3:4:2:1.5`); candidates are now exported and judged head-to-head, two-player
+games included, rather than written by the check.

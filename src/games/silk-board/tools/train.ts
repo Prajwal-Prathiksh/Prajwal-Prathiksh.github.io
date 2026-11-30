@@ -30,6 +30,7 @@
 //     [--explore=0.004] [--league=0.25] [--distill=0] [--check-every=10] [--check-seeds=12]
 //     [--workers=N] [--max-turns=800] [--output=src/games/silk-board/data/net.json] [--fresh]
 //     [--from=<network file>] [--best=<score>] [--pool=0] [--pool-files=a.json,b.json] [--snapshot-every=25]
+//     [--players=2:3:4:2:1.5] (relative weights of two to six players)
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -40,7 +41,7 @@ import { MEDIUM, evaluate } from '../evaluate';
 import { MAX_ACTIVE, baseLogit, encodeView, prepare } from '../features';
 import { playMatch, type Policy } from '../match';
 import { NET_FILE, chances, forward, newNet, packNet, unpackNet, type NetModel } from '../net';
-import { SUITE, sampleSetup } from '../setups';
+import { PLAYER_WEIGHTS, SUITE, sampleSetup } from '../setups';
 import { netWorth, type State } from '../rules';
 
 const CHECKPOINT_DIR = '.training/silk-board';
@@ -130,6 +131,8 @@ interface PlayTask {
   seeds: number[]; distill: boolean; lambda: number; keep: number; explore: number; league: number; maxTurns: number;
   /** Share of games in which one seat plays with a frozen network from the pool. */
   pool: number;
+  /** Relative weights of two to six players in the sampled setups. */
+  players: number[];
   /** The training round these games belong to; a worker keeps its positions from the last `window` rounds for fitting. */
   round: number;
   window: number;
@@ -184,7 +187,7 @@ function play(task: PlayTask): { games: number; turns: number; capped: number; s
   const t0 = performance.now();
   for (const seed of task.seeds) {
     const random = seeded(seed);
-    const setup = sampleSetup(random);
+    const setup = sampleSetup(random, task.players);
     const n = setup.players;
     const hard = makeComputers('hard', n, { random, model, noise: task.explore });
     const medium = makeComputers('medium', n, { random, noise: task.distill ? task.explore * 3 : 0 });
@@ -362,6 +365,8 @@ async function main() {
   const keep = num('keep', 0.25), explore = num('explore', 0.004), league = num('league', 0.25), maxTurns = num('max-turns', 800);
   const checkEvery = num('check-every', 10), checkSeeds = num('check-seeds', 12);
   const poolShare = num('pool', 0), snapshotEvery = num('snapshot-every', 25), poolSize = 8;
+  const players = args.has('players') ? args.get('players')!.split(':').map(Number) : [...PLAYER_WEIGHTS];
+  if (players.length !== 5 || players.some((w) => !(w >= 0))) throw new Error('--players takes five weights, for two to six players, as 2:3:4:2:1.5');
   const output = args.get('output') ?? NET_FILE;
   const workers = Math.max(1, Math.min(num('workers', availableParallelism()), availableParallelism()));
   mkdirSync(CHECKPOINT_DIR, { recursive: true });
@@ -442,7 +447,7 @@ async function main() {
         while (next < seeds.length) {
           const chunk = seeds.slice(next, next + 2);
           next += chunk.length;
-          stats.push(await run<ReturnType<typeof play>>(w, { kind: 'play', distill: warm, lambda, keep, explore, league, pool: poolShare, maxTurns, round, window, seeds: chunk }));
+          stats.push(await run<ReturnType<typeof play>>(w, { kind: 'play', distill: warm, lambda, keep, explore, league, pool: poolShare, players, maxTurns, round, window, seeds: chunk }));
         }
       }));
       const tPlay = performance.now() - t0;

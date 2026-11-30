@@ -374,6 +374,19 @@ async function main() {
     start = { ...loaded, generation: start.generation, games: start.games };
     console.log(`Weights from ${from}.`);
   }
+  // An explicit --hidden larger than the loaded network's widens it without changing what it
+  // computes: the old units are copied, the new ones get small random input weights and zero
+  // output weights, so they start silent and training gives them a use.
+  if (args.has('hidden') && hidden > start.hidden) {
+    const wide = newNet(hidden, 11);
+    const Hs = start.hidden;
+    for (let i = 0; i < start.inputs; i++) for (let j = 0; j < Hs; j++) wide.w1[i * hidden + j] = start.w1[i * Hs + j];
+    wide.b1.set(start.b1);
+    wide.w2.fill(0);
+    wide.w2.set(start.w2);
+    console.log(`Widened from ${Hs} to ${hidden} hidden units.`);
+    start = { ...wide, b2: start.b2, generation: start.generation, games: start.games };
+  }
   // The network and Adam's moments in shared memory; every worker trains the same copy.
   const H = start.hidden, N = start.inputs, size = N * H + 2 * H + 1;
   const sh: Shared = {

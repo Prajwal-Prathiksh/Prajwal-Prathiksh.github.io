@@ -417,3 +417,71 @@ moments without locks ("Hogwild"), each worker fitting the positions it played: 
 round instead of about 10. Games go to whichever worker is free, two at a time. A round of 240
 games across sampled setups now takes 7–11 s, almost all of it play (about 0.35 s per sampled
 game per thread; sampled setups run longer than classic ones).
+
+### 9. Overnight run: a peak, then drift
+
+Continuing from round 39 (rate 0.001, a Medium seat in a quarter of the games), checks against
+Medium every 20 rounds, 144 seeds each:
+
+| Round | 40 | 60 | 80 | 100 | 120 | 140 | 160 | 180 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Score | 1.58 | 1.51 | 1.46 | **1.60** | 1.47 | 1.48 | 1.41 | 1.30 |
+
+(± 0.13–0.15 each.) After round 100 the network drifted: it kept improving against copies of
+itself while losing ground against Medium. The round-100 network ships. Training resumed from it
+(`--from`) with rate 0.0003 and a Medium seat in half of the games, so the network meets a style
+other than its own more often.
+
+### 10. A lower rate holds, then plateaus
+
+From the round-100 network, rate 0.0003, a Medium seat in half of the games, checks every 20
+rounds (144 seeds):
+
+| Round | 200 | 220 | 240 | 260 | 280 | 300 | 320 | 340 | 360 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Score | 1.60 | 1.62 | 1.56 | **1.65** | 1.64 | 1.53 | 1.56 | 1.63 | 1.51 |
+
+No drift this time, but no gain after round 260 either. The round-260 network ships. Next: the
+network may be too small for every setup at once (64 hidden units), so it was widened to 128
+without changing what it computes (old units copied, new ones with zero output weights), and
+training continued from it with checks on 48 seeds per setup (about ±0.10).
+
+The best of many noisy checks overstates the network it picks. Re-measured in the arena on fresh
+seeds (32–48 per setup), the round-260 network scores 1.45 ± 0.12 against Medium, not 1.65:
+classic 4 / 2 / 3 players 1.53 / 1.63 / 1.38, scarce bank 1.69, timed 20 minutes 1.23,
+held-out odd bank with 5 players 1.34. The widened network's first 48-seed check (round 380)
+was 1.47 ± 0.10, level with it. Training continues with the bar for writing a new network
+reset to the honest figure (`--best=1.45`); a network that beats it is re-measured in the arena
+before it ships.
+
+### 11. The wider network, and two-step plans (no gain from either)
+
+The widened network's 48-seed checks from round 380 to 440: 1.47, 1.47, 1.40, 1.37 (± 0.10),
+level with or below the round-260 network's honest 1.45. Doubling the hidden layer did not lift
+the plateau.
+
+A one-step search never mortgages a lone property to pay for a flat on a whole group, since the
+mortgage alone loses rent. Two-step plans (mortgage, then build, judged together) made no
+difference, 48 seeds per setup on the six check setups: Hard with plans 1.45 ± 0.12 against
+Medium (the same as without), and Medium with plans against plain Medium 1.01 ± 0.05. They
+were removed.
+
+Allowing one offer per partner per turn, instead of one offer a turn, made no difference either:
+1.42 ± 0.11 against Medium on the same seeds (1.45 with one). Reverted.
+
+### 12. League training
+
+Self-play against copies of itself and Medium had plateaued around 1.45. League seats (as in
+AlphaStar's league) add frozen earlier networks as opponents: a pool seeded with the round-100
+and round-260 networks plus a snapshot every 25 rounds (the last eight kept), one league seat in
+half of the games, a Medium seat in 30%, rate 0.0003, starting from the round-260 network.
+
+| Round | 480 | 500 |
+| --- | --- | --- |
+| Check against Medium (288 seeds) | 1.61 ± 0.10 | 1.57 ± 0.10 |
+
+Re-measured in the arena on fresh seeds, the round-480 network scores 1.53 ± 0.11 against
+Medium (classic 4 / 2 / 3 players 1.72 / 1.50 / 1.31, scarce bank 1.63, timed 20 minutes 1.34,
+held-out odd bank 1.69), and head-to-head, one seat against the round-260 network in every other
+seat, 1.27 ± 0.11 (scarce bank 1.69, classic 4 and 2 players 1.38 each; the other three level
+or better within noise). It ships.

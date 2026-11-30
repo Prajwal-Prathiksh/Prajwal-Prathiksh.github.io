@@ -5,7 +5,9 @@
 //
 //   1. Play. Worker threads play games, each in a setup drawn by `sampleSetup`. Every seat is
 //      Hard with the network being trained, except that in a share of games (`--league`) one
-//      seat is Medium, so the network keeps meeting a style other than its own. Decisions get a
+//      seat is Medium, and in a share (`--pool`) one seat is a frozen earlier network from a
+//      league pool (`--pool-files`, plus a snapshot every `--snapshot-every` rounds, the last
+//      eight kept), so the network keeps meeting styles other than its current own. Decisions get a
 //      little value noise (`--explore`) so play does not repeat itself. Optional warm-up rounds
 //      (`--distill`) play Medium in every seat and fit the network to Medium's judgement.
 //   2. Record. At a share of decision points (`--keep`, and always at the end of a turn) the
@@ -27,7 +29,7 @@
 //     [--rate=0.001] [--anchor=0.02] [--batch=128] [--epochs=1] [--window=3] [--keep=0.25]
 //     [--explore=0.004] [--league=0.25] [--distill=0] [--check-every=10] [--check-seeds=12]
 //     [--workers=N] [--max-turns=800] [--output=src/games/silk-board/data/net.json] [--fresh]
-//     [--from=<network file>]
+//     [--from=<network file>] [--best=<score>] [--pool=0] [--pool-files=a.json,b.json] [--snapshot-every=25]
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -121,9 +123,13 @@ interface Shared {
 }
 
 interface InitTask { kind: 'init'; shared: Shared }
+/** The frozen networks league seats play with; replaces the worker's whole pool. */
+interface PoolTask { kind: 'pool'; nets: { hidden: number; w1: Float32Array; b1: Float32Array; w2: Float32Array; b2: number }[] }
 interface PlayTask {
   kind: 'play';
   seeds: number[]; distill: boolean; lambda: number; keep: number; explore: number; league: number; maxTurns: number;
+  /** Share of games in which one seat plays with a frozen network from the pool. */
+  pool: number;
   /** The training round these games belong to; a worker keeps its positions from the last `window` rounds for fitting. */
   round: number;
   window: number;
@@ -131,11 +137,13 @@ interface PlayTask {
 interface FitTask { kind: 'fit'; rate: number; batchSize: number; anchor: number; epochs: number; seed: number }
 /** Games of Hard with the network (in `seat`) against Medium (every other seat), one per job. */
 interface CheckTask { kind: 'check'; jobs: { setup: string; seed: number; seat: number }[]; maxTurns: number }
-type Task = InitTask | PlayTask | FitTask | CheckTask;
+type Task = InitTask | PoolTask | PlayTask | FitTask | CheckTask;
 
 let shared: Shared | null = null;
 /** This worker's view of the shared network. */
 let net: NetModel | null = null;
+/** Frozen networks from earlier in training, for league seats. */
+let pool: NetModel[] = [];
 /** This worker's recent positions, one batch per play task, tagged with their round. */
 const store: { round: number; batch: Batch }[] = [];
 
@@ -181,6 +189,10 @@ function play(task: PlayTask): { games: number; turns: number; capped: number; s
     const hard = makeComputers('hard', n, { random, model, noise: task.explore });
     const medium = makeComputers('medium', n, { random, noise: task.distill ? task.explore * 3 : 0 });
     const odd = !task.distill && random() < task.league ? Math.floor(random() * n) : -1;
+    // A league seat: an earlier network, so the current one cannot win by beating only itself.
+    let frozen = -1;
+    if (!task.distill && pool.length && n > 1 && random() < task.pool) do frozen = Math.floor(random() * n); while (frozen === odd);
+    const past = frozen >= 0 ? makeComputers('hard', n, { random, model: pool[Math.floor(random() * pool.length)] }) : null;
     // Positions recorded this game, with the judgement each target starts from.
     const game: { pos: number; v: Float64Array; alive: number[] }[] = [];
     let clock = 0;
@@ -195,7 +207,7 @@ function play(task: PlayTask): { games: number; turns: number; capped: number; s
     const seat = (k: number): Policy => (s, p, now) => {
       clock = now;
       if (random() < task.keep) record(s);
-      return (task.distill || k === odd ? medium : hard)(s, p, now);
+      return (k === frozen ? past! : task.distill || k === odd ? medium : hard)(s, p, now);
     };
     const result = playMatch(Array.from({ length: n }, (_, k) => seat(k)), setup.rules, seed, {
       maxTurns: task.maxTurns, onTurn: (s) => { if (s.phase !== 'over') record(s); },
@@ -349,6 +361,7 @@ async function main() {
   const lambda = num('lambda', 0.8), rate = num('rate', 0.001), batchSize = num('batch', 128), epochs = num('epochs', 1), window = num('window', 3);
   const keep = num('keep', 0.25), explore = num('explore', 0.004), league = num('league', 0.25), maxTurns = num('max-turns', 800);
   const checkEvery = num('check-every', 10), checkSeeds = num('check-seeds', 12);
+  const poolShare = num('pool', 0), snapshotEvery = num('snapshot-every', 25), poolSize = 8;
   const output = args.get('output') ?? NET_FILE;
   const workers = Math.max(1, Math.min(num('workers', availableParallelism()), availableParallelism()));
   mkdirSync(CHECKPOINT_DIR, { recursive: true });
@@ -365,6 +378,10 @@ async function main() {
     round = c.round; best = c.best;
     console.log(`Resuming at round ${round} (best check ${best.toFixed(2)}).`);
   }
+  // --best=<score> resets the score a check must beat to write --output: the best of many noisy
+  // checks overstates that network, so after re-measuring it in the arena the bar is set to the
+  // honest figure.
+  if (args.has('best')) best = num('best', best);
   // --from=<network file> continues from a saved network (such as the best one so far) instead
   // of the checkpoint's latest weights, keeping the checkpoint's round count and best score.
   const from = args.get('from');
@@ -402,6 +419,15 @@ async function main() {
   });
   const all = <T,>(task: (i: number) => Task) => Promise.all(pool.map((w, i) => run<T>(w, task(i))));
   await all(() => ({ kind: 'init', shared: sh }));
+  // The league pool: networks given with --pool-files, then a snapshot every --snapshot-every rounds.
+  const poolNets: PoolTask['nets'] = [];
+  for (const file of (args.get('pool-files') ?? '').split(',').filter(Boolean)) {
+    const m = unpackNet(JSON.parse(readFileSync(file, 'utf8')));
+    if (!m) throw new Error(`${file} is not a network for the current inputs`);
+    poolNets.push({ hidden: m.hidden, w1: m.w1, b1: m.b1, w2: m.w2, b2: m.b2 });
+  }
+  const sendPool = () => all(() => ({ kind: 'pool', nets: poolNets }));
+  if (poolNets.length) await sendPool();
   const checkSetups = ['classic-4', 'classic-2', 'classic-3', 'scarce-4', 'timed-20', 'odd-bank-5'];
   try {
     for (; round < rounds; round++) {
@@ -416,7 +442,7 @@ async function main() {
         while (next < seeds.length) {
           const chunk = seeds.slice(next, next + 2);
           next += chunk.length;
-          stats.push(await run<ReturnType<typeof play>>(w, { kind: 'play', distill: warm, lambda, keep, explore, league, maxTurns, round, window, seeds: chunk }));
+          stats.push(await run<ReturnType<typeof play>>(w, { kind: 'play', distill: warm, lambda, keep, explore, league, pool: poolShare, maxTurns, round, window, seeds: chunk }));
         }
       }));
       const tPlay = performance.now() - t0;
@@ -457,6 +483,11 @@ async function main() {
           console.log(`  best so far: written to ${output}`);
         }
       }
+      if (poolShare > 0 && (round + 1) % snapshotEvery === 0) {
+        poolNets.push({ hidden: H, w1: sh.w1.slice(), b1: sh.b1.slice(), w2: sh.w2.slice(), b2: sh.b2[0] });
+        while (poolNets.length > poolSize) poolNets.shift();
+        await sendPool();
+      }
       const ckpt: Checkpoint = { round: round + 1, best, hidden: H, model: { w1: b64(sh.w1), b1: Array.from(sh.b1), w2: Array.from(sh.w2), b2: sh.b2[0], generation: model.generation, games: model.games } };
       writeFileSync(ckptFile, JSON.stringify(ckpt));
     }
@@ -470,6 +501,9 @@ if (!isMainThread) {
     if (task.kind === 'init') {
       shared = task.shared;
       net = { inputs: shared.w1.length / shared.hidden, hidden: shared.hidden, w1: shared.w1, b1: shared.b1, w2: shared.w2, b2: shared.b2[0], generation: 0, games: 0 };
+      parentPort!.postMessage(true);
+    } else if (task.kind === 'pool') {
+      pool = task.nets.map((m) => ({ inputs: m.w1.length / m.hidden, hidden: m.hidden, w1: m.w1, b1: m.b1, w2: m.w2, b2: m.b2, generation: 0, games: 0 }));
       parentPort!.postMessage(true);
     } else if (task.kind === 'play') parentPort!.postMessage(play(task));
     else if (task.kind === 'fit') {

@@ -17,6 +17,7 @@ Before pushing, check that the production build works and looks right:
 npm run check      # type and template errors
 npm run build      # writes the static site to dist/
 npm run preview    # serves dist/ at http://localhost:4321
+npm run screenshots   # every page at phone and laptop sizes, light and dark, in scratch/screenshots/
 ```
 
 Push to `main` and the [Deploy workflow](.github/workflows/deploy.yml) builds and publishes the site in about a minute. Pull requests run the same build without deploying.

@@ -4,6 +4,28 @@ Guidance for coding agents working in this repository (a personal site built wit
 TypeScript, and the Playroom: browser games with computer players, online and nearby play, and
 the tools that train those players).
 
+## Commands
+
+Run from the repository root (Node 22.12 or newer).
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Live-reloading site at http://localhost:4321. |
+| `npm run check` | Type and template errors (`astro check`); must report 0 errors before a commit. |
+| `npm run build` | Builds the static site into `dist/`, with the service worker. |
+| `npm run preview` | Serves `dist/` (only one preview per project runs at a time). |
+| `npm run screenshots [-- --only=playroom/wordling]` | After a build: every page (or one) at phone and laptop sizes, light and dark, in `scratch/screenshots/`, using the machine's Chromium (`CHROMIUM_PATH` to choose one). Look at these after any layout or visual change. |
+| `npm run chowka:smoke` | Chowka Bhara rules, computers, deals and outlook on both boards, in a few seconds. |
+| `npm run chowka:train -- --board=5` | Continues training Chowka's network (checkpoints in `.training/`). |
+| `npm run chowka:arena -- --a=hard --b=easy` | Compares two Chowka computers. |
+| `npm run test:gift-exchange` | The gift-exchange counting tests. |
+| `npm run four-in-a-row:book` | Rebuilds Four in a Row's opening book. |
+| `npm run signal:dev` | The room relay locally on port 8787, for testing Play with friends against `npm run preview -- --port 4324`. |
+| `npx wrangler deploy` | Publishes the room relay (`worker/`) to Cloudflare; needed after changing `worker/chowka-signal.ts`. |
+| `python3 src/games/wordling/tools/words.py` | Regenerates Wordling's word lists. |
+
+A one-off TypeScript script runs with `node scripts/run-ts-tool.mjs <file.ts>` (see below).
+
 ## Scratch directory
 
 Put everything temporary in `scratch/` at the repository root: one-off scripts, experiment

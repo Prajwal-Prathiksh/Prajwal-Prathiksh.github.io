@@ -423,15 +423,20 @@ function drawLabel(g: G, i: number, w: number, h: number) {
   inked(g, foot, cx, wide ? h * 0.32 : h / 2 - h * 0.1);
 }
 
-/** Draws every label, both layouts, into the atlas in `pal`, on a transparent ground. */
-export function drawLabels(pal: Palette, into?: HTMLCanvasElement): HTMLCanvasElement {
+/**
+ * Draws every label, both layouts, into the atlas in `pal`, on a transparent ground.
+ * @param scale - canvas pixels per atlas pixel: 0.5 draws the whole atlas at half size (the
+ *   relief map), with tiles at the same relative places.
+ */
+export function drawLabels(pal: Palette, into?: HTMLCanvasElement, scale = 1): HTMLCanvasElement {
   const was = P;
   P = pal;
   const cv = into ?? document.createElement('canvas');
-  cv.width = ATLAS.width; cv.height = ATLAS.height;
+  cv.width = Math.round(ATLAS.width * scale); cv.height = Math.round(ATLAS.height * scale);
   const g = cv.getContext('2d')!;
   g.clearRect(0, 0, cv.width, cv.height);
   if (pal.relief) { g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height); }
+  g.scale(scale, scale);
   ATLAS.tiles.forEach((t, i) => {
     for (const tile of t.tall === t.wide ? [t.tall] : [t.tall, t.wide]) {
       g.save();
@@ -448,13 +453,15 @@ export function drawLabels(pal: Palette, into?: HTMLCanvasElement): HTMLCanvasEl
 /**
  * Draws the board face in `pal`: paper, colour bands, corners, rules and card slots. What is
  * printed on each space is drawn separately (`drawLabels`), so the scene can turn it to the reader.
+ * @param scale - canvas pixels per face pixel: the canvas is `FACE_PX * scale` square.
  */
-export function drawBoardFace(pal: Palette, into?: HTMLCanvasElement): HTMLCanvasElement {
+export function drawBoardFace(pal: Palette, into?: HTMLCanvasElement, scale = 1): HTMLCanvasElement {
   P = pal;
   const cv = into ?? document.createElement('canvas');
-  cv.width = cv.height = FACE_PX;
+  cv.width = cv.height = Math.round(FACE_PX * scale);
   const S = FACE_PX;
   const g = cv.getContext('2d')!;
+  g.scale(scale, scale);
   g.fillStyle = P.face; g.fillRect(0, 0, S, S);
   const c0 = CORNER * PX, c1 = S - CORNER * PX, cm = S / 2;
   const rg = g.createRadialGradient(cm, cm * 0.9, 100, cm, cm, (c1 - c0) * 0.75);
@@ -558,6 +565,41 @@ export function drawDieFace(v: number, pal: Palette, into?: HTMLCanvasElement): 
   return cv;
 }
 
+/** Procedural value noise; see `valueNoise`. */
+export interface ValueNoise {
+  /** A pseudo-random value in [0, 1) for each integer lattice point. */
+  hash(x: number, y: number): number;
+  /** Smoothly interpolated lattice values, in [0, 1). */
+  noise(x: number, y: number): number;
+  /** `octaves` of noise at doubling frequency and halving weight, in [0, 1). */
+  fbm(x: number, y: number, octaves?: number): number;
+}
+
+/**
+ * Value noise for the procedural stone and wood. The textures sample the same few hundred
+ * thousand lattice points millions of times, so lattice values are memoised in a `size` ×
+ * `size` grid (points outside it are computed each time); the values are the same either way.
+ */
+export function valueNoise(size = 640): ValueNoise {
+  const grid = new Float64Array(size * size).fill(-1);
+  const raw = (x: number, y: number) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const hash = (x: number, y: number) => {
+    if (x >= size || y >= size || x < 0 || y < 0) return raw(x, y);
+    const i = y * size + x;
+    let v = grid[i];
+    if (v < 0) v = grid[i] = raw(x, y);
+    return v;
+  };
+  const noise = (x: number, y: number) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  const fbm = (x: number, y: number, octaves = 5) => { let t = 0, amp = 0.5, f = 1; for (let k = 0; k < octaves; k++) { t += amp * noise(x * f, y * f); amp *= 0.5; f *= 2; } return t; };
+  return { hash, noise, fbm };
+}
+
 // ---- The title plaque ----
 
 /** Plaque texture size in pixels; its 8 : 3 shape matches the stone (5.4 × 2.0 world units). */
@@ -591,14 +633,7 @@ export function drawPlaque(night: boolean, relief = false, into?: HTMLCanvasElem
     small.width = sw; small.height = sh;
     const sg = small.getContext('2d')!;
     const img = sg.createImageData(sw, sh);
-    const hash = (x: number, y: number) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
-    const noise = (x: number, y: number) => {
-      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-      const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
-      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-    };
-    const fbm = (x: number, y: number) => { let t = 0, amp = 0.5, f = 1; for (let k = 0; k < 5; k++) { t += amp * noise(x * f, y * f); amp *= 0.5; f *= 2; } return t; };
+    const { hash, fbm } = valueNoise();
     for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
       const u = x / sw * 8, v = y / sh * 3;
       const o = (y * sw + x) * 4;

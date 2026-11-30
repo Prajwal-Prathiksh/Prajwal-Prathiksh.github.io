@@ -4,8 +4,8 @@
 // from its seed, and reports actions per second. npm run silk-board:smoke
 
 import { N_SPACES, PRICE, SPACES, TOWER } from '../board';
-import { computerAction } from '../ai';
-import { CLASSIC_BANK, act, cloneState, fromPlain, newGame, toPlain, whoActs, type Rules, type State } from '../rules';
+import { randomAction } from '../ai';
+import { CLASSIC_BANK, act, cloneState, copyState, fromPlain, newGame, toPlain, whoActs, type Rules, type State } from '../rules';
 
 const fail = (message: string): never => { throw new Error(message); };
 
@@ -35,7 +35,7 @@ function play(players: number, rules: Rules, seed: number, cap: number, verify: 
   let actions = 0;
   while (actions < cap && s.phase !== 'over') {
     const p = whoActs(s);
-    if (!act(s, p, computerAction(s, p, random), clock, log)) fail(`game ${seed}: the computer chose an illegal action in phase ${s.phase}`);
+    if (!act(s, p, randomAction(s, p, random), clock, log)) fail(`game ${seed}: the computer chose an illegal action in phase ${s.phase}`);
     clock += 400;
     actions++;
     if (verify) check(s, seed);
@@ -68,6 +68,24 @@ if (JSON.stringify(toPlain(a)) !== JSON.stringify(toPlain(b))) fail('the same se
 const copy = cloneState(a);
 copy.cash[0] += 1;
 if (copy.cash[0] === a.cash[0]) fail('cloneState shares arrays with the original');
+// copyState matches cloneState from any position, and applying an action to the copy leaves the original alone.
+{
+  const plain = (x: State) => JSON.stringify(toPlain(x));
+  let r = 99;
+  const random = () => { r = (Math.imul(r, 1103515245) + 12345) >>> 0; return r / 4294967296; };
+  for (let g = 0; g < 30; g++) {
+    const s = play(2 + (g % 5), rulesets[g % 3], 500 + g, 50 + g * 97, false, null).s;
+    const scratch = cloneState(play(2 + (g % 5), rulesets[g % 3], 900 + g, 200, false, null).s);
+    if (plain(copyState(scratch, s)) !== plain(s)) fail('copyState differs from the original');
+    if (s.phase === 'over') continue;
+    const before = plain(s), action = randomAction(scratch, whoActs(scratch), random);
+    const twin = cloneState(s);
+    act(scratch, whoActs(scratch), action, 0);
+    act(twin, whoActs(twin), action, 0);
+    if (plain(s) !== before) fail('acting on a copyState copy changed the original');
+    if (plain(scratch) !== plain(twin)) fail('copyState and cloneState copies played differently');
+  }
+}
 if (JSON.stringify(toPlain(fromPlain(JSON.parse(JSON.stringify(toPlain(a)))))) !== JSON.stringify(toPlain(a))) fail('a snapshot did not survive JSON');
 const words: string[] = [];
 play(3, rulesets[0], 7, 400, false, words);

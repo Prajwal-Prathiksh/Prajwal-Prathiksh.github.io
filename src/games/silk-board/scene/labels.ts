@@ -173,19 +173,18 @@ export class BoardLabels {
     const cp = Math.cos(phi), sp = Math.sin(phi);
     const W = ATLAS.width, H = ATLAS.height;
     const u0 = tile.x / W, u1 = (tile.x + tile.w) / W, v0 = 1 - tile.y / H, v1 = 1 - (tile.y + tile.h) / H;
-    // Corners in reading order: top left, top right, bottom left, bottom right.
-    const corners: [number, number, number, number][] = [[-w / 2, -h / 2, u0, v0], [w / 2, -h / 2, u1, v0], [-w / 2, h / 2, u0, v1], [w / 2, h / 2, u1, v1]];
-    corners.forEach(([u, v, tu, tv], k) => {
-      const vv = v * cp;
-      const o = (i * 4 + k) * 3;
+    // Corners in reading order: top left, top right, bottom left, bottom right. Written without
+    // temporary arrays: during a flip this runs for every tile on every frame.
+    for (let k = 0; k < 4; k++) {
+      const u = k & 1 ? w / 2 : -w / 2, v = k & 2 ? h / 2 : -h / 2;
+      const vv = v * cp, n = i * 4 + k, o = n * 3, t = n * 2;
       this.pos[o] = l.cx + u * c - vv * s;
       this.pos[o + 1] = 0.003 + lift - v * sp;
       this.pos[o + 2] = l.cz + u * s + vv * c;
-      const t = (i * 4 + k) * 2;
-      this.uv[t] = tu;
-      this.uv[t + 1] = tv;
-      this.col[(i * 4 + k) * 4 + 3] = alpha;
-    });
+      this.uv[t] = k & 1 ? u1 : u0;
+      this.uv[t + 1] = k & 2 ? v1 : v0;
+      this.col[n * 4 + 3] = alpha;
+    }
   }
 
   private commit() {

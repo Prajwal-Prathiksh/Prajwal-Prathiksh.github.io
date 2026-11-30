@@ -4,7 +4,7 @@
 // awaiting each animation before it moves on.
 //
 // Speed: the scene renders only when something changes (a drag, a tween, a highlight easing);
-// an idle board draws nothing. Shadows are redrawn only on frames where something moved.
+// an idle board draws nothing. Shadows are redrawn only on frames where something casting one moved.
 // Buildings, owner marks and card stacks are instanced; tokens are merged per material.
 
 import * as THREE from 'three';
@@ -13,7 +13,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KIND, K, MAX_FLATS, MAX_TOWERS, TOWER } from '../board';
-import { DAY, FACE_PX, NIGHT, RELIEF, drawBoardFace, drawCardBack, drawDieFace, drawLabels, drawPlaque, type Palette } from './board-face';
+import { DAY, NIGHT, RELIEF, drawBoardFace, valueNoise, drawCardBack, drawDieFace, drawLabels, drawPlaque } from './board-face';
 import { BoardLabels, type LabelMode } from './labels';
 import { BOARD, CARD_D, CARD_W, FRAMES, PILES, bandSpot, spaceAt, tokenSpot } from './layout';
 import { TOKEN_IDS, buildToken, loadTokens, type TokenId } from './tokens';
@@ -31,7 +31,11 @@ export const ease = {
   linear: (t: number) => t,
 };
 
-interface Tween { t0: number; dur: number; fn: (k: number, raw: number) => void; e: (t: number) => number; res: () => void }
+interface Tween {
+  t0: number; dur: number; fn: (k: number, raw: number) => void; e: (t: number) => number; res: () => void;
+  /** Whether it moves something that casts a shadow, so the shadow map must be redrawn while it runs. */
+  casts: boolean;
+}
 
 /** A camera pose around `target`: distance, polar and azimuth angles, and a screen offset (fractions of the canvas). */
 interface Pose { target: THREE.Vector3; r: number; polar: number; az: number; sx: number; sy: number }
@@ -97,6 +101,8 @@ export class BoardScene {
   private controls: OrbitControls;
   private tweens = new Set<Tween>();
   private running = false;
+  /** False until `ready` has compiled and uploaded everything: no frame is drawn before. */
+  private booted = false;
   private shadowsDirty = true;
   private faceMat: THREE.MeshStandardMaterial;
   private pieces: Piece[] = [];
@@ -160,12 +166,6 @@ export class BoardScene {
     this.maxAniso = r.capabilities.getMaxAnisotropy();
     mark('renderer');
 
-    const pmrem = new THREE.PMREMGenerator(r);
-    // 128 px is plenty for the soft studio reflections; 256 doubles the time this takes at start.
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 128 }).texture;
-    pmrem.dispose();
-    mark('environment');
-
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.09, enablePan: false, rotateSpeed: 0.55, zoomSpeed: 0.7, minPolarAngle: 0.12, maxPolarAngle: 1.15 });
     this.controls.addEventListener('change', () => this.invalidate());
@@ -192,71 +192,139 @@ export class BoardScene {
     this.flyCard.castShadow = true;
     this.scene.add(this.flyCard);
 
-    this.applyTableTheme();
     this.bindPointer();
+    canvas.addEventListener('webglcontextrestored', () => void this.reprint());
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
     mark('camera');
   }
 
-  /** The palette the board, cards and dice are printed in. */
-  private get palette(): Palette { return this.night ? NIGHT : DAY; }
+  /** Counts theme requests: a switch still drawing gives up once a newer request has come. */
+  private themeGen = 0;
+  /** The theme switch in progress, if any. */
+  private themeSwitch: { night: boolean; done: Promise<void> } | null = null;
 
   /**
    * Switches between the day and night tables: stone, wood, lights, board face, card backs and
-   * dice all change, not just their colours. Redrawing the board face takes about 100 ms.
+   * dice all change, not just their colours. The new artwork is drawn over several tasks, so the
+   * page keeps answering, then everything changes together in one frame. The latest request
+   * wins: asking for the current table cancels a switch away from it.
    */
-  setTheme(night: boolean) {
-    if (night === this.night) return;
+  setTheme(night: boolean): Promise<void> {
+    if (this.themeSwitch?.night === night) return this.themeSwitch.done;
+    const gen = ++this.themeGen;
+    this.themeSwitch = null;
+    if (night === this.night) return Promise.resolve();
+    const done = this.switchTheme(night, () => gen !== this.themeGen);
+    this.themeSwitch = { night, done };
+    return done;
+  }
+
+  private async switchTheme(night: boolean, stale: () => boolean) {
+    if (!this.tableTextures.has(night)) {
+      this.tableTextures.set(night, this.makeTableTextures(night));
+      await nextTask();
+      if (stale()) return;
+    }
+    if (!(await this.drawPrinted(night, nextTask, stale))) return;
+    this.themeSwitch = null;
     this.night = night;
     this.applyTableTheme();
-    this.drawPrinted();
     this.shadowsDirty = true;
     this.invalidate();
   }
 
-  /** Draws the board face texture (after the page's fonts load) and renders the first frame. */
+  /**
+   * Draws the printed textures (after the page's fonts load), compiles every shader and uploads
+   * every texture, then draws the first frame. No frame is drawn before this resolves.
+   */
   async ready(): Promise<void> {
+    // Started first so the models download and decode while the board is drawn and compiled.
+    const tokens = loadTokens();
+    // Each step of building runs in its own task, so the setup screen behind the loading table
+    // keeps answering taps.
+    await nextTask();
+    let t = performance.now();
+    this.makeEnvironment();
+    this.timings.environment = performance.now() - t;
+    t = performance.now();
+    this.applyTableTheme();
+    this.timings.theme = performance.now() - t;
+    await nextTask();
     const t0 = performance.now();
-    this.drawPrinted();
+    await this.drawPrinted(this.night, nextTask);
+    await nextTask();
     this.emboss();
     this.faceMs = performance.now() - t0;
-    // Loads the token models now, in the background build, not at Start.
-    const t1 = performance.now();
-    await loadTokens();
-    // Every token's shaders compiled and textures uploaded now, so no frame of the game pays for
-    // them: done lazily, the first frame showing six new tokens can freeze for seconds.
+    this.timings.face = this.faceMs;
+    // Everything that can appear during a game is shown for the warm-up: the flying card, one of
+    // each building and owner mark, and every token (inside the plinth, where nothing can see
+    // them). Compiled lazily instead, the first frame showing them would freeze for whole seconds.
+    const hidden = this.showHidden();
+    t = performance.now();
+    // Parallel compilation (KHR_parallel_shader_compile) runs on the driver's threads while the
+    // tokens finish loading; the main thread stays free.
+    await this.renderer.compileAsync(this.scene, this.camera);
+    this.timings.compile = performance.now() - t;
+    // One real frame uploads the board's textures and builds the shadow pass's programs, which
+    // compileAsync does not cover; the tokens' shadows then reuse them.
+    t = performance.now();
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.render(this.scene, this.camera);
+    this.timings.boardFrame = performance.now() - t;
+    await nextTask();
+    t = performance.now();
+    await tokens;
+    this.timings.tokens = performance.now() - t;
     const all = new THREE.Group();
     TOKEN_IDS.forEach((id, k) => all.add(buildToken(id, ['#e2513b', '#2f7fd8', '#2ea05a', '#e0a21b', '#8e4fc9', '#17a3a3'][k])));
-    all.traverse((o) => {
-      const m = (o as THREE.Mesh).material;
-      for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
-        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) this.renderer.initTexture(v);
-      }
-    });
-    // Inside the plinth, where nothing can see them; one real frame also builds the shadow
-    // pass's own programs, which compileAsync does not.
     all.position.y = -0.6;
     all.traverse((o) => { o.frustumCulled = false; });
     this.scene.add(all);
+    t = performance.now();
     await this.renderer.compileAsync(this.scene, this.camera);
+    this.timings.compileTokens = performance.now() - t;
+    // The tokens' textures, one model per task.
+    t = performance.now();
+    for (const model of all.children) {
+      model.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        for (const mat of Array.isArray(m) ? m : m ? [m] : []) for (const v of Object.values(mat)) if (v instanceof THREE.Texture) this.renderer.initTexture(v);
+      });
+      await nextTask();
+    }
+    this.timings.tokenTextures = performance.now() - t;
+    t = performance.now();
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
+    this.timings.firstFrame = performance.now() - t;
     this.scene.remove(all);
+    hidden();
+    this.booted = true;
     this.shadowsDirty = true;
-    this.timings.tokens = performance.now() - t1;
     this.invalidate();
   }
+
   /**
-   * Compiles the shaders of everything that can appear (including the hidden flying card and
-   * the building materials) so the first animation does not stall while they compile.
+   * Makes the normally hidden meshes drawable (one instance each) for a warm-up; returns the
+   * function that hides them again.
    */
-  async warm() {
+  private showHidden(): () => void {
     const hidden = [this.flyCard, this.houses, this.towers, this.marks].filter((o) => !o.visible || (o as THREE.InstancedMesh).count === 0);
     const counts = hidden.map((o) => (o as THREE.InstancedMesh).count);
     for (const o of hidden) { o.visible = true; if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).count = 1; }
+    return () => hidden.forEach((o, k) => { if (o === this.flyCard) o.visible = false; if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).count = counts[k]; });
+  }
+
+  /**
+   * Compiles the shaders of everything that can appear. `ready` has already done so for the
+   * table as built; this covers programs that depend on what the page set up since (the
+   * players' tokens and colours), and costs nothing when there are none.
+   */
+  async warm() {
+    const restore = this.showHidden();
     await this.renderer.compileAsync(this.scene, this.camera);
-    hidden.forEach((o, k) => { if (o === this.flyCard) o.visible = false; if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).count = counts[k]; });
+    restore();
     this.invalidate();
   }
   /** Milliseconds the board face took to draw, for profiling. */
@@ -318,14 +386,7 @@ export class BoardScene {
    * framed in ebony.
    */
   private makeTableTextures(night: boolean) {
-    const hash = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
-    const vnoise = (x: number, y: number) => {
-      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-      const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
-      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-    };
-    const fbm = (x: number, y: number, oct = 5) => { let s = 0, a = 0.5, f = 1; for (let k = 0; k < oct; k++) { s += a * vnoise(x * f, y * f); a *= 0.5; f *= 2; } return s; };
+    const { hash, fbm } = valueNoise();
     const plinth = night
       ? this.noiseTexture(512, (u, v) => {
         const n = fbm(u * 8, v * 8) * 0.5 + fbm(u * 40, v * 40, 2) * 0.5;
@@ -441,71 +502,147 @@ export class BoardScene {
   /**
    * Embosses the print of the board and of the card backs: a relief drawing (print white, paper
    * black) becomes each one's bump map, so light catches the raised edges of letters, icons,
-   * rules and foil. Relief is the same in both themes, so it is drawn once; the board's is half
-   * the face's size, since relief is soft and a full-size map would cost another 64 MB of GPU memory.
+   * rules and foil. Relief is the same in both themes, so it is drawn once. The board's and the
+   * labels' are drawn straight at half the size of their colour maps: relief is soft, and full
+   * size would cost another 64 MB of GPU memory and four times the canvas pixels to rasterise.
    */
   private emboss() {
-    const full = drawBoardFace(RELIEF);
-    const half = document.createElement('canvas');
-    half.width = half.height = FACE_PX / 2;
-    half.getContext('2d')!.drawImage(full, 0, 0, half.width, half.height);
-    full.width = full.height = 0;
-    const tex = new THREE.CanvasTexture(half);
-    tex.anisotropy = this.maxAniso;
-    this.faceMat.bumpMap = tex;
-    this.faceMat.bumpScale = 4;
-    this.faceMat.needsUpdate = true;
-    // The labels' relief, at half size like the board's.
-    const raised = drawLabels(RELIEF);
-    const small = document.createElement('canvas');
-    small.width = raised.width / 2; small.height = raised.height / 2;
-    small.getContext('2d')!.drawImage(raised, 0, 0, small.width, small.height);
-    raised.width = raised.height = 0;
-    const labelBump = new THREE.CanvasTexture(small);
-    labelBump.anisotropy = this.maxAniso;
-    this.labels.material.bumpMap = labelBump;
-    this.labels.material.bumpScale = 4;
-    this.labels.material.needsUpdate = true;
-    const cut = new THREE.CanvasTexture(drawPlaque(false, true));
-    cut.anisotropy = this.maxAniso;
-    this.plaqueTop.bumpMap = cut;
-    this.plaqueTop.bumpScale = 8;
-    this.plaqueTop.needsUpdate = true;
-    this.deckTops.forEach((m, deck) => {
-      const t = new THREE.CanvasTexture(drawCardBack(deck as 0 | 1, RELIEF));
-      t.anisotropy = this.maxAniso;
-      m.bumpMap = t;
-      m.bumpScale = 3;
+    const maps: [THREE.MeshStandardMaterial, () => HTMLCanvasElement, number][] = [
+      [this.faceMat, () => drawBoardFace(RELIEF, undefined, 0.5), 4],
+      [this.labels.material, () => drawLabels(RELIEF, undefined, 0.5), 4],
+      [this.plaqueTop, () => drawPlaque(false, true), 8],
+      ...this.deckTops.map((m, deck): [THREE.MeshStandardMaterial, () => HTMLCanvasElement, number] => [m, () => drawCardBack(deck as 0 | 1, RELIEF), 3]),
+    ];
+    maps.forEach(([m, draw, scale], k) => {
+      this.reliefs[k] = this.print(draw(), false, this.reliefs[k]);
+      if (m.bumpMap === this.reliefs[k].texture) return;
+      m.bumpMap = this.reliefs[k].texture;
+      m.bumpScale = scale;
       m.needsUpdate = true;
     });
   }
 
-  /** Canvases of the printed things (board face, card backs, die faces), redrawn in place on a theme change. */
-  private printed: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }[] = [];
+  /** Renders the studio lighting every material reflects into `scene.environment`. */
+  private makeEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    // 128 px is plenty for the soft studio reflections; 256 doubles the time this takes at start.
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 128 }).texture;
+    pmrem.dispose();
+  }
 
-  /** Draws the board face, both card backs and the six die faces in the current palette. */
-  private drawPrinted() {
-    const pal = this.palette;
-    const draws: ((into?: HTMLCanvasElement) => HTMLCanvasElement)[] = [
-      (into) => drawBoardFace(pal, into),
-      (into) => drawCardBack(0, pal, into),
-      (into) => drawCardBack(1, pal, into),
-      ...BoardScene.DIE_ORDER.map((v) => (into?: HTMLCanvasElement) => drawDieFace(v, pal, into)),
-      (into) => drawPlaque(this.night, false, into),
-      (into) => drawLabels(pal, into),
+  /** The relief maps `emboss` made, in its order. */
+  private reliefs: THREE.WebGLRenderTarget[] = [];
+
+  /**
+   * Redraws everything that lives only on the GPU after the browser restores a lost WebGL
+   * context (mobile browsers drop the contexts of background tabs): the lighting environment and
+   * the printed textures, whose canvases `print` freed. three.js re-uploads the textures it
+   * still has images for.
+   */
+  private async reprint() {
+    if (!this.booted) return;
+    this.scene.environment?.dispose();
+    this.makeEnvironment();
+    await this.drawPrinted(this.night, nextTask);
+    this.emboss();
+    this.shadowsDirty = true;
+    this.invalidate();
+  }
+
+  /** The GPU copies of the printed things, in `drawPrinted`'s order; redrawn in place on a theme change. */
+  private printed: THREE.WebGLRenderTarget[] = [];
+  /** Every texture `print` made, for `dispose`. */
+  private prints: THREE.WebGLRenderTarget[] = [];
+  /** The full-screen pass `print` copies canvases with, made on first use. */
+  private copier: { scene: THREE.Scene; camera: THREE.Camera; material: THREE.ShaderMaterial } | null = null;
+
+  /**
+   * Copies a drawn canvas into a mipmapped GPU texture (`target`, or a new one of the canvas's
+   * size) and frees the canvas. With `srgb`, the texture stores sRGB colour, so it is filtered in
+   * linear light like any colour map.
+   *
+   * Browsers upload a canvas into a plain RGBA8 texture with a GPU-side copy, but into an sRGB
+   * texture through a CPU readback: about 380 ms for a 4096 px canvas on an integrated GPU,
+   * against 25 ms. So the canvas goes up as plain RGBA8, and one full-screen pass converts it
+   * into the sRGB render target (the shader decodes sRGB, the target's hardware encoding stores
+   * the same bytes back). The canvas's own memory, 64 MB at 4096 px, is released afterwards.
+   */
+  private print(canvas: HTMLCanvasElement, srgb: boolean, target?: THREE.WebGLRenderTarget): THREE.WebGLRenderTarget {
+    const src = new THREE.CanvasTexture(canvas);
+    src.generateMipmaps = false;
+    src.minFilter = src.magFilter = THREE.NearestFilter;
+    const rt = target ?? new THREE.WebGLRenderTarget(canvas.width, canvas.height, {
+      colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace, depthBuffer: false, generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: this.maxAniso,
+    });
+    if (!target) this.prints.push(rt);
+    this.copier ??= {
+      scene: new THREE.Scene(),
+      camera: new THREE.Camera(),
+      material: new THREE.ShaderMaterial({
+        uniforms: { src: { value: null }, decode: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: `uniform sampler2D src; uniform float decode; varying vec2 vUv;
+          void main() {
+            vec4 c = texture2D(src, vUv);
+            vec3 lin = mix(c.rgb / 12.92, pow((c.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, c.rgb));
+            gl_FragColor = vec4(mix(c.rgb, lin, decode), c.a);
+          }`,
+        blending: THREE.NoBlending, depthTest: false, depthWrite: false, toneMapped: false,
+      }),
+    };
+    if (!this.copier.scene.children.length) {
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.copier.material);
+      quad.frustumCulled = false;
+      this.copier.scene.add(quad);
+    }
+    const c = this.copier, r = this.renderer;
+    c.material.uniforms.src.value = src;
+    c.material.uniforms.decode.value = srgb ? 1 : 0;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(rt);
+    r.render(c.scene, c.camera);
+    r.setRenderTarget(prev);
+    c.material.uniforms.src.value = null;
+    src.dispose();
+    canvas.width = canvas.height = 0;
+    return rt;
+  }
+
+  /**
+   * Draws the board face, both card backs, the six die faces, the plaque and the labels for the
+   * day or `night` table and puts them on their materials, all in the same task once every
+   * drawing is done. Awaits `pause` after each large drawing; returns false, changing nothing,
+   * when `stale` says the drawings are no longer wanted.
+   */
+  private async drawPrinted(night: boolean, pause: () => Promise<void>, stale: () => boolean = () => false): Promise<boolean> {
+    const pal = night ? NIGHT : DAY;
+    const draws: (() => HTMLCanvasElement)[] = [
+      () => drawBoardFace(pal),
+      () => drawCardBack(0, pal),
+      () => drawCardBack(1, pal),
+      ...BoardScene.DIE_ORDER.map((v) => () => drawDieFace(v, pal)),
+      () => drawPlaque(night, false),
+      () => drawLabels(pal),
     ];
-    const targets: THREE.MeshStandardMaterial[] = [this.faceMat, ...this.deckTops, ...this.dieMats, this.plaqueTop, this.labels.material];
-    draws.forEach((draw, k) => {
-      let p = this.printed[k];
-      if (p) { draw(p.canvas); p.tex.needsUpdate = true; return; }
+    const canvases: HTMLCanvasElement[] = [];
+    for (const draw of draws) {
       const canvas = draw();
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = this.maxAniso;
-      p = this.printed[k] = { canvas, tex };
-      targets[k].map = tex;
+      canvases.push(canvas);
+      if (canvas.width * canvas.height > 1e6) {
+        await pause();
+        if (stale()) { for (const c of canvases) c.width = c.height = 0; return false; }
+      }
+    }
+    const targets: THREE.MeshStandardMaterial[] = [this.faceMat, ...this.deckTops, ...this.dieMats, this.plaqueTop, this.labels.material];
+    canvases.forEach((canvas, k) => {
+      const had = this.printed[k];
+      this.printed[k] = this.print(canvas, true, had);
+      if (had) return;
+      targets[k].map = this.printed[k].texture;
       targets[k].needsUpdate = true;
     });
+    return true;
   }
 
   /** The printed tops of the two decks, and the six die faces; their maps are drawn by `drawPrinted`. */
@@ -830,10 +967,14 @@ export class BoardScene {
    */
   pace = 1;
 
-  /** Runs `fn(easedProgress, rawProgress)` every frame for `dur` ms (scaled by `pace` unless `real`). */
-  tween(dur: number, fn: (k: number, raw: number) => void, e: (t: number) => number = ease.inOut, real = false): Promise<void> {
+  /**
+   * Runs `fn(easedProgress, rawProgress)` every frame for `dur` ms (scaled by `pace` unless
+   * `real`). `casts: false` says it moves nothing that casts a shadow (the camera), so frames
+   * it alone drives skip redrawing the shadow map.
+   */
+  tween(dur: number, fn: (k: number, raw: number) => void, e: (t: number) => number = ease.inOut, real = false, casts = true): Promise<void> {
     const ms = Math.max(16, real ? dur : dur * this.pace);
-    return new Promise((res) => { this.tweens.add({ t0: performance.now(), dur: ms, fn, e, res }); this.invalidate(); });
+    return new Promise((res) => { this.tweens.add({ t0: performance.now(), dur: ms, fn, e, res, casts }); this.invalidate(); });
   }
 
   /**
@@ -941,6 +1082,7 @@ export class BoardScene {
     }, ease.outCubic);
     const v = to.clone().project(this.camera);
     c.visible = false;
+    this.shadowsDirty = true;
     this.invalidate();
     return { x: (v.x + 1) / 2 * this.width, y: (1 - v.y) / 2 * this.height };
   }
@@ -1036,7 +1178,7 @@ export class BoardScene {
       tgt.lerpVectors(from.target, goal.target, k);
       this.controls.target.copy(tgt);
       this.applyCam({ target: tgt, r: from.r + (goal.r - from.r) * k, polar: from.polar + (goal.polar - from.polar) * k, az: from.az + dAz * k, sx: from.sx + (goal.sx - from.sx) * k, sy: from.sy + (goal.sy - from.sy) * k });
-    }, e, true).then(() => { if (gen === this.camGen) this.camAnimating = false; return gen === this.camGen; });
+    }, e, true, false).then(() => { if (gen === this.camGen) this.camAnimating = false; return gen === this.camGen; });
   }
 
   private setHome(home: boolean) {
@@ -1145,7 +1287,7 @@ export class BoardScene {
 
   /** Asks for a frame; frames keep coming only while something is moving. */
   invalidate() {
-    if (this.running) return;
+    if (this.running || !this.booted) return;
     this.running = true;
     requestAnimationFrame(this.tick);
   }
@@ -1157,7 +1299,9 @@ export class BoardScene {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     let moving = this.tweens.size > 0;
+    let casting = false;
     for (const tw of this.tweens) {
+      if (tw.casts) casting = true;
       const p = Math.min(1, (now - tw.t0) / tw.dur);
       tw.fn(tw.e(p), p);
       if (p >= 1) { this.tweens.delete(tw); tw.res(); }
@@ -1177,12 +1321,15 @@ export class BoardScene {
     hl.visible = mat.opacity > 0.01;
     if (Math.abs(g.o - mat.opacity) > 0.005 || Math.abs(g.x - hl.position.x) > 0.002 || Math.abs(g.z - hl.position.z) > 0.002) moving = true;
 
-    if (moving || this.shadowsDirty) this.renderer.shadowMap.needsUpdate = true;
+    // Shadows depend only on the lights and the objects casting them: a camera move, a label
+    // flip or a highlight easing leaves the shadow map as it is.
+    if (casting || this.shadowsDirty) this.renderer.shadowMap.needsUpdate = true;
     this.shadowsDirty = false;
     this.renderer.render(this.scene, this.camera);
 
     // Frame intervals only count between consecutive drawn frames: a gap after idling is not a slow frame.
-    if (this.q.prevDrawn) this.adapt(now - this.q.lastAt, now);
+    // Resizing the drawing buffer clears it, so a change of resolution always gets one more frame.
+    const resized = this.q.prevDrawn && this.adapt(now - this.q.lastAt, now);
     this.q.lastAt = now;
     this.q.prevDrawn = moving;
 
@@ -1195,7 +1342,7 @@ export class BoardScene {
     s.calls = this.renderer.info.render.calls;
     s.triangles = this.renderer.info.render.triangles;
     s.pixelRatio = this.renderer.getPixelRatio();
-    if (moving) requestAnimationFrame(this.tick);
+    if (moving || resized) requestAnimationFrame(this.tick);
     else this.running = false;
   };
 
@@ -1204,13 +1351,13 @@ export class BoardScene {
    * keeps frames inside it by lowering the render resolution when frames run late and raising it
    * when there is room. A slightly late pace steps down by 0.25×; a far slower one drops in
    * proportion to the pixels it can afford. Changes are at least 1.2 s apart (3 s going up), so
-   * the picture never flickers between sizes.
+   * the picture never flickers between sizes. Returns true when it changed the resolution.
    */
-  private adapt(interval: number, now: number) {
+  private adapt(interval: number, now: number): boolean {
     const q = this.q;
     q.samples.push(interval);
     // Slow frames decide sooner: waiting for 24 of them on a struggling device would take seconds.
-    if (q.samples.length < (interval > 50 ? 6 : 24)) return;
+    if (q.samples.length < (interval > 50 ? 6 : 24)) return false;
     const sorted = q.samples.sort((a, b) => a - b);
     const median = sorted[sorted.length >> 1], p90 = sorted[Math.floor(sorted.length * 0.9)];
     q.samples = [];
@@ -1225,16 +1372,18 @@ export class BoardScene {
       const fit = dpr * Math.sqrt((q.period * 0.9) / median);
       next = Math.max(MIN_SCALE, Math.min(dpr - 0.25, Math.round(fit * 4) / 4));
     } else if (p90 < q.period * 1.08 && dpr < this.dprCap && now - q.changedAt > 3000) next = Math.min(this.dprCap, dpr + 0.25);
-    if (next !== dpr) {
-      q.changedAt = now;
-      this.renderer.setPixelRatio(next);
-      this.renderer.setSize(this.width, this.height, false);
-    }
+    if (next === dpr) return false;
+    q.changedAt = now;
+    this.renderer.setPixelRatio(next);
+    this.renderer.setSize(this.width, this.height, false);
+    return true;
   }
 
   /** Frees the GPU resources; the scene cannot be used afterwards. */
   dispose() {
     this.tweens.clear();
+    for (const rt of this.prints) rt.dispose();
+    this.copier?.material.dispose();
     this.controls.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -1245,6 +1394,13 @@ export class BoardScene {
     this.renderer.dispose();
   }
 }
+
+/** Resolves in a new task: a message, which unlike a timeout is not delayed in background tabs. */
+const nextTask = () => new Promise<void>((resolve) => {
+  const c = new MessageChannel();
+  c.port1.onmessage = () => resolve();
+  c.port2.postMessage(0);
+});
 
 /** An angle wrapped to (−π, π]. */
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

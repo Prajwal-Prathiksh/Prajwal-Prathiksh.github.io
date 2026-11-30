@@ -19,6 +19,8 @@
     "chowka:smoke": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/smoke.ts",
     "chowka:arena": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/arena.ts",
     "silk-board:smoke": "node scripts/run-ts-tool.mjs src/games/silk-board/tools/smoke.ts",
+    "silk-board:arena": "node scripts/run-ts-tool.mjs src/games/silk-board/tools/arena.ts",
+    "silk-board:train": "node scripts/run-ts-tool.mjs src/games/silk-board/tools/train.ts",
     "chowka:train": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/train.ts",
     "four-in-a-row:book": "node scripts/run-ts-tool.mjs src/games/four-in-a-row/tools/book.ts",
     "astro": "astro"

@@ -216,6 +216,33 @@ export function cloneState(s: State): State {
   return c;
 }
 
+/**
+ * Makes `into` equal to `from` without allocating (beyond a pending auction queue), for search
+ * loops that try many actions from one position. `into` must come from `cloneState` of the same
+ * game (same number of players). The dice, trade, rules and names are shared, not copied: `act`
+ * replaces them rather than changing them in place. Keep this in step with `State`; the smoke
+ * test compares it with `cloneState`.
+ */
+export function copyState(into: State, from: State): State {
+  into.rules = from.rules; into.names = from.names; into.tokens = from.tokens;
+  into.cash.set(from.cash); into.pos.set(from.pos); into.jail.set(from.jail); into.passes.set(from.passes); into.out.set(from.out);
+  into.owner.set(from.owner); into.flats.set(from.flats); into.mortgaged.set(from.mortgaged);
+  into.deckOrder[0].set(from.deckOrder[0]); into.deckOrder[1].set(from.deckOrder[1]);
+  into.deckAt.set(from.deckAt); into.passOut.set(from.passOut);
+  into.current = from.current; into.phase = from.phase; into.dice = from.dice; into.doubles = from.doubles; into.again = from.again;
+  into.pot = from.pot;
+  into.auctionSpace = from.auctionSpace; into.auctionLot = from.auctionLot; into.auctionMin = from.auctionMin;
+  // `act` shifts the queue in place, so `into` needs its own.
+  if (from.auctionQueue.length) into.auctionQueue = from.auctionQueue.slice();
+  else if (into.auctionQueue.length) into.auctionQueue = [];
+  into.auctionThen = from.auctionThen; into.auctionBid = from.auctionBid; into.auctionLeader = from.auctionLeader;
+  into.auctionIn = from.auctionIn; into.auctionTurn = from.auctionTurn;
+  into.trade = from.trade; into.debt = from.debt; into.debtTo = from.debtTo;
+  into.cardDeck = from.cardDeck; into.cardIndex = from.cardIndex;
+  into.seed = from.seed; into.endsAt = from.endsAt; into.winner = from.winner;
+  return into;
+}
+
 /** `s` as plain JSON-safe data (typed arrays as number arrays), for room snapshots and saves. */
 export function toPlain(s: State): Record<string, unknown> {
   const plain: Record<string, unknown> = { ...s, deckOrder: s.deckOrder.map((d) => Array.from(d)) };

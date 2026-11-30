@@ -287,7 +287,8 @@ import '@fontsource-variable/cinzel';
     CLASSIC_BANK, act, bankLeft, toPlain, fromPlain, mortgageFee, taxDue, taxWorth, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
     type Action, type Rules, type State, type TradeSide,
   } from './rules';
-  import { computerAction } from './ai';
+  import { makeComputers, randomAction } from './ai';
+  import type { Policy } from './match';
   import { recordResult } from '../../shared/scores';
   import { iconUrl, shade } from './scene/board-face';
   import { CREDITS } from './credits';
@@ -356,8 +357,13 @@ import '@fontsource-variable/cinzel';
 
   /** The 3D table, once built (see `buildScene`). */
   let scene: BoardScene | null = null;
+  /**
+   * The board's fonts, loaded before it is drawn (or 2.5 s, whichever comes first). The rupee
+   * sign is asked for by name: it lives in Manrope's Latin Extended file, which a plain load
+   * leaves out, and the board's prices would otherwise be drawn with a fallback ₹.
+   */
   const fontsReady = () => Promise.race([
-    Promise.all([document.fonts.load('700 80px "Fraunces Variable"'), document.fonts.load('800 40px "Manrope Variable"'), document.fonts.load('700 80px "Cinzel Variable"')]),
+    Promise.all([document.fonts.load('700 80px "Fraunces Variable"'), document.fonts.load('800 40px "Manrope Variable"', 'A₹'), document.fonts.load('700 80px "Cinzel Variable"')]),
     new Promise((r) => setTimeout(r, 2500)),
   ]);
   // ---- Theme: the site's light, dark or automatic choice picks the day or night table ----
@@ -669,6 +675,8 @@ import '@fontsource-variable/cinzel';
   let state: State;
   /** Per player: whether a computer plays them. */
   let computer: boolean[] = [];
+  /** The computer players of the game being played (they remember the game's trade offers). */
+  let computers: Policy = makeComputers('medium', 2);
   /** True while a move animates; buttons wait. */
   let busy = false;
   let log: string[] = [];
@@ -714,6 +722,7 @@ import '@fontsource-variable/cinzel';
    */
   async function beginPlay(run: boolean) {
     const id = ++gameId;
+    if (run) computers = makeComputers('medium', state.out.length);
     busy = false;
     const t0 = performance.now();
     scene = await buildScene();
@@ -825,7 +834,7 @@ import '@fontsource-variable/cinzel';
       // A room holds play while someone in the match is away.
       while (paused && id === gameId) await sleep(250);
       if (id !== gameId) return;
-      await perform(p, computerAction(state, p));
+      await perform(p, computers(state, p, Date.now()));
     }
     if (id === gameId && state.phase === 'over') finishGame();
   }
@@ -1713,7 +1722,7 @@ import '@fontsource-variable/cinzel';
     while (done < n) {
       if (s.phase === 'over') s = cloneState(state);
       const p = whoActs(s);
-      act(s, p, computerAction(s, p), 0, []);
+      act(s, p, randomAction(s, p), 0, []);
       done++;
     }
     return (performance.now() - t0) * 1000 / n;

@@ -13,7 +13,7 @@ import { games } from '../games/catalog';
 const roomGames = games.filter((g) => g.room);
 ---
 
-<Base title="Play with friends" description="Play the Playroom's games with friends on separate phones: online with a room code, or nearby on the same Wi-Fi or hotspot with no internet.">
+<Base wide title="Play with friends" description="Play the Playroom's games with friends on separate phones: online with a room code, or nearby on the same Wi-Fi or hotspot with no internet.">
   <p class="back"><a href="/playroom/">← Playroom</a></p>
   <h1>Play with friends</h1>
   <p class="muted intro">Get two to four people into one room, on separate phones, then play game after game without reconnecting.</p>
@@ -63,7 +63,8 @@ const roomGames = games.filter((g) => g.room);
     <p id="entry-status" class="status" role="status" aria-live="polite"></p>
   </div>
 
-  <div class="lobby-card" id="room" hidden>
+  <div class="lobby-card room-card" id="room" hidden>
+    <div class="room-side">
     <div class="room-top">
       <p class="room-kind" id="room-kind">Online room</p>
       <span id="link-state" class="link-state" hidden></span>
@@ -129,7 +130,13 @@ const roomGames = games.filter((g) => g.room);
       <ul id="people" class="people"></ul>
     </section>
 
-    <section class="room-block" aria-labelledby="games-title">
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <div class="room-foot">
+      <button class="btn quiet" id="leave" type="button">Close room</button>
+    </div>
+    </div>
+
+    <section class="room-block room-games" aria-labelledby="games-title">
       <h2 id="games-title">Games</h2>
       <p id="picker-note" class="muted note"></p>
       <CowrieSprite />
@@ -137,11 +144,6 @@ const roomGames = games.filter((g) => g.room);
         {roomGames.map((g) => <li data-slot={g.slug}><GameCard game={g} as="button" /></li>)}
       </ul>
     </section>
-
-    <p id="status" class="status" role="status" aria-live="polite"></p>
-    <div class="room-foot">
-      <button class="btn quiet" id="leave" type="button">Close room</button>
-    </div>
   </div>
 
   <div id="match" hidden>
@@ -188,7 +190,7 @@ const roomGames = games.filter((g) => g.room);
   .back { margin-top: 1.5rem; }
   h1 { margin-bottom: .3rem; }
   .intro { margin-top: 0; max-width: 36rem; }
-  .lobby-card { max-width: 46rem; padding: clamp(1.1rem, 4vw, 2rem); margin: 1.5rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 12px 35px rgb(0 0 0 / .08); }
+  .lobby-card { max-width: 52rem; padding: clamp(1.1rem, 4vw, 2rem); margin: 1.5rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 12px 35px rgb(0 0 0 / .08); }
   .field { display: grid; gap: .4rem; max-width: 20rem; }
   input, select, textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: .7rem .85rem; }
   input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -250,6 +252,56 @@ const roomGames = games.filter((g) => g.room);
   .status { margin-bottom: 0; min-height: 1.5em; }
   .status.error { padding: .8rem 1rem; border: 1px solid light-dark(#dcaa9d, #8a554b); border-radius: 14px; background: light-dark(#fff1ec, #35231f); color: light-dark(#7d3527, #ffcfbf); }
   .room-block h2 { margin: 1.5rem 0 .6rem; font-size: 1rem; }
+
+  /* The room uses the whole screen: side by side on a laptop or a phone held sideways, stacked
+     and compact on a phone held upright, sized so every game card fits without scrolling. */
+  .room-card { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.6rem; }
+  /* In a room the page heading shrinks, leaving the height for the room and its games. */
+  :global(main:has(#room:not([hidden]), #match:not([hidden]))) .back { margin: .4rem 0 0; }
+  :global(main:has(#room:not([hidden]), #match:not([hidden]))) h1 { font-size: 1.45rem; margin: .3rem 0 .8rem; }
+  .game-picker :global(.meta) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .room-games h2 { margin-top: 1rem; }
+  .game-picker :global(.blurb) { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  @media (min-width: 56rem), (orientation: landscape) and (min-width: 40rem) {
+    .room-card { grid-template-columns: minmax(17rem, 22rem) minmax(0, 1fr); align-items: start; }
+    .room-side { position: sticky; top: 1rem; }
+    .room-card .game-picker { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }
+    .room-card { padding: 1.1rem 1.3rem; }
+    .room-code { font-size: clamp(2rem, 4vw, 2.8rem); }
+  }
+  @media (orientation: portrait) and (max-width: 40rem) {
+    .room-card { padding: .9rem; }
+    .room-code { font-size: 2rem; margin-bottom: .5rem; }
+    .room-card .people { display: flex; flex-wrap: wrap; gap: .4rem; }
+    .room-card .people :global(.person) { padding: .3rem .65rem; border-radius: 999px; gap: .4rem; }
+    .room-card .people :global(.person-name) { display: flex; gap: .35rem; align-items: baseline; }
+    .room-card .people :global(.person.open) { display: none; }
+    .room-card .status { font-size: .9rem; margin-top: .6rem; }
+    .room-card .room-foot { margin-top: .2rem; }
+    .room-card .game-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+    #online-invite .note { display: none; }
+    .room-block h2 { margin: 1rem 0 .45rem; }
+    .room-games h2 { margin-top: .6rem; }
+    .game-picker :global(.blurb) { display: none; }
+    .game-picker :global(.body) { padding: .5rem .6rem .6rem; }
+    .game-picker :global(.name) { font-size: .95rem; }
+  }
+  /* A phone held sideways has little height: a shorter heading, and the intro steps aside. */
+  @media (orientation: landscape) and (max-height: 30rem) {
+    :global(main:has(#room:not([hidden]), #match:not([hidden]))) ~ :global(.site-footer),
+    :global(body:has(#room:not([hidden]), #match:not([hidden])) .site-header) { display: none; }
+    h1 { font-size: 1.4rem; margin-top: .5rem; }
+    .back { margin-top: .5rem; }
+    .room-card { grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr); padding: .8rem 1rem; }
+    .room-card .game-picker { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .5rem; }
+    .room-code { font-size: 1.7rem; margin-bottom: .4rem; }
+    #online-invite .note { display: none; }
+    .room-block h2 { margin: .8rem 0 .4rem; }
+    .game-picker :global(.blurb) { display: none; }
+    .game-picker :global(.body) { padding: .45rem .55rem .55rem; }
+    .game-picker :global(.name) { font-size: .95rem; }
+  }
+  #room:not([hidden]) ~ .privacy { display: none; }
   .people { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; max-width: 30rem; }
   .people :global(.person) { display: flex; align-items: center; gap: .7rem; padding: .6rem .85rem; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
   .people :global(.person.open) { border-style: dashed; }

@@ -37,16 +37,18 @@ const rows = [
     <ZenToggle />
   </div>
 
-  <div class="table">
+  <div class="table" id="table">
     {
       rows.map(({ row, name }) => (
         <section class="side" data-row={row} aria-label={name}>
-          <p class="name">{name}</p>
+          <p class="plate"><span class="turn-dot" aria-hidden="true" /><span class="name">{name}</span></p>
           <div class="hands">
             {[0, 1].map((col) => (
               <button type="button" class="hand" data-row={row} data-col={col}>
-                <Hand mirrored={row === 0 ? col === 0 : col === 1} />
-                <span class="count" />
+                <span class="glove">
+                  <Hand mirrored={row === 0 ? col === 0 : col === 1} />
+                </span>
+                <span class="count" aria-hidden="true" />
               </button>
             ))}
           </div>
@@ -54,9 +56,12 @@ const rows = [
         </section>
       ))
     }
+    <div class="midline">
+      <p id="status" class="status" aria-live="polite"></p>
+    </div>
+    <div id="confetti" class="confetti" aria-hidden="true"></div>
   </div>
 
-  <p id="status" class="status" aria-live="polite"></p>
   <p id="last" class="muted last"></p>
   </div>
 
@@ -86,8 +91,10 @@ const rows = [
 
 <script>
   // Game flow in this order: state, the room seats and where each player sits on screen, the
-  // texts, rendering, playing a move, tap and drag input, reset, then the Play with friends room.
-  // Positions are counted in `seen` for the repetition draw.
+  // texts, animation, rendering, playing a move, tap and drag input, reset, then the Play with
+  // friends room. Positions are counted in `seen` for the repetition draw. Animations only
+  // decorate: the state changes at once, and a hand on screen may lag it by a fraction of a
+  // second (see `held`) so its fingers can spring up when the blow lands.
   import { apply, bestMove, isDead, key, legalMoves, type Hands, type Move } from './game';
   import { recordResult, renderRecord } from '../../shared/scores';
   import { inRoom, roomLink } from '../../multiplayer/room-frame';
@@ -105,6 +112,11 @@ const rows = [
   const DELAY_MS = 800;
   /** Pointer travel in px before a press on your hand counts as a drag rather than a tap. */
   const DRAG_THRESHOLD = 8;
+  /** Length of an attack's lunge there and back, in ms; the blow lands at `IMPACT` of it. */
+  const ATTACK_MS = 560;
+  const IMPACT = 0.42;
+  /** Length of a split, the two hands meeting and parting, in ms; fingers change hands at the middle. */
+  const SPLIT_MS = 620;
 
   const modeEl = document.getElementById('mode') as HTMLSelectElement;
   const resetEl = document.getElementById('reset') as HTMLButtonElement;
@@ -112,6 +124,9 @@ const rows = [
   const lastEl = document.getElementById('last')!;
   const splitsEl = document.getElementById('splits')!;
   const statsEl = document.getElementById('stats')!;
+  const tableEl = document.getElementById('table')!;
+  const confettiEl = document.getElementById('confetti')!;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const sideEl = (row: Row) => document.querySelector<HTMLElement>(`.side[data-row="${row}"]`)!;
   const cellEl = (row: Row, col: Side) =>
     document.querySelector<HTMLButtonElement>(`.hand[data-row="${row}"][data-col="${col}"]`)!;
@@ -192,18 +207,197 @@ const rows = [
     return seats ? `Now tap ${whose(other)} hand to hit.` : 'Now tap the computer hand to hit.';
   };
 
-  const flash = (el: HTMLElement, cls: string) => {
-    el.classList.remove(cls);
-    void el.offsetWidth; // restart the animation
-    el.classList.add(cls);
-    el.addEventListener('animationend', () => el.classList.remove(cls), { once: true });
+  // ---- Animation ----
+  /**
+   * Finger counts shown instead of the state's while an animation plays, by hand element: the
+   * target of an attack keeps its old count until the blow lands. Screen-reader labels always
+   * give the state's count.
+   */
+  const held = new Map<HTMLButtonElement, number>();
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Where a dragged hand was let go, relative to its place, while its attack is played in the
+   * same call: the glove then returns from there instead of lunging from home.
+   */
+  let dropFrom: { x: number; y: number } | null = null;
+  /** Whether the end of the current game has been celebrated; set by `render`, cleared by a new game. */
+  let celebrated = false;
+
+  const gloveOf = (el: HTMLElement) => el.querySelector<HTMLElement>('.glove')!;
+  const centre = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   };
 
-  /** Plays the attack animation of `l`: the attacker lunges toward the other row, the target flinches. */
-  const animate = (l: LastMove) => {
-    if (l.move.kind !== 'attack') return;
-    flash(handEl(l.player, l.move.from), rowOf(l.player) === 0 ? 'lunge-up' : 'lunge-down');
-    flash(handEl((1 - l.player) as Player, l.move.to), 'hit');
+  /** Shows `value` fingers on a hand element: raised fingers, the count badge and the folded look of an empty hand. */
+  const paint = (el: HTMLButtonElement, value: number) => {
+    el.querySelectorAll('.finger').forEach((f, n) => f.classList.toggle('up', n < value));
+    el.querySelector('.count')!.textContent = value ? String(value) : 'Out';
+    el.classList.toggle('dead', value === 0);
+  };
+
+  /** Floats a short label such as "+3" up from a hand, starting after `delay` ms. */
+  const pop = (el: HTMLElement, text: string, delay: number) => {
+    const tag = document.createElement('span');
+    tag.className = 'pop';
+    tag.textContent = text;
+    el.append(tag);
+    tag
+      .animate(
+        [
+          { opacity: 0, transform: 'translate(-50%, 0.4rem) scale(0.6)' },
+          { opacity: 1, transform: 'translate(-50%, -0.6rem) scale(1.15)', offset: 0.25 },
+          { opacity: 1, transform: 'translate(-50%, -1.3rem) scale(1)', offset: 0.7 },
+          { opacity: 0, transform: 'translate(-50%, -2rem) scale(0.95)' },
+        ],
+        { duration: 900, delay, easing: 'ease-out', fill: 'both' },
+      )
+      .finished.then(() => tag.remove(), () => tag.remove());
+  };
+
+  /** Shows the hands in `els` at `counts` until `ms` from now, then at the state's counts. */
+  const hold = (els: HTMLButtonElement[], counts: number[], ms: number) => {
+    clearTimeout(releaseTimer);
+    held.clear();
+    els.forEach((el, n) => {
+      held.set(el, counts[n]);
+      paint(el, counts[n]);
+    });
+    releaseTimer = setTimeout(() => {
+      held.clear();
+      render();
+    }, ms);
+  };
+
+  /**
+   * Plays move `l` on screen, given the hands as they were before it. An attack sends the
+   * attacking glove toward the target and back; at the blow the target squashes and its fingers
+   * spring to the new count. A split brings the mover's gloves together and apart, trading
+   * fingers as they touch. Nothing moves under reduced motion. Runs on every phone in a room, for
+   * the moves played there and for the host's snapshots.
+   */
+  const animate = (l: LastMove, before: [Hands, Hands]) => {
+    const drop = dropFrom;
+    dropFrom = null;
+    if (reducedMotion.matches) return;
+    const p = l.player;
+    if (l.move.kind === 'attack') {
+      const other = (1 - p) as Player;
+      const from = handEl(p, l.move.from);
+      const to = handEl(other, l.move.to);
+      const glove = gloveOf(from);
+      const target = gloveOf(to);
+      const a = centre(glove);
+      const b = centre(target);
+      // Stop short of the target's centre so the gloves meet knuckle to knuckle.
+      const dx = (b.x - a.x) * 0.72;
+      const dy = (b.y - a.y) * 0.72;
+      const impact = drop ? 40 : ATTACK_MS * IMPACT;
+      from.classList.add('attacking');
+      const lunge = drop
+        ? glove.animate(
+            [{ transform: `translate(${drop.x}px, ${drop.y}px)` }, { transform: 'none' }],
+            { duration: 320, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' },
+          )
+        : glove.animate(
+            [
+              { transform: 'none', easing: 'cubic-bezier(0.5, -0.5, 0.75, 0.6)' },
+              { transform: `translate(${dx}px, ${dy}px) scale(1.12)`, offset: IMPACT, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+              { transform: 'none' },
+            ],
+            { duration: ATTACK_MS },
+          );
+      lunge.finished.then(() => from.classList.remove('attacking'), () => from.classList.remove('attacking'));
+      target.animate(
+        [
+          { transform: 'none' },
+          { transform: `translateY(${Math.sign(dy) * 6}px) scale(1.1, 0.86)` },
+          { transform: 'scale(0.95, 1.06) rotate(-3deg)' },
+          { transform: 'rotate(2deg)' },
+          { transform: 'none' },
+        ],
+        { duration: 420, delay: impact, easing: 'ease-out' },
+      );
+      const was = before[other][l.move.to];
+      const now = (was + before[p][l.move.from]) % 5;
+      hold([to], [was], impact);
+      pop(to, now === 0 ? 'Out!' : `+${before[p][l.move.from]}`, impact);
+      return;
+    }
+    const els = [handEl(p, 0), handEl(p, 1)];
+    const [c0, c1] = els.map((el) => centre(gloveOf(el)));
+    const gap = (c1.x - c0.x) * 0.3;
+    els.forEach((el, i) => {
+      const toward = i === 0 ? gap : -gap;
+      gloveOf(el).animate(
+        [
+          { transform: 'none' },
+          { transform: `translateX(${toward}px) rotate(${i === 0 ? 8 : -8}deg) scale(0.94)`, offset: 0.45 },
+          { transform: `translateX(${toward * 0.8}px) scale(0.96)`, offset: 0.55 },
+          { transform: 'none' },
+        ],
+        { duration: SPLIT_MS, easing: 'cubic-bezier(0.4, 0, 0.3, 1)' },
+      );
+      const diff = (l.move as { into: Hands }).into[i] - before[p][i];
+      if (diff) pop(el, diff > 0 ? `+${diff}` : `−${-diff}`, SPLIT_MS * 0.5);
+    });
+    hold(els, [before[p][0], before[p][1]], SPLIT_MS * 0.5);
+  };
+
+  const CONFETTI = ['#ff7a59', '#ffd166', '#06d6a0', '#4cc9f0', '#b388ff', '#ff6fb5'];
+
+  /**
+   * The end of a game, once the last blow has landed: confetti over the table when this phone's
+   * player (or you, on one device) won, a victory hop by the winning gloves otherwise, a shrug
+   * from all four for a draw. The status line carries the result for screen readers.
+   */
+  const celebrate = () => {
+    if (reducedMotion.matches) return;
+    setTimeout(() => {
+      if (!over) return;
+      if (winner !== null && mine(winner)) {
+        const box = confettiEl.getBoundingClientRect();
+        for (let n = 0; n < 48; n++) {
+          const bit = document.createElement('span');
+          bit.style.background = CONFETTI[n % CONFETTI.length];
+          if (n % 3 === 0) bit.style.borderRadius = '50%';
+          confettiEl.append(bit);
+          const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.1;
+          const reach = (0.25 + Math.random() * 0.4) * Math.max(box.width, 260);
+          const x = Math.cos(angle) * reach;
+          const y = Math.sin(angle) * reach * 0.9;
+          const spin = (Math.random() - 0.5) * 900;
+          bit
+            .animate(
+              [
+                { transform: 'translate(-50%, -50%) scale(0.4)', opacity: 1 },
+                { transform: `translate(${x}px, ${y}px) rotate(${spin * 0.6}deg)`, opacity: 1, offset: 0.45 },
+                { transform: `translate(${x * 1.15}px, ${y + box.height * 0.55}px) rotate(${spin}deg)`, opacity: 0 },
+              ],
+              { duration: 1500 + Math.random() * 700, easing: 'cubic-bezier(0.2, 0.7, 0.4, 1)' },
+            )
+            .finished.then(() => bit.remove(), () => bit.remove());
+        }
+      }
+      const hop = (el: HTMLElement, frames: Keyframe[]) =>
+        gloveOf(el).animate(frames, { duration: 700, iterations: 2, easing: 'ease-in-out' });
+      if (winner === null) {
+        for (const p of [0, 1] as const)
+          for (const i of [0, 1] as const)
+            hop(handEl(p, i), [{ transform: 'none' }, { transform: `rotate(${i ? 6 : -6}deg) translateY(-3px)` }, { transform: 'none' }]);
+      } else {
+        for (const i of [0, 1] as const) {
+          if (hands[winner][i] === 0) continue;
+          const up = rowOf(winner) === 0 ? -1 : 1;
+          hop(handEl(winner, i), [
+            { transform: 'none' },
+            { transform: `translateY(${up * 14}px) rotate(${i ? 7 : -7}deg)`, offset: 0.35 },
+            { transform: 'none', offset: 0.7 },
+            { transform: 'none' },
+          ]);
+        }
+      }
+    }, ATTACK_MS * IMPACT + 250);
   };
 
   const render = () => {
@@ -213,11 +407,10 @@ const rows = [
       for (const i of [0, 1] as const) {
         const el = handEl(p, i);
         const value = hands[p][i];
-        el.querySelectorAll('.finger').forEach((f, n) => f.classList.toggle('up', n < value));
-        el.querySelector('.count')!.textContent = String(value);
-        el.classList.toggle('dead', value === 0);
+        paint(el, held.get(el) ?? value);
         el.classList.toggle('selected', nearSide && selected === i && myTurn());
         el.classList.toggle('target', !nearSide && selected !== null && value > 0 && myTurn());
+        el.classList.toggle('ready', nearSide && selected === null && value > 0 && myTurn());
         el.disabled = !myTurn() || value === 0 || (!nearSide && selected === null);
         el.setAttribute('aria-label', `${owner(p)} ${i ? 'right' : 'left'} hand: ${value || 'out'}`);
         if (nearSide) el.setAttribute('aria-pressed', String(selected === i));
@@ -226,6 +419,7 @@ const rows = [
       const side = sideEl(rowOf(p));
       side.classList.toggle('active', started && !over && p === turn);
       side.querySelector('.name')!.textContent = subject(p);
+      side.classList.toggle('won', over && winner === p);
       side.setAttribute('aria-label', subject(p));
     }
 
@@ -251,6 +445,13 @@ const rows = [
 
     // Before the room's setup the status holds the setup or waiting line from `init`.
     if (started) statusEl.textContent = statusText();
+    tableEl.dataset.turn = started && !over ? String(rowOf(turn)) : '';
+    tableEl.dataset.result = !over ? '' : winner === null ? 'draw' : mine(winner) ? 'win' : 'loss';
+    statusEl.classList.toggle('thinking', started && !over && !paused && isComputer(turn));
+    if (over && !celebrated) {
+      celebrated = true;
+      celebrate();
+    }
     lastEl.textContent = describe(last);
     if (inRoom) resetEl.hidden = !hosting || !seats || !over;
     renderRecord(statsEl, recordKey());
@@ -314,7 +515,7 @@ const rows = [
       fingers: move.kind === 'attack' ? [hands[turn][move.from], hands[opponent][move.to]] : [0, 0],
     };
     moves++;
-    animate(last);
+    animate(last, [[...hands[0]], [...hands[1]]]);
 
     const [movers, theirs] = apply(hands[turn], hands[opponent], move);
     hands[turn] = movers;
@@ -405,6 +606,7 @@ const rows = [
 
     const end = (e: PointerEvent, commit: boolean) => {
       if (!start || e.pointerId !== start.id) return;
+      const start0 = start;
       start = null;
       el.classList.remove('dragging');
       el.style.translate = '';
@@ -414,7 +616,9 @@ const rows = [
       setTimeout(() => (suppressClick = false));
       const t = commit ? farColAt(e.clientX, e.clientY) : null;
       if (t !== null) {
+        dropFrom = { x: e.clientX - start0.x, y: e.clientY - start0.y };
         attack(i, colOf(1, t));
+        dropFrom = null;
       } else {
         selected = null;
         render();
@@ -436,6 +640,9 @@ const rows = [
     moves = 0;
     last = null;
     seen = new Map([[`0:${key(hands[0], hands[1])}`, 1]]);
+    celebrated = false;
+    clearTimeout(releaseTimer);
+    held.clear();
     changed();
   };
 
@@ -500,9 +707,11 @@ const rows = [
       if (hosting || !Array.isArray(s?.seats) || s.seats.length !== 2 || !Array.isArray(s.hands)) return;
       const next = s.moves === moves + 1 ? s.last : null;
       if (s.moves !== moves) selected = null;
+      const before = hands;
+      if (!s.over) celebrated = false;
       load(s);
+      if (next) animate(next, before);
       render();
-      if (next) animate(next);
     },
     command(message) {
       // Untrusted: a guest's move counts only on their own turn, and only if it is legal.
@@ -561,6 +770,10 @@ const rows = [
     gap: 0.5rem 0.75rem;
   }
 
+  .room-setup[hidden] {
+    display: none;
+  }
+
   .room-choices {
     display: flex;
     gap: 0.5rem;
@@ -583,166 +796,528 @@ const rows = [
     color: var(--fg);
   }
 
+  /* ---- The table ----
+     A card table: green felt inside a wooden rim, the opponent across the top, you at the
+     bottom and the status line on the centre line between. Each side wears its own gloves; the
+     colours are fixed rather than themed because they sit on the felt, which only darkens a
+     little in the dark theme. */
   .table {
-    --hand-fill: light-dark(#f4e7da, #2b3038);
-    --hand-line: light-dark(#7a6452, #aeb6c0);
-    --hand-up: light-dark(#f9d9b8, #3c4b5c);
+    --near: #ff9459;
+    --near-ink: #873311;
+    --near-cuff: #ffd25e;
+    --near-glow: #ffc49a;
+    --far: #a895ff;
+    --far-ink: #3b2c93;
+    --far-cuff: #5ed6c5;
+    --far-glow: #d4caff;
+    --felt: light-dark(#2f7d58, #22553f);
+    --felt-deep: light-dark(#1f5a3e, #15382a);
+    --on-felt: #f3fbf6;
+    position: relative;
     display: grid;
-    gap: 1rem;
-    width: min(100%, 26rem);
-    margin-top: 1.5rem;
+    width: min(100%, 28rem);
+    margin-top: 1.25rem;
+    padding: 0.7rem 0.6rem;
+    border: 9px solid transparent;
+    border-radius: 26px;
+    background:
+      radial-gradient(ellipse 75% 45% at 50% 50%, rgb(255 255 255 / 0.1), transparent 70%) padding-box,
+      repeating-linear-gradient(45deg, rgb(255 255 255 / 0.025) 0 1px, transparent 1px 4px) padding-box,
+      repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.04) 0 1px, transparent 1px 5px) padding-box,
+      radial-gradient(ellipse at 50% 45%, var(--felt), var(--felt-deep)) padding-box,
+      linear-gradient(100deg, #6e3a1b, #8b4c25 30%, #74401f 55%, #8f522a 80%, #6a3719) border-box;
+    box-shadow:
+      inset 0 0 0 1px rgb(0 0 0 / 0.3),
+      inset 0 6px 16px rgb(0 0 0 / 0.35),
+      0 18px 30px -14px rgb(0 0 0 / 0.55);
+    color: var(--on-felt);
   }
 
-  .game-area:global(.zen-on) .table {
-    width: min(100%, 34rem);
-    margin-top: 0.5rem;
+  .side[data-row='1'] {
+    order: 0;
+    --glove: var(--far);
+    --glove-ink: var(--far-ink);
+    --cuff: var(--far-cuff);
+    --glow: var(--far-glow);
   }
 
-  .game-area:global(.zen-on) .table :global(.hand-svg) {
-    max-width: clamp(4.5rem, calc((100dvh - 34rem) / 2.5), 10rem);
+  .midline {
+    order: 1;
   }
 
-  .game-area:global(.zen-on) .status,
-  .game-area:global(.zen-on) .last {
-    width: min(100%, 34rem);
+  .side[data-row='0'] {
+    order: 2;
+    --glove: var(--near);
+    --glove-ink: var(--near-ink);
+    --cuff: var(--near-cuff);
+    --glow: var(--near-glow);
   }
 
   .side {
-    padding: 0.75rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    opacity: 0.8;
-    transition:
-      opacity 0.2s ease,
-      border-color 0.2s ease;
+    display: grid;
+    justify-items: center;
   }
 
-  .side.active {
-    opacity: 1;
-    border-color: var(--accent);
+  .side[data-row='0'] .plate {
+    order: 2;
+    margin: 0.45rem 0 0;
   }
 
-  .name {
-    margin: 0 0 0.5rem;
+  /* ---- Name plates: the side to move lights up in its glove colour ---- */
+  .plate {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0 0 0.45rem;
+    padding: 0.2rem 0.85rem 0.2rem 0.6rem;
+    border-radius: 999px;
+    background: rgb(0 0 0 / 0.28);
+    color: var(--on-felt);
     font-size: 0.85rem;
-    color: var(--muted);
+    font-weight: 600;
+    line-height: 1.5;
+    transition:
+      background 0.25s ease,
+      color 0.25s ease,
+      box-shadow 0.25s ease;
+  }
+
+  .turn-dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.3);
+  }
+
+  .side.active .plate,
+  .side.won .plate {
+    background: var(--glove);
+    color: var(--glove-ink);
+    box-shadow:
+      0 0 0 2px rgb(255 255 255 / 0.55),
+      0 0 14px var(--glow);
+  }
+
+  .side.active .turn-dot {
+    background: var(--glove-ink);
+    animation: beat 1.2s ease-in-out infinite;
+  }
+
+  .side.won .turn-dot {
+    background: var(--glove-ink);
+  }
+
+  @keyframes beat {
+    50% {
+      scale: 1.5;
+      opacity: 0.55;
+    }
   }
 
   .hands {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
+    gap: 0.5rem;
+    width: 100%;
   }
 
+  /* ---- Hands ---- */
   .hand {
     position: relative;
     display: grid;
     justify-items: center;
-    gap: 0.25rem;
-    padding: 0.75rem 0.5rem 0.5rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
+    align-content: center;
+    gap: 0.35rem;
+    min-height: 3rem;
+    padding: 0.45rem 0.25rem;
+    border: 0;
+    border-radius: 20px;
+    background: transparent;
+    color: var(--on-felt);
     touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
-    transition:
-      border-color 0.15s ease,
-      opacity 0.2s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .hand:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: -3px;
   }
 
   .side[data-row='0'] .hand {
     touch-action: none; /* lets a finger drag the hand instead of scrolling */
   }
 
-  .side[data-row='1'] .hand :global(.hand-svg) {
-    rotate: 180deg;
-  }
-
   .hand:disabled {
     cursor: default;
-    color: var(--fg);
+    color: var(--on-felt);
   }
 
-  .hand:not(:disabled):hover,
-  .hand.target {
-    border-color: var(--accent);
+  /* A soft spotlight under each hand you may move with, brighter under the chosen one. */
+  .hand::before {
+    content: '';
+    position: absolute;
+    inset: 8% 4%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(255 255 255 / 0.16), transparent);
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    pointer-events: none;
   }
 
-  .hand.selected,
-  .hand.over {
-    background: color-mix(in srgb, var(--accent) 18%, var(--surface));
-    border-color: var(--accent);
+  .hand.ready::before {
+    opacity: 1;
+  }
+
+  .hand.selected::before {
+    opacity: 1;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 70%, transparent), transparent);
+  }
+
+  .glove {
+    position: relative;
+    display: block;
+    width: 100%;
+    max-width: 8.5rem;
+    transition:
+      translate 0.3s cubic-bezier(0.3, 1.5, 0.5, 1),
+      scale 0.3s cubic-bezier(0.3, 1.5, 0.5, 1),
+      rotate 0.35s ease,
+      opacity 0.35s ease,
+      filter 0.35s ease;
+  }
+
+  .glove :global(.hand-svg) {
+    max-width: none;
+    filter: drop-shadow(0 6px 4px rgb(0 0 0 / 0.3));
+  }
+
+  .side[data-row='1'] .glove :global(.hand-svg) {
+    rotate: 180deg;
+    filter: drop-shadow(0 -6px 4px rgb(0 0 0 / 0.3));
+  }
+
+  .side[data-row='0'] .hand:not(:disabled):hover .glove {
+    translate: 0 -4px;
+  }
+
+  .hand.selected .glove {
+    translate: 0 -10px;
+    scale: 1.07;
+    filter: drop-shadow(0 0 10px var(--glow));
+  }
+
+  /* A hand that is out folds into a fist and fades to grey. */
+  .hand.dead .glove {
+    opacity: 0.5;
+    scale: 0.88;
+    rotate: -7deg;
+    filter: grayscale(1) brightness(0.9);
+  }
+
+  .hand.dead[data-col='1'] .glove {
+    rotate: 7deg;
+  }
+
+  /* A hand you can hit, once yours is chosen: a dashed ring around the glove that turns slowly. */
+  .glove::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 118%;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    border: 3px dashed rgb(255 255 255 / 0.85);
+    border-radius: 50%;
+    opacity: 0;
+    scale: 0.85;
+    transition:
+      opacity 0.2s ease,
+      scale 0.25s ease;
+    pointer-events: none;
+  }
+
+  .hand.target .glove::after {
+    opacity: 1;
+    scale: 1;
+    animation: reticle 7s linear infinite;
+  }
+
+  .hand.target:hover .glove::after,
+  .hand.target:focus-visible .glove::after,
+  .hand.over .glove::after {
+    border-style: solid;
+    border-color: #fff;
+    scale: 1.06;
+    box-shadow: 0 0 18px rgb(255 255 255 / 0.45);
+  }
+
+  @keyframes reticle {
+    to {
+      rotate: 360deg;
+    }
   }
 
   .hand.dragging {
-    z-index: 2;
+    z-index: 5;
     cursor: grabbing;
-    box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
   }
 
-  .hand.dead {
-    opacity: 0.4;
-    border-style: dashed;
+  .hand.dragging .glove :global(.hand-svg) {
+    filter: drop-shadow(0 16px 10px rgb(0 0 0 / 0.35));
+  }
+
+  .hand.attacking {
+    z-index: 4;
   }
 
   .count {
-    font-size: 0.95rem;
-    font-weight: 600;
+    display: grid;
+    place-items: center;
+    min-width: 2.1rem;
+    height: 2.1rem;
+    padding: 0 0.5rem;
+    border-radius: 999px;
+    background: #fffaf2;
+    color: var(--glove-ink);
+    box-shadow:
+      0 0 0 3px var(--glove),
+      0 3px 6px rgb(0 0 0 / 0.3);
+    font-size: 1.15rem;
+    font-weight: 800;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
-    color: var(--muted);
+    transition:
+      background 0.3s ease,
+      color 0.3s ease,
+      box-shadow 0.3s ease;
   }
 
-  .hand.hit {
-    animation: hit 0.35s ease;
+  .side[data-row='1'] .count {
+    order: -1;
   }
 
-  .hand.lunge-up {
-    animation: lunge-up 0.3s ease;
+  .hand.dead .count {
+    background: rgb(0 0 0 / 0.3);
+    color: rgb(255 255 255 / 0.75);
+    box-shadow: 0 0 0 2px rgb(255 255 255 / 0.22);
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
 
-  .hand.lunge-down {
-    animation: lunge-down 0.3s ease;
+  /* "+3" floating up from a hit hand; placed and moved by the script. */
+  .hand :global(.pop) {
+    position: absolute;
+    left: 50%;
+    top: 30%;
+    z-index: 6;
+    padding: 0.1rem 0.6rem;
+    border-radius: 999px;
+    background: #fff;
+    color: #1d1f22;
+    box-shadow: 0 3px 10px rgb(0 0 0 / 0.3);
+    font-size: 1rem;
+    font-weight: 800;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
   }
 
-  @keyframes hit {
-    30% {
-      scale: 0.92;
-    }
+  .side[data-row='1'] .hand :global(.pop) {
+    top: 55%;
   }
 
-  @keyframes lunge-up {
-    40% {
-      translate: 0 -14px;
-    }
-  }
-
-  @keyframes lunge-down {
-    40% {
-      translate: 0 14px;
-    }
-  }
-
-  .splits {
+  /* ---- Centre line and status ---- */
+  .midline {
+    position: relative;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
-    min-height: 2.1rem;
-    font-size: 0.9rem;
+    justify-content: center;
+    margin: 0.55rem 0;
+  }
+
+  .midline::before {
+    content: '';
+    position: absolute;
+    inset: 50% 0.25rem auto;
+    border-top: 2px dashed rgb(255 255 255 / 0.2);
   }
 
   .status {
-    min-height: 1.6em;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 94%;
+    min-height: 2.3rem;
+    margin: 0;
+    padding: 0.35rem 0.95rem 0.35rem 0.8rem;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--fg);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+    font-size: 0.95rem;
     font-weight: 600;
-    margin-bottom: 0.25rem;
+    line-height: 1.3;
+    text-align: center;
+    transition:
+      background 0.3s ease,
+      color 0.3s ease,
+      scale 0.3s ease;
+  }
+
+  .status:empty {
+    visibility: hidden;
+  }
+
+  /* The dot takes the colour of the gloves to move. */
+  .status::before {
+    content: '';
+    flex: none;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+    display: none;
+  }
+
+  .table[data-turn='0'] .status::before {
+    display: block;
+    background: var(--near);
+    box-shadow: 0 0 0 2px var(--near-ink);
+  }
+
+  .table[data-turn='1'] .status::before {
+    display: block;
+    background: var(--far);
+    box-shadow: 0 0 0 2px var(--far-ink);
+  }
+
+  .status.thinking::before {
+    animation: beat 0.9s ease-in-out infinite;
+  }
+
+  .table[data-result] .status {
+    font-size: 1.05rem;
+  }
+
+  .table[data-result='win'] .status {
+    background: linear-gradient(100deg, #ffd166, #ff9f6b);
+    color: #3a1800;
+    scale: 1.08;
+    animation: banner 0.6s 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+  }
+
+  .table[data-result='loss'] .status {
+    background: linear-gradient(100deg, var(--far), color-mix(in srgb, var(--far) 70%, #fff));
+    color: var(--far-ink);
+    animation: banner 0.6s 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+  }
+
+  .table[data-result=''] .status {
+    font-size: 0.95rem;
+  }
+
+  @keyframes banner {
+    from {
+      scale: 0.6;
+      opacity: 0;
+    }
+  }
+
+  .confetti {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    border-radius: 18px;
+    pointer-events: none;
+    z-index: 7;
+  }
+
+  .confetti :global(span) {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0.55rem;
+    height: 0.8rem;
+    border-radius: 2px;
+  }
+
+  /* ---- Splits ---- */
+  .splits {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.45rem;
+    margin-top: 0.5rem;
+    min-height: 2.6rem;
+    font-size: 0.9rem;
+  }
+
+  .splits :global(span) {
+    color: var(--on-felt);
+    opacity: 0.85;
+  }
+
+  .splits :global(.btn) {
+    min-width: 3.4rem;
+    min-height: 2.5rem;
+    padding: 0.25rem 0.85rem;
+    border: 0;
+    background: #fffaf2;
+    color: var(--near-ink);
+    box-shadow:
+      0 0 0 2px var(--near),
+      0 3px 0 2px var(--near-ink);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    transition:
+      translate 0.12s ease,
+      box-shadow 0.12s ease;
+  }
+
+  .splits :global(.btn:hover) {
+    translate: 0 -1px;
+    box-shadow:
+      0 0 0 2px var(--near),
+      0 4px 0 2px var(--near-ink),
+      0 0 14px var(--near-glow);
+  }
+
+  .splits :global(.btn:active) {
+    translate: 0 2px;
+    box-shadow:
+      0 0 0 2px var(--near),
+      0 1px 0 2px var(--near-ink);
+  }
+
+  .splits :global(.btn:focus-visible) {
+    outline: 3px solid #fff;
+    outline-offset: 3px;
   }
 
   .last {
     min-height: 1.6em;
-    margin-top: 0;
+    margin: 0.75rem 0 0;
     font-size: 0.9rem;
+  }
+
+  /* ---- Full screen: the hands grow with the screen height ---- */
+  .game-area:global(.zen-on) .table {
+    width: min(100%, 34rem);
+    margin-top: 0.5rem;
+  }
+
+  .game-area:global(.zen-on) .glove,
+  .game-area:global(.zen-on) .table :global(.hand-svg) {
+    max-width: clamp(4.5rem, calc((100dvh - 36rem) / 2.4), 10rem);
+  }
+
+  .game-area:global(.zen-on) .last {
+    width: min(100%, 34rem);
+    text-align: center;
   }
 
   details {
@@ -756,5 +1331,13 @@ const rows = [
 
   .note {
     font-size: 0.85rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .side.active .turn-dot,
+    .status.thinking::before,
+    .hand.target .glove::after {
+      animation: none;
+    }
   }
 </style>

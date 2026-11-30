@@ -1,6 +1,8 @@
 ---
-// A hand seen from the back, fingers up, thumb on the left. Fingers are
-// ordered index to pinky; the page script adds `.up` to the raised ones.
+// A cartoon glove seen from the back, fingers up, thumb on the left, coloured by the CSS
+// variables --glove (cloth), --glove-ink (outline and stitching) and --cuff, which the page sets
+// per side of the table. Fingers are ordered index to pinky; the page script adds `.up` to the
+// raised ones, and a lowered finger sinks behind the palm until only its knuckle shows.
 interface Props {
   /** Flip horizontally, putting the thumb on the right. */
   mirrored?: boolean;
@@ -8,64 +10,91 @@ interface Props {
 
 const { mirrored = false } = Astro.props;
 
-const PALM_TOP = 56;
-const FINGER_BASE = 66;
-// A folded finger slides down behind the palm until only the knuckle shows.
-const KNUCKLE_TOP = 50;
+const PALM_TOP = 54;
+const FINGER_BASE = 70;
+const FINGER_W = 14;
+/** Where a lowered finger's tip rests: a few units above the palm, so the knuckle stays visible. */
+const KNUCKLE_TOP = 46;
 const fingers = [
-  { name: 'index', x: 25, top: 20 },
-  { name: 'middle', x: 40, top: 12 },
-  { name: 'ring', x: 55, top: 18 },
-  { name: 'pinky', x: 70, top: 30 },
+  { name: 'index', x: 23, top: 18 },
+  { name: 'middle', x: 38.5, top: 9 },
+  { name: 'ring', x: 54, top: 15 },
+  { name: 'pinky', x: 69, top: 28 },
 ];
 ---
 
 <svg class="hand-svg" viewBox="0 0 100 124" aria-hidden="true">
   <g transform={mirrored ? 'translate(100 0) scale(-1 1)' : undefined}>
-    <rect class="wrist" x="34" y="98" width="40" height="26" rx="6"></rect>
     {
-      fingers.map((f) => (
-        <rect
-          class="finger"
-          data-finger={f.name}
-          x={f.x}
-          y={f.top}
-          width="13"
-          height={FINGER_BASE - f.top}
-          rx="6.5"
-          style={`--fold: ${KNUCKLE_TOP - f.top}px`}
-        />
+      fingers.map((f, i) => (
+        <g class="finger" data-finger={f.name} style={`--fold: ${KNUCKLE_TOP - f.top}px; --i: ${i}`}>
+          <rect class="cloth" x={f.x} y={f.top} width={FINGER_W} height={FINGER_BASE - f.top} rx={FINGER_W / 2} />
+          <rect class="shine" x={f.x + 3.5} y={f.top + 5} width="3.2" height={Math.max(8, PALM_TOP - f.top - 12)} rx="1.6" />
+        </g>
       ))
     }
-    <rect class="palm" x="23" y={PALM_TOP} width="62" height="48" rx="18"></rect>
-    <rect class="thumb" x="15" y="66" width="15" height="32" rx="7.5" transform="rotate(24 22 82)"></rect>
+    <rect class="cloth" x="19" y={PALM_TOP} width="68" height="52" rx="20" />
+    <path class="shade" d="M21 88q0 16 20 16h26q18 0 20 -16q-4 8 -20 9h-26q-16 -1 -20 -9z" />
+    <path class="stitch" d="M40 70v14M53 68v16M66 70v14" />
+    <g transform="rotate(30 21 82)">
+      <rect class="cloth" x="12" y="64" width="17" height="34" rx="8.5" />
+      <rect class="shine" x="15.5" y="69" width="3.2" height="16" rx="1.6" />
+    </g>
+    <path class="cuff" d="M29 97h48l5 21q0.6 4 -3.4 4h-51.2q-4 0 -3.4 -4z" />
+    <path class="band" d="M28.2 103.5h49.6l1.2 5.5h-52z" />
   </g>
 </svg>
 
 <style>
   .hand-svg {
+    display: block;
     width: 100%;
     max-width: 7.5rem;
     height: auto;
     overflow: visible;
   }
 
-  rect {
-    fill: var(--hand-fill);
-    stroke: var(--hand-line);
-    stroke-width: 2.5;
+  .cloth,
+  .cuff {
+    fill: var(--glove);
+    stroke: var(--glove-ink);
+    stroke-width: 2.6;
     stroke-linejoin: round;
   }
 
+  .cuff {
+    fill: var(--cuff);
+  }
+
+  .band {
+    fill: rgb(255 255 255 / 0.55);
+  }
+
+  .shine {
+    fill: rgb(255 255 255 / 0.5);
+  }
+
+  .shade {
+    fill: var(--glove-ink);
+    opacity: 0.16;
+  }
+
+  .stitch {
+    fill: none;
+    stroke: var(--glove-ink);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    opacity: 0.45;
+  }
+
+  /* Lowering is quick; raising springs past the mark and settles, one finger after another. */
   .finger {
     transform: translateY(var(--fold));
-    transition:
-      transform 0.25s ease,
-      fill 0.25s ease;
+    transition: transform 0.2s ease-in;
   }
 
   .finger:global(.up) {
     transform: none;
-    fill: var(--hand-up);
+    transition: transform 0.55s cubic-bezier(0.3, 1.75, 0.5, 1) calc(var(--i) * 55ms);
   }
 </style>

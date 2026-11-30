@@ -680,6 +680,8 @@ function hostPresence(online: boolean) {
 // ---- Room view setup ----
 function showRoom(kind: 'online-host' | 'online-guest' | 'nearby-host' | 'nearby-guest') {
   entry.hidden = true;
+  // Inside a room the screen is for the room and its games; the intro returns on the entry screen.
+  document.querySelector('.intro')?.setAttribute('hidden', '');
   roomView.hidden = playing;
   $('room-kind').textContent = kind.startsWith('online') ? 'Online room' : 'Nearby room';
   $('online-invite').hidden = kind !== 'online-host' && kind !== 'online-guest';

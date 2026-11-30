@@ -516,21 +516,8 @@ import '@fontsource-variable/cinzel';
     document.addEventListener('webkitfullscreenchange', showFullscreen);
   }
 
-  // An iPhone home-screen app's viewport can stop short of the home-indicator strip (an iOS 26
-  // WebKit bug that no CSS viewport unit avoids), leaving a band under the table. The app has
-  // the whole screen, so there the table takes the screen's height; elsewhere this does nothing.
+  /** The table's height in CSS pixels: the overlays' insets are measured against it. */
   const tableHeight = () => $('game').getBoundingClientRect().height || innerHeight;
-  if ((navigator as Navigator & { standalone?: boolean }).standalone === true) {
-    const fill = () => {
-      const h = matchMedia('(orientation: portrait)').matches ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-      const game = $('game');
-      if (h > innerHeight) { game.style.bottom = 'auto'; game.style.height = `${h}px`; }
-      else { game.style.bottom = ''; game.style.height = ''; }
-      fitInsets();
-    };
-    fill();
-    addEventListener('resize', fill);
-  }
 
   // ---- Setup: a glass panel on the table; the chosen tokens wait on Majestic in 3D ----
 

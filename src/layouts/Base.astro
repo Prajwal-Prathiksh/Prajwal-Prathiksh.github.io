@@ -39,7 +39,11 @@ const path = Astro.url.pathname;
     <meta name="apple-mobile-web-app-title" content="Playroom" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- An opaque status bar in the iPhone home-screen app. With a see-through one (black-translucent),
+         iOS 26 sizes the page short by the status bar's height, leaving an unpainted band at the
+         bottom that no CSS reaches, and blurs whatever sits under the bar. iOS reads this when the
+         app is added to the Home Screen. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <meta name="theme-color" content="#fbfaf8" />
     <script is:inline>

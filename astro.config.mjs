@@ -7,4 +7,6 @@ import sitemap from '@astrojs/sitemap';
 export default defineConfig({
   site: 'https://prajwal-prathiksh.github.io',
   integrations: [sitemap()],
+  // The dev toolbar floats over the bottom centre of the page, where full-screen games keep their controls.
+  devToolbar: { enabled: false },
 });

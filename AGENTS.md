@@ -18,6 +18,7 @@ Run from the repository root (Node 22.12 or newer).
 | `npm run chowka:smoke` | Chowka Bhara rules, computers, deals and outlook on both boards, in a few seconds. |
 | `npm run chowka:train -- --board=5` | Continues training Chowka's network (checkpoints in `.training/`). |
 | `npm run chowka:arena -- --a=hard --b=easy` | Compares two Chowka computers. |
+| `npm run silk-board:smoke` | Silk Board rules: invariants over 300 computer games, seed replay, snapshots, and actions per second. |
 | `npm run test:gift-exchange` | The gift-exchange counting tests. |
 | `npm run four-in-a-row:book` | Rebuilds Four in a Row's opening book. |
 | `npm run signal:dev` | The room relay locally on port 8787, for testing Play with friends against `npm run preview -- --port 4324`. |

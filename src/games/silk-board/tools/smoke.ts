@@ -1,0 +1,82 @@
+// Silk Board smoke test and benchmark: plays many games between random computers to the end,
+// checks the rules' invariants after every action (no negative cash, owners still in the game,
+// buildings within the bank's stock, a winner at the end), checks that a game replays exactly
+// from its seed, and reports actions per second. npm run silk-board:smoke
+
+import { N_SPACES, PRICE, SPACES, TOWER } from '../board';
+import { computerAction } from '../ai';
+import { CLASSIC_BANK, act, cloneState, fromPlain, newGame, toPlain, whoActs, type Rules, type State } from '../rules';
+
+const fail = (message: string): never => { throw new Error(message); };
+
+function check(s: State, g: number) {
+  for (let p = 0; p < s.cash.length; p++) if (s.cash[p] < 0) fail(`game ${g}: ${s.names[p]} has negative cash`);
+  let flats = 0;
+  let towers = 0;
+  for (let i = 0; i < N_SPACES; i++) {
+    const o = s.owner[i];
+    if (o < 0) { if (s.flats[i] || s.mortgaged[i]) fail(`game ${g}: unowned ${SPACES[i].name} has buildings or a mortgage`); continue; }
+    if (!PRICE[i]) fail(`game ${g}: ${SPACES[i].name} is owned but cannot be bought`);
+    if (s.out[o]) fail(`game ${g}: ${SPACES[i].name} belongs to a bankrupt player`);
+    if (s.flats[i] && s.mortgaged[i]) fail(`game ${g}: ${SPACES[i].name} is mortgaged with buildings`);
+    if (s.flats[i] === TOWER) towers++; else flats += s.flats[i];
+  }
+  const { bank } = s.rules;
+  if ((bank.flats !== null && flats > bank.flats) || (bank.towers !== null && towers > bank.towers)) fail(`game ${g}: more buildings than the bank holds`);
+  if (s.phase === 'over' && (s.winner < 0 || s.out[s.winner])) fail(`game ${g}: game over without a winner`);
+}
+
+/** Plays one game to the end (or `cap` actions) and returns it with its action count. */
+function play(players: number, rules: Rules, seed: number, cap: number, verify: boolean, log: string[] | null) {
+  let r = seed * 7919 + 1;
+  const random = () => { r = (Math.imul(r, 1103515245) + 12345) >>> 0; return r / 4294967296; };
+  let clock = 0;
+  const s = newGame(Array.from({ length: players }, (_, i) => ({ name: `P${i + 1}`, token: 'auto' })), rules, seed, clock);
+  let actions = 0;
+  while (actions < cap && s.phase !== 'over') {
+    const p = whoActs(s);
+    if (!act(s, p, computerAction(s, p, random), clock, log)) fail(`game ${seed}: the computer chose an illegal action in phase ${s.phase}`);
+    clock += 400;
+    actions++;
+    if (verify) check(s, seed);
+  }
+  return { s, actions };
+}
+
+const rulesets: Rules[] = [
+  { end: { kind: 'last' }, park: 'none', bank: CLASSIC_BANK, shortage: 'auction', bankruptToPlayer: 'classic', bankruptToBank: 'auction' },
+  { end: { kind: 'last' }, park: 'pot', bank: { flats: null, towers: null }, shortage: 'first', bankruptToPlayer: 'simple', bankruptToBank: 'return' },
+  // A scarce bank, so building auctions happen often.
+  { end: { kind: 'time', minutes: 30 }, park: 'bonus', bank: { flats: 6, towers: 1 }, shortage: 'auction', bankruptToPlayer: 'classic', bankruptToBank: 'auction' },
+];
+
+// 1. Invariants after every action, across player counts and rule sets.
+const games = 300;
+let finished = 0;
+for (let g = 0; g < games; g++) {
+  const { s } = play(2 + (g % 5), rulesets[g % 3], g + 1, 20_000, true, null);
+  if (s.phase === 'over') finished++;
+}
+// Random players rarely build, so rents stay low and some last-player games run on past the cap;
+// every timed game ends. A game stuck in a loop would also stop here.
+if (finished < games / 2) fail(`only ${finished} of ${games} games finished`);
+
+// 2. A seeded game replays exactly, a clone is independent, and a snapshot survives JSON.
+const a = play(4, rulesets[1], 42, 3000, false, null).s;
+const b = play(4, rulesets[1], 42, 3000, false, null).s;
+if (JSON.stringify(toPlain(a)) !== JSON.stringify(toPlain(b))) fail('the same seed played differently');
+const copy = cloneState(a);
+copy.cash[0] += 1;
+if (copy.cash[0] === a.cash[0]) fail('cloneState shares arrays with the original');
+if (JSON.stringify(toPlain(fromPlain(JSON.parse(JSON.stringify(toPlain(a)))))) !== JSON.stringify(toPlain(a))) fail('a snapshot did not survive JSON');
+const words: string[] = [];
+play(3, rulesets[0], 7, 400, false, words);
+if (words.length < 100) fail('the log stayed empty');
+
+// 3. Speed, without checks or words: what headless games and training will see.
+const started = performance.now();
+let actions = 0;
+for (let g = 0; g < 2000; g++) actions += play(4, rulesets[g % 3], 10_000 + g, 20_000, false, null).actions;
+const seconds = (performance.now() - started) / 1000;
+console.log(`Silk Board smoke test passed: ${games} games checked (${finished} finished), replay and snapshots exact.`);
+console.log(`Speed: ${actions.toLocaleString('en')} actions in ${seconds.toFixed(2)} s, ${Math.round(actions / seconds).toLocaleString('en')} actions/s, ${(seconds * 1e6 / actions).toFixed(2)} µs each.`);

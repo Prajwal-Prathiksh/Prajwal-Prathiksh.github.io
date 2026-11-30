@@ -62,6 +62,14 @@ npm run chowka:arena -- --a=hard --b=easy     # compare two computers
 - [docs/chowka-bhara-ai.md](docs/chowka-bhara-ai.md): the boards, the network, the computers, deals, training and testing.
 - [docs/chowka-bhara-research.md](docs/chowka-bhara-research.md) and [docs/chowka-bhara-literature.md](docs/chowka-bhara-literature.md): the experiments behind the computers and the literature review that guided them.
 
+## Silk Board
+
+`/playroom/silk-board/` is a Bengaluru property-trading board game on a 3D table (three.js): two to six players, people or computers, with day and night tables, a game length, the bank's building stock and the finer classic rules chosen at setup. The rules live in `src/games/silk-board/rules.ts` (typed arrays, seeded and replayable), the table in `src/games/silk-board/scene/`.
+
+```sh
+npm run silk-board:smoke   # rule invariants over 300 computer games, replay, snapshots, speed
+```
+
 ## Tools
 
 `/tools/gift-exchange/` draws a random gift exchange from a list of names and optional mutual exclusions, or explains why the exclusions make one impossible. Names and results stay in the browser tab and disappear on refresh.
@@ -85,3 +93,4 @@ Not covered by that license:
 - The photo, `src/assets/prajwal.jpg`, is by Vibha Kurpad and is not licensed for reuse.
 - The CV and resume in `public/documents/`, and the biography and other personal text, are © Prajwal Prathiksh, all rights reserved.
 - The Wordling word lists in `src/games/wordling/data/` keep their own licenses (public domain, and SCOWL's permissive license). See `src/games/wordling/data/SOURCES.md`.
+- The Silk Board token models in `public/games/silk-board/tokens/` are third-party works under CC BY 4.0, changed for the game; authors and sources are in `src/games/silk-board/credits.ts` and the game's Settings tab.

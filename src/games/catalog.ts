@@ -8,6 +8,12 @@
  */
 export const games: { slug: string; name: string; blurb: string; meta: string; room?: { min: number; max: number } }[] = [
   {
+    slug: 'silk-board',
+    name: 'Silk Board',
+    blurb: 'Buy, build and trade your way across Bengaluru, from Kengeri to Indiranagar. Mind the traffic.',
+    meta: '2–6 players · friends or computer',
+  },
+  {
     slug: 'chowka-bhara',
     name: 'Chowka Bhara',
     blurb: 'The cowrie-shell race game, chalked on a red-oxide floor. Classic 5×5 or the bigger 7×7 board.',

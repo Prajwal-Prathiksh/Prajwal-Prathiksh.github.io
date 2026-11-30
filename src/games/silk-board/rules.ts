@@ -23,7 +23,15 @@ export interface Rules {
   end: { kind: 'last' } | { kind: 'time'; minutes: number };
   /** `none`: a free rest; `pot`: taxes and fines collect there for whoever lands on it; `bonus`: a fixed payout. */
   park: 'none' | 'pot' | 'bonus';
+  /**
+   * How many flats and towers the bank holds; null means it never runs out. A tower takes the
+   * bank's four flats back, and breaking one up needs four flats in the bank.
+   */
+  bank: { flats: number | null; towers: number | null };
 }
+
+/** The classic bank: 32 flats and 12 towers. */
+export const CLASSIC_BANK: Rules['bank'] = { flats: BANK_FLATS, towers: BANK_TOWERS };
 
 /**
  * Whose move it is and what they may do:
@@ -210,6 +218,13 @@ function countOwned(s: State, p: number, of: Uint8Array) {
   return n;
 }
 /** Flats (towers excluded) and towers standing on the board. */
+/** Flats and towers left in the bank; null for a bank that never runs out. */
+export function bankLeft(s: State): { flats: number | null; towers: number | null } {
+  const [flats, towers] = buildingsUsed(s);
+  const b = s.rules.bank;
+  return { flats: b.flats === null ? null : b.flats - flats, towers: b.towers === null ? null : b.towers - towers };
+}
+
 function buildingsUsed(s: State): [number, number] {
   let flats = 0;
   let towers = 0;
@@ -264,8 +279,8 @@ export function canBuild(s: State, p: number, i: number): boolean {
   for (const j of GROUP_SPACES[g]) { if (s.mortgaged[j]) return false; least = Math.min(least, s.flats[j]); }
   // Even building: never more than one flat ahead of the rest of the group.
   if (s.flats[i] > least) return false;
-  const [flats, towers] = buildingsUsed(s);
-  return s.flats[i] === 4 ? towers < BANK_TOWERS : flats < BANK_FLATS;
+  const left = bankLeft(s);
+  return s.flats[i] === 4 ? left.towers === null || left.towers > 0 : left.flats === null || left.flats > 0;
 }
 
 /** True when `p` may sell one building at `i` back to the bank now. */
@@ -275,7 +290,8 @@ export function canSell(s: State, p: number, i: number): boolean {
   for (const j of GROUP_SPACES[GROUP[i]]) most = Math.max(most, s.flats[j]);
   // Even selling: only from the most built-up localities; breaking a tower needs four flats in the bank.
   if (s.flats[i] < most) return false;
-  return s.flats[i] !== TOWER || buildingsUsed(s)[0] <= BANK_FLATS - 4;
+  const flats = bankLeft(s).flats;
+  return s.flats[i] !== TOWER || flats === null || flats >= 4;
 }
 
 /** True when `p` may mortgage `i` now: theirs, not mortgaged, and no buildings anywhere in its group. */

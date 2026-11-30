@@ -46,6 +46,19 @@ import '@fontsource-variable/cinzel';
         </div>
         <p class="hint" id="park-hint"></p>
       </section>
+      <section class="setup-section">
+        <h2>Buildings in the bank</h2>
+        <div class="pills" role="radiogroup" aria-label="Buildings in the bank">
+          <label><input type="radio" name="bank" value="classic" checked /><span>Classic</span></label>
+          <label><input type="radio" name="bank" value="unlimited" /><span>Unlimited</span></label>
+          <label><input type="radio" name="bank" value="custom" /><span>Custom</span></label>
+        </div>
+        <div class="bank-custom" id="bank-custom" hidden>
+          <label><span>Flats</span><button type="button" class="step" data-bank="flats" data-by="-1">−</button><input type="number" name="bank-flats" id="bank-flats" min="0" max="88" value="32" inputmode="numeric" /><button type="button" class="step" data-bank="flats" data-by="1">+</button></label>
+          <label><span>Towers</span><button type="button" class="step" data-bank="towers" data-by="-1">−</button><input type="number" name="bank-towers" id="bank-towers" min="0" max="22" value="12" inputmode="numeric" /><button type="button" class="step" data-bank="towers" data-by="1">+</button></label>
+        </div>
+        <p class="hint" id="bank-hint"></p>
+      </section>
       <button class="start" id="start" type="submit">Start game</button>
     </form>
 
@@ -54,16 +67,15 @@ import '@fontsource-variable/cinzel';
         <button type="button" class="icon-btn" id="exit" aria-label="Back to the Playroom">
           <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
-        <span class="brand-name">Silk Board</span>
         <span class="clock" id="clock" hidden></span>
       </div>
+      <div class="bank glass" id="bank" title="Buildings left in the bank" hidden>
+        <span class="bank-item" id="bank-flats-left"><i class="bk-flat" aria-hidden="true"></i><b></b><small>flats</small></span>
+        <span class="bank-item" id="bank-towers-left"><i class="bk-tower" aria-hidden="true"></i><b></b><small>towers</small></span>
+      </div>
       <div class="tools">
-        <button type="button" class="pill glass icon-pill" id="stats-toggle" aria-pressed="false" title="Show frame rate and performance (F)">
-          <svg viewBox="0 0 24 24"><path d="M3 17h3l3-8 4 12 3-7 2 3h3" /></svg>
-        </button>
-        <button type="button" class="pill glass" id="label-mode" aria-pressed="true" title="Names on the board: turn to face you, or stay as printed">
-          <svg viewBox="0 0 24 24"><path d="M4 18 8.5 6 13 18M5.6 14h5.8" /><path d="M16 6.5a5 5 0 0 1 4 4.9M20 7v4h-4" /></svg>
-          <span id="label-mode-name">Face me</span>
+        <button type="button" class="pill glass" id="speed-cycle" title="Game speed (S)">
+          <svg viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0" /><path d="M12 16l4-5" /></svg><span id="speed-name">Normal</span>
         </button>
         <button type="button" class="pill glass" id="theme-cycle" aria-label="Theme">
           <svg viewBox="0 0 24 24" class="t-auto"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></svg>
@@ -75,25 +87,54 @@ import '@fontsource-variable/cinzel';
           <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" /></svg>Reset view
         </button>
         <button type="button" class="pill glass" id="drawer-open" aria-expanded="false" aria-controls="drawer">
-          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" /></svg><span>Properties &amp; log</span>
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" /></svg><span>Menu</span>
         </button>
       </div>
     </header>
 
-    <aside class="drawer glass" id="drawer" aria-label="Properties and log" hidden>
+    <aside class="drawer glass" id="drawer" aria-label="Menu" hidden>
       <div class="drawer-head">
         <div class="tabs" role="tablist">
           <button type="button" role="tab" class="tab" data-tab="props" aria-selected="true">Properties</button>
           <button type="button" role="tab" class="tab" data-tab="log" aria-selected="false">Log</button>
+          <button type="button" role="tab" class="tab" data-tab="settings" aria-selected="false">Settings</button>
         </div>
         <button type="button" class="icon-btn" id="drawer-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       </div>
       <section class="tab-body" data-body="props">
         <div class="props-head"><h2 id="holdings-title">Properties</h2><button class="chip-btn" id="trade-open" type="button">Trade</button></div>
-        <ul class="holdings" id="holdings"></ul>
+        <div class="props-sum" id="props-sum"></div>
+        <div class="holdings" id="holdings"></div>
       </section>
       <section class="tab-body" data-body="log" hidden>
         <ol class="log" id="log"></ol>
+      </section>
+      <section class="tab-body settings" data-body="settings" hidden>
+        <div class="set-row column">
+          <div><b>Game speed</b><small>How fast dice, moves and the computers' turns play out. Shortcut: S</small></div>
+          <div class="seg speed-seg" role="radiogroup" aria-label="Game speed">
+            <button type="button" data-speed="1.8">Slow</button><button type="button" data-speed="1">Normal</button><button type="button" data-speed="0.4">Fast</button><button type="button" data-speed="0.2">Very fast</button><button type="button" data-speed="0.1">Ultra</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <div><b>Names on the board</b><small id="label-mode-name">Turn to face you as the board turns</small></div>
+          <button type="button" class="switch" id="label-mode" role="switch" aria-pressed="true" aria-label="Names turn to face you"></button>
+        </div>
+        <div class="set-row">
+          <div><b>Performance monitor</b><small>Frame rate and what the table costs to draw. Shortcut: F</small></div>
+          <button type="button" class="switch" id="stats-toggle" role="switch" aria-pressed="false" aria-label="Performance monitor"></button>
+        </div>
+        <div class="set-row column">
+          <div><b>Theme</b><small>Day or night table; Auto follows your device</small></div>
+          <div class="seg" role="radiogroup" aria-label="Theme">
+            <button type="button" data-theme-set="auto">Auto</button><button type="button" data-theme-set="light">Day</button><button type="button" data-theme-set="dark">Night</button>
+          </div>
+        </div>
+        <div class="set-credits">
+          <b>Credits</b>
+          <small>The six tokens are 3D models shared under CC BY 4.0, changed for this game.</small>
+          <ul id="credits"></ul>
+        </div>
       </section>
     </aside>
 
@@ -107,12 +148,76 @@ import '@fontsource-variable/cinzel';
     </div>
 
     <div class="space-card glass" id="space-card" role="dialog" aria-labelledby="card-title" hidden>
-      <div class="card-band" id="card-band"><img class="card-icon" id="card-icon" alt="" /></div>
+      <div class="card-band" id="card-band">
+        <img class="card-art" id="card-art" alt="" decoding="async" hidden />
+        <img class="card-icon" id="card-icon" alt="" />
+      </div>
       <button type="button" class="icon-btn card-close" id="card-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       <div class="card-body" id="card-body"></div>
     </div>
 
     <button type="button" class="drawn" id="drawn" hidden></button>
+
+    <section class="auction glass" id="auction" aria-labelledby="auc-title" hidden>
+      <div class="auc-art"><img id="auc-art" alt="" /><span class="auc-tag">Auction</span></div>
+      <div class="auc-body">
+        <p class="auc-kicker" id="auc-kicker"></p>
+        <h2 id="auc-title"></h2>
+        <p class="auc-list" id="auc-list"></p>
+        <div class="auc-bid"><small>Highest bid</small><b id="auc-bid"></b><span id="auc-leader"></span></div>
+        <ul class="auc-bidders" id="auc-bidders"></ul>
+        <div class="auc-controls" id="auc-controls">
+          <div class="auc-steps" id="auc-steps"></div>
+          <div class="auc-custom">
+            <button type="button" class="step" data-nudge="-10" aria-label="Ten lakh less">−</button>
+            <label class="auc-input"><span>₹</span><input type="number" id="auc-amount" inputmode="numeric" min="0" step="10" aria-label="Your bid in lakhs" /><span>L</span></label>
+            <button type="button" class="step" data-nudge="10" aria-label="Ten lakh more">+</button>
+            <button type="button" class="act primary" id="auc-bid-btn">Bid</button>
+          </div>
+          <p class="auc-hint" id="auc-hint"></p>
+          <button type="button" class="act ghost" id="auc-pass">Withdraw from auction</button>
+        </div>
+        <p class="auc-wait" id="auc-wait"></p>
+      </div>
+    </section>
+
+    <dialog class="confirm glass" id="confirm" aria-labelledby="cf-title">
+      <div class="cf-head" id="cf-head"></div>
+      <div class="cf-flow" id="cf-flow"></div>
+      <ul class="cf-rows" id="cf-rows"></ul>
+      <p class="cf-note" id="cf-note"></p>
+      <div class="cf-buttons">
+        <button type="button" class="act" id="cf-cancel">Cancel</button>
+        <button type="button" class="act primary" id="cf-ok"></button>
+      </div>
+    </dialog>
+
+    <dialog class="trade-sheet glass" id="trade-sheet" aria-labelledby="trade-title">
+      <header class="tr-head">
+        <h2 id="trade-title">Propose a trade</h2>
+        <button type="button" class="icon-btn" id="trade-cancel" aria-label="Cancel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      </header>
+      <p class="tr-label">Trade with</p>
+      <div class="tr-with" id="trade-with" role="radiogroup" aria-label="Trade with"></div>
+      <div class="tr-sides">
+        <section class="tr-side">
+          <div class="tr-who" id="tr-me"></div>
+          <div class="tr-cash"><span>Cash</span><button type="button" class="step" data-cash="give" data-by="-10">−</button><label class="auc-input"><span>₹</span><input type="number" id="give-cash" min="0" step="10" value="0" /><span>L</span></label><button type="button" class="step" data-cash="give" data-by="10">+</button></div>
+          <p class="tr-label">You give <span id="tr-give-n"></span></p>
+          <div class="tr-props" id="trade-give"></div>
+        </section>
+        <div class="tr-swap" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 7h12l-4-4M17 17H5l4 4" /></svg></div>
+        <section class="tr-side">
+          <div class="tr-who" id="tr-them"></div>
+          <div class="tr-cash"><span>Cash</span><button type="button" class="step" data-cash="take" data-by="-10">−</button><label class="auc-input"><span>₹</span><input type="number" id="take-cash" min="0" step="10" value="0" /><span>L</span></label><button type="button" class="step" data-cash="take" data-by="10">+</button></div>
+          <p class="tr-label">You get <span id="tr-take-n"></span></p>
+          <div class="tr-props" id="trade-take"></div>
+        </section>
+      </div>
+      <div class="tr-sum" id="trade-sum"></div>
+      <p class="tr-note" id="trade-note"></p>
+      <div class="cf-buttons"><button type="button" class="act primary" id="trade-send">Send offer</button></div>
+    </dialog>
     <div class="toast glass" id="toast" role="status"></div>
     <section class="stats glass" id="stats" aria-label="Performance" hidden>
       <div class="stats-head">
@@ -124,19 +229,7 @@ import '@fontsource-variable/cinzel';
     </section>
   </div>
 
-  <dialog class="sheet trade" id="trade-sheet" aria-labelledby="trade-title">
-    <h2 id="trade-title">Propose a trade</h2>
-    <label class="field">With <select id="trade-with"></select></label>
-    <div class="trade-sides">
-      <section><h3>You give</h3><div id="trade-give"></div><label class="field">Cash (lakhs) <input type="number" id="give-cash" min="0" step="10" value="0" /></label></section>
-      <section><h3>You get</h3><div id="trade-take"></div><label class="field">Cash (lakhs) <input type="number" id="take-cash" min="0" step="10" value="0" /></label></section>
-    </div>
-    <p id="trade-note" class="muted small"></p>
-    <div class="row">
-      <button class="btn primary" id="trade-send" type="button">Offer</button>
-      <button class="btn" type="button" id="trade-cancel">Cancel</button>
-    </div>
-  </dialog>
+
 </Base>
 
 <script>
@@ -147,22 +240,23 @@ import '@fontsource-variable/cinzel';
    * state is always the truth and the scene only catches up. Computer players act after a short
    * pause (see `pump`).
    */
-  import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITIES, UTILITY_FACTOR, JAIL_FINE, SALARY, money } from './board';
+  import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITIES, UTILITY_FACTOR, JAIL_FINE, SALARY, MAX_FLATS, MAX_TOWERS, money } from './board';
   import {
-    act, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
+    CLASSIC_BANK, act, bankLeft, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
     type Action, type Rules, type State, type TradeSide,
   } from './rules';
   import { computerAction } from './ai';
   import { recordResult } from '../../shared/scores';
   import { iconUrl, shade } from './scene/board-face';
+  import { CREDITS } from './credits';
   import type { BoardScene } from './scene/scene';
 
   type Seat = { kind: 'person' | 'computer' | 'off'; name: string; token: string };
-  const TOKENS = ['auto', 'bike', '800', 'mpv', 'sedan', 'bus'];
-  const TOKEN_NAMES: Record<string, string> = { auto: 'Auto', bike: 'Bike', '800': '800', mpv: 'MPV', sedan: 'Sedan', bus: 'Bus' };
+  const TOKENS = ['auto', 'bike', 'convertible', 'mpv', 'sedan', 'bus'];
+  const TOKEN_NAMES: Record<string, string> = { auto: 'Auto', bike: 'Bike', convertible: 'Convertible', mpv: 'MPV', sedan: 'Sedan', bus: 'Bus' };
   /** Player colours, in seat order: token bases, owner strips and the player chips. */
   const COLOURS = ['#e2513b', '#2f7fd8', '#2ea05a', '#e0a21b', '#8e4fc9', '#17a3a3'];
-  /** A token's die-cast piece, on a transparent background. */
+  /** A token's picture (its 3D model rendered on a transparent background), for the 2D chips. */
   const tokenImg = (id: string) => `/games/silk-board/pieces/${id}.avif`;
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -202,6 +296,7 @@ import '@fontsource-variable/cinzel';
     $('theme-name').textContent = choice === 'auto' ? 'Auto' : choice === 'light' ? 'Light' : 'Dark';
     $('theme-cycle').dataset.choice = choice;
     $('theme-cycle').setAttribute('aria-label', `Theme: ${$('theme-name').textContent}. Change`);
+    document.querySelectorAll<HTMLElement>('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === choice)));
     scene?.setTheme(isNight());
   }
   // The header's theme menu owns the choice (it saves it and updates the browser colour); the
@@ -215,13 +310,38 @@ import '@fontsource-variable/cinzel';
   systemDark.addEventListener('change', showTheme);
   showTheme();
 
+  // ---- Game speed: Slow to Ultra, as in Chowka Bhara ----
+
+  /** Speeds by name, as a multiplier of animation and pause lengths. */
+  const SPEEDS: [string, number][] = [['Slow', 1.8], ['Normal', 1], ['Fast', 0.4], ['Very fast', 0.2], ['Ultra', 0.1]];
+  const speedKey = 'silk-board:speed';
+  let pace = 1;
+  try { const v = Number(localStorage.getItem(speedKey)); if (SPEEDS.some(([, x]) => x === v)) pace = v; } catch { /* Normal */ }
+  function setPace(v: number) {
+    pace = v;
+    if (scene) scene.pace = v;
+    try { localStorage.setItem(speedKey, String(v)); } catch { /* lasts for this visit */ }
+    $('speed-name').textContent = SPEEDS.find(([, x]) => x === v)![0];
+    document.querySelectorAll<HTMLElement>('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === v)));
+  }
+  const nextPace = () => SPEEDS[(SPEEDS.findIndex(([, x]) => x === pace) + 1) % SPEEDS.length][1];
+  $('speed-cycle').addEventListener('click', () => {
+    setPace(nextPace());
+    toast(`Speed: ${$('speed-name').textContent}`);
+  });
+  document.querySelectorAll<HTMLElement>('[data-speed]').forEach((b) => b.addEventListener('click', () => setPace(Number(b.dataset.speed))));
+  addEventListener('keydown', (e) => {
+    if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement) && !$('game').classList.contains('setting-up')) $('speed-cycle').click();
+  });
+  setPace(pace);
+
   // ---- Labels on the spaces: turn to face the viewer, or stay as on a printed board ----
 
   const labelKey = 'silk-board:labels';
   let labelMode: 'face' | 'fixed' = 'face';
   try { if (localStorage.getItem(labelKey) === 'fixed') labelMode = 'fixed'; } catch { /* the default applies */ }
   function showLabelMode() {
-    $('label-mode-name').textContent = labelMode === 'face' ? 'Face me' : 'As printed';
+    $('label-mode-name').textContent = labelMode === 'face' ? 'Turn to face you as the board turns' : 'Stay as printed, each side read from outside';
     $('label-mode').setAttribute('aria-pressed', String(labelMode === 'face'));
   }
   $('label-mode').addEventListener('click', () => {
@@ -245,6 +365,7 @@ import '@fontsource-variable/cinzel';
       const [{ BoardScene }] = await Promise.all([import('./scene/scene'), fontsReady()]);
       const t1 = performance.now();
       const s = new BoardScene($<HTMLCanvasElement>('scene'), isNight(), labelMode);
+      s.pace = pace;
       const t2 = performance.now();
       await s.ready();
       bootParts = `code+fonts ${(t1 - t0).toFixed(0)} · build ${(t2 - t1).toFixed(0)} · face ${(performance.now() - t2).toFixed(0)} ms`;
@@ -264,9 +385,13 @@ import '@fontsource-variable/cinzel';
   setTimeout(() => buildScene().then((s) => {
     scene = s;
     // Draws the 40 card icons in idle moments, so the first tap on a space has nothing to draw.
-    const idle = (cb: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(cb) : setTimeout(cb, 50));
+    // One icon per idle moment, and only while there is time to spare: each costs a few milliseconds.
+    const idle = (cb: (d?: IdleDeadline) => void) => ('requestIdleCallback' in window ? requestIdleCallback(cb, { timeout: 4000 }) : setTimeout(cb, 80));
     let next = 0;
-    const warmIcons = () => { const end = Math.min(40, next + 8); for (; next < end; next++) iconUrl(next); if (next < 40) idle(warmIcons); };
+    const warmIcons = (d?: IdleDeadline) => {
+      do iconUrl(next++); while (next < 40 && d && d.timeRemaining() > 8);
+      if (next < 40) idle(warmIcons);
+    };
     idle(warmIcons);
     setStats(statsOn);
     $('loading').hidden = true;
@@ -280,7 +405,7 @@ import '@fontsource-variable/cinzel';
   const seats: Seat[] = [
     { kind: 'person', name: 'Player 1', token: 'auto' },
     { kind: 'computer', name: 'Computer 1', token: 'bike' },
-    { kind: 'computer', name: 'Computer 2', token: '800' },
+    { kind: 'computer', name: 'Computer 2', token: 'convertible' },
     { kind: 'off', name: 'Player 4', token: 'mpv' },
     { kind: 'off', name: 'Player 5', token: 'sedan' },
     { kind: 'off', name: 'Player 6', token: 'bus' },
@@ -327,13 +452,31 @@ import '@fontsource-variable/cinzel';
     none: 'A free rest, nothing more.',
     pot: 'Taxes, fines and repair bills pile up in the park, and whoever lands there takes the lot.',
     bonus: `Landing in the park pays ${money(100)}.`,
+    classic: `32 flats and 12 towers, as in the classic game. When they run out, nobody can build until someone sells.`,
+    unlimited: 'The bank never runs out: build as much as you can afford.',
+    custom: 'Your own stock. A scarce bank makes buildings a race; a tower gives four flats back to the bank.',
   };
   function showHints() {
     const f = new FormData($<HTMLFormElement>('setup'));
     $('end-hint').textContent = HINTS[String(f.get('end'))];
     $('park-hint').textContent = HINTS[String(f.get('park'))];
+    $('bank-hint').textContent = HINTS[String(f.get('bank'))];
+    $('bank-custom').hidden = f.get('bank') !== 'custom';
     $('minutes').hidden = f.get('end') !== 'time';
   }
+
+  /** The bank chosen in setup: classic, unlimited (null) or the custom counts, clamped to what the board can hold. */
+  function bankRule(f: FormData): Rules['bank'] {
+    const kind = f.get('bank');
+    if (kind === 'unlimited') return { flats: null, towers: null };
+    if (kind !== 'custom') return CLASSIC_BANK;
+    const n = (name: string, max: number) => Math.max(0, Math.min(max, Math.floor(Number(f.get(name)) || 0)));
+    return { flats: n('bank-flats', MAX_FLATS), towers: n('bank-towers', MAX_TOWERS) };
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-bank]').forEach((b) => b.addEventListener('click', () => {
+    const input = $<HTMLInputElement>(`bank-${b.dataset.bank}`);
+    input.value = String(Math.max(0, Math.min(Number(input.max), (Number(input.value) || 0) + Number(b.dataset.by))));
+  }));
 
   $('setup').addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement;
@@ -410,6 +553,7 @@ import '@fontsource-variable/cinzel';
     const rules: Rules = {
       end: f.get('end') === 'time' ? { kind: 'time', minutes: Number(f.get('minutes')) } : { kind: 'last' },
       park: f.get('park') as Rules['park'],
+      bank: bankRule(f),
     };
     const playing = seats.filter((s) => s.kind !== 'off');
     state = newGame(playing.map((s) => ({ name: s.name, token: s.token })), rules, (Math.random() * 2 ** 31) | 0, Date.now());
@@ -447,7 +591,8 @@ import '@fontsource-variable/cinzel';
     previewTokens();
   });
 
-  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, reduceMotion ? Math.min(ms, 60) : ms));
+  /** Sleeps `ms` at Normal speed, scaled by the game speed. */
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, reduceMotion ? Math.min(ms, 60) : ms * pace));
 
   /** Players other than `p` standing on space `i`: the number of tokens `p` lands beside. */
   const others = (p: number, i: number) => state.pos.reduce((n, at, q) => n + (q !== p && !state.out[q] && at === i ? 1 : 0), 0);
@@ -557,6 +702,27 @@ import '@fontsource-variable/cinzel';
     scene.setInsets({ top, bottom: innerHeight - hud.top + 10 }, glide);
   }
 
+  /** Buildings left in the bank, at the top of the table; hidden when the bank never runs out. */
+  function drawBank() {
+    const left = bankLeft(state);
+    $('bank').hidden = left.flats === null && left.towers === null;
+    const show = (id: string, n: number | null, total: number | null) => {
+      const el = $(id);
+      el.hidden = n === null;
+      if (n === null) return;
+      const b = el.querySelector('b')!;
+      if (b.textContent !== String(n)) {
+        b.textContent = String(n);
+        if (!reduceMotion) b.animate([{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 380, easing: SPRING.easing });
+      }
+      el.title = `${n} of ${total} left in the bank`;
+      el.classList.toggle('low', n <= 3);
+      el.classList.toggle('none', n === 0);
+    };
+    show('bank-flats-left', left.flats, state.rules.bank.flats);
+    show('bank-towers-left', left.towers, state.rules.bank.towers);
+  }
+
   function drawPlayers() {
     setHTML($('players'), state.names.map((name, p) => {
       const tags = [state.jail[p] >= 0 ? 'At Silk Board' : '', computer[p] ? 'Computer' : ''].filter(Boolean).join(' · ');
@@ -599,20 +765,10 @@ import '@fontsource-variable/cinzel';
         ];
         break;
       }
-      case 'auction': {
-        const i = state.auctionSpace;
-        const lead = state.auctionLeader >= 0 ? `${state.names[state.auctionLeader]} leads at ${money(state.auctionBid)}` : 'no bids yet';
-        prompt = `Auction · ${SPACES[i].name}: ${lead}`;
-        if (person) buttons = [
-          ...[10, 50, 100].map((step) => ({
-            label: `+${money(step)}`, action: { type: 'bid', amount: state.auctionBid + step } as Action,
-            disabled: state.auctionBid + step > state.cash[p], primary: step === 10,
-          })),
-          { label: 'Pass', action: { type: 'pass-bid' } },
-        ];
-        else prompt += ` · ${name} is thinking…`;
+      case 'auction':
+        // The auction runs in its own popup; the bar only names it.
+        prompt = `Auction · ${SPACES[state.auctionSpace].name}`;
         break;
-      }
       case 'act':
         if (state.trade) break;
         prompt = person ? `${name}: build, trade or end your turn` : `${name} is finishing the turn…`;
@@ -643,7 +799,11 @@ import '@fontsource-variable/cinzel';
     });
   }
 
-  /** The current person's properties, with build, sell and mortgage buttons. */
+  /** A space's painting, small, for lists and tiles. */
+  const thumb = (i: number) => `/games/silk-board/spaces/small/${SPACES[i].slug}.avif`;
+  const bandOf = (i: number) => (GROUP[i] >= 0 ? GROUPS[GROUP[i]].colour : KIND[i] === K.metro ? '#8a929c' : '#c99a4a');
+
+  /** The current person's properties by group, each with what it earns and what can be done with it. */
   function drawHoldings() {
     // A closed drawer is drawn when it opens.
     if ($('drawer').hidden) return;
@@ -651,26 +811,62 @@ import '@fontsource-variable/cinzel';
     const list = $('holdings');
     $('holdings-title').textContent = p >= 0 ? `${state.names[p]}'s properties` : 'Properties';
     $<HTMLButtonElement>('trade-open').disabled = p < 0 || p !== state.current || !(state.phase === 'roll' || state.phase === 'act') || !!state.trade || busy;
-    if (p < 0) { setHTML(list, '<li class="note">Shown on a person\'s turn.</li>'); return; }
+    if (p < 0) { setHTML($('props-sum'), ''); setHTML(list, '<p class="note">Shown on a person\'s turn.</p>'); return; }
     const mine = [...Array(N_SPACES).keys()].filter((i) => state.owner[i] === p);
-    if (!mine.length) { setHTML(list, '<li class="note">Nothing yet. Land on a space to buy it.</li>'); return; }
-    setHTML(list, mine.map((i) => {
-      const sp = SPACES[i];
-      const band = sp.group !== undefined ? GROUPS[sp.group].colour : sp.line ?? '#b49a7a';
-      const f = state.flats[i];
-      return `<li style="--band:${band}"><button type="button" class="h-name" data-show="${i}"><span class="h-band"></span><span>${escapeHtml(sp.name)}<small>${state.mortgaged[i] ? 'Mortgaged' : f === TOWER ? 'Tower' : f ? `${f} flat${f > 1 ? 's' : ''}` : money(PRICE[i])}</small></span></button><span class="h-do">${ownerButtons(p, i)}</span></li>`;
+    const rentNow = mine.reduce((t, i) => t + (state.mortgaged[i] || KIND[i] === K.utility ? 0 : rentFor(state, i, -2, 7)), 0);
+    const left = bankLeft(state);
+    const bankNote = left.flats === null && left.towers === null ? ''
+      : `<p class="props-bank">Bank: ${left.flats === null ? 'unlimited flats' : `${left.flats} flat${left.flats === 1 ? '' : 's'}`}, ${left.towers === null ? 'unlimited towers' : `${left.towers} tower${left.towers === 1 ? '' : 's'}`} left${(left.flats ?? 9) <= 3 || (left.towers ?? 9) <= 3 ? '. Running low.' : ''}</p>`;
+    setHTML($('props-sum'), `<div><small>Cash</small><b>${money(state.cash[p])}</b></div><div><small>Net worth</small><b>${money(netWorth(state, p))}</b></div><div><small>Rent per visit</small><b>${money(rentNow)}</b></div>${bankNote}`);
+    if (!mine.length) { setHTML(list, '<p class="note">Nothing yet. Land on a space to buy it.</p>'); return; }
+    const groups = new Map<string, number[]>();
+    for (const i of mine) {
+      const key = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities';
+      groups.set(key, [...(groups.get(key) ?? []), i]);
+    }
+    setHTML(list, [...groups].map(([g, spaces]) => {
+      const gi = GROUP[spaces[0]];
+      const full = gi >= 0 && [...GROUP_SPACES[gi]].every((j) => state.owner[j] === p);
+      return `<div class="hg"><div class="hg-head"><span>${escapeHtml(g)}</span>${full ? '<em>Whole group</em>' : gi >= 0 ? `<small>${spaces.length} of ${GROUP_SPACES[gi].length}</small>` : ''}</div>${spaces.map((i) => {
+        const f = state.flats[i], mort = state.mortgaged[i] === 1;
+        const built = mort ? 'Mortgaged' : f === TOWER ? 'Tower' : f ? `${f} flat${f > 1 ? 's' : ''}` : 'No buildings';
+        const rent = mort ? '–' : KIND[i] === K.utility ? `${UTILITY_FACTOR[[...UTILITIES].filter((j) => state.owner[j] === p).length]}× dice` : money(rentFor(state, i, -2, 7));
+        const btns = ownerButtons(p, i);
+        return `<article class="hp${mort ? ' mortgaged' : ''}" style="--band:${bandOf(i)}">
+          <button type="button" class="hp-main" data-show="${i}">
+            <img src="${thumb(i)}" alt="" loading="lazy" />
+            <span class="hp-name">${escapeHtml(SPACES[i].name)}<small>${built}</small></span>
+            <span class="hp-rent"><small>Rent</small>${rent}</span>
+          </button>
+          ${btns ? `<div class="hp-do">${btns}</div>` : ''}
+        </article>`;
+      }).join('')}</div>`;
     }).join(''));
   }
 
-  /** Build, sell, mortgage and redeem buttons for space `i`, as far as the rules allow them now. */
+  /** What each owner action does to the player's cash, for the buttons and the confirmation. */
+  const ACTION_CASH: Record<string, (i: number) => number> = {
+    build: (i) => -BUILD[i],
+    sell: (i) => BUILD[i] / 2,
+    mortgage: (i) => PRICE[i] / 2,
+    unmortgage: (i) => -unmortgageCost(i),
+  };
+  const ACTION_NAME: Record<string, (i: number) => string> = {
+    build: (i) => (state.flats[i] === 4 ? 'Build a tower' : 'Build a flat'),
+    sell: (i) => (state.flats[i] === TOWER ? 'Sell the tower' : 'Sell a flat'),
+    mortgage: () => 'Mortgage',
+    unmortgage: () => 'Redeem',
+  };
+  const signed = (v: number) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v))}`;
+
+  /** Build, sell, mortgage and redeem buttons for space `i`, with the cash each moves; each asks first. */
   function ownerButtons(p: number, i: number): string {
     if (busy || state.phase === 'over' || whoActs(state) !== p) return '';
-    return [
-      canBuild(state, p, i) ? `<button type="button" data-do="build" data-i="${i}" title="Build for ${money(BUILD[i])}">+ ${state.flats[i] === 4 ? 'Tower' : 'Flat'}</button>` : '',
-      canSell(state, p, i) ? `<button type="button" data-do="sell" data-i="${i}" title="Sell for ${money(BUILD[i] / 2)}">Sell</button>` : '',
-      canMortgage(state, p, i) ? `<button type="button" data-do="mortgage" data-i="${i}" title="Get ${money(PRICE[i] / 2)}">Mortgage</button>` : '',
-      canUnmortgage(state, p, i) ? `<button type="button" data-do="unmortgage" data-i="${i}" title="Pay ${money(unmortgageCost(i))}">Redeem</button>` : '',
-    ].join('');
+    const can: [string, boolean][] = [['build', canBuild(state, p, i)], ['sell', canSell(state, p, i)], ['mortgage', canMortgage(state, p, i)], ['unmortgage', canUnmortgage(state, p, i)]];
+    return can.filter(([, ok]) => ok).map(([kind]) => {
+      const v = ACTION_CASH[kind](i);
+      return `<button type="button" class="do ${v >= 0 ? 'gain' : 'spend'}" data-ask="${kind}" data-i="${i}">${ACTION_NAME[kind](i)}<b>${signed(v)}</b></button>`;
+    }).join('');
   }
 
   function drawLog() {
@@ -679,19 +875,21 @@ import '@fontsource-variable/cinzel';
   }
 
   function render() {
+    drawBank();
     drawPlayers();
     drawHud();
     drawHoldings();
     drawLog();
     if (state.cardIndex < 0) hideDrawn();
+    drawAuction();
     if (cardOpen >= 0) fillSpaceCard(cardOpen);
     if (cardPlayer >= 0) fillPlayerCard(cardPlayer);
   }
 
   // Build, sell and mortgage, from the drawer or a space's card.
   document.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('#game [data-do]');
-    if (b) { personDoes({ type: b.dataset.do as 'build', space: Number(b.dataset.i) }); return; }
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('#game [data-ask]');
+    if (b) { askOwner(b.dataset.ask!, Number(b.dataset.i), b); return; }
     const show = (e.target as HTMLElement).closest<HTMLButtonElement>('#game [data-show]');
     if (show && scene) { const i = Number(show.dataset.show); const at = scene.screenOf(i); setDrawer(false); openSpaceCard(i, at.x, at.y); }
   });
@@ -704,7 +902,7 @@ import '@fontsource-variable/cinzel';
     el.textContent = text;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => el.classList.remove('show'), 2600);
+    toastTimer = window.setTimeout(() => el.classList.remove('show'), Math.max(1400, 2600 * Math.min(1, pace)));
   }
 
   /** A CSS `linear()` easing sampled from a damped spring, and the time it takes to settle. */
@@ -735,7 +933,7 @@ import '@fontsource-variable/cinzel';
     el.hidden = false;
     growFrom(el, at.x, at.y);
     clearTimeout(drawnTimer);
-    drawnTimer = window.setTimeout(hideDrawn, 5000);
+    drawnTimer = window.setTimeout(hideDrawn, Math.max(1500, 5000 * Math.min(1.4, pace)));
   }
   let drawnTimer = 0;
   /** Puts the drawn card away, shrinking it towards the centre of the board. */
@@ -750,8 +948,10 @@ import '@fontsource-variable/cinzel';
   $('drawn').addEventListener('click', hideDrawn);
 
   /** Opens or closes the drawer, optionally on a tab. */
-  function setDrawer(open: boolean, tab?: 'props' | 'log') {
+  function setDrawer(open: boolean, tab?: 'props' | 'log' | 'settings') {
     const d = $('drawer');
+    // The drawer and a space's or player's card share the right side: one at a time.
+    if (open) closeSpaceCard();
     if (tab) document.querySelectorAll<HTMLElement>('#drawer [data-tab]').forEach((t) => {
       t.setAttribute('aria-selected', String(t.dataset.tab === tab));
       document.querySelector<HTMLElement>(`#drawer [data-body="${t.dataset.tab}"]`)!.hidden = t.dataset.tab !== tab;
@@ -767,7 +967,12 @@ import '@fontsource-variable/cinzel';
   }
   $('drawer-open').addEventListener('click', () => setDrawer($('drawer').hidden === true));
   $('drawer-close').addEventListener('click', () => setDrawer(false));
-  document.querySelectorAll<HTMLElement>('#drawer [data-tab]').forEach((t) => t.addEventListener('click', () => setDrawer(true, t.dataset.tab as 'props' | 'log')));
+  document.querySelectorAll<HTMLElement>('#drawer [data-tab]').forEach((t) => t.addEventListener('click', () => setDrawer(true, t.dataset.tab as 'props' | 'log' | 'settings')));
+  document.querySelectorAll<HTMLElement>('[data-theme-set]').forEach((b) => b.addEventListener('click', () => {
+    document.querySelector<HTMLButtonElement>(`[data-theme-option="${b.dataset.themeSet}"]`)?.click();
+    showTheme();
+  }));
+  $('credits').innerHTML = CREDITS.map((c) => `<li><b>${c.use}</b>: <a href="${c.url}" target="_blank" rel="noopener">${escapeHtml(c.title)}</a> by <a href="${c.authorUrl}" target="_blank" rel="noopener">${escapeHtml(c.author)}</a>, <a href="${c.licenceUrl}" target="_blank" rel="noopener">${c.licence}</a>. ${escapeHtml(c.changes)}.</li>`).join('');
 
   $('reset-view').addEventListener('click', () => { closeSpaceCard(); scene?.resetView(); });
 
@@ -800,7 +1005,8 @@ import '@fontsource-variable/cinzel';
         + [1, 2, 3, 4].map((n) => row(`${n} flat${n > 1 ? 's' : ''}`, money(sp.rent![n]), live && f === n)).join('')
         + row('Tower', money(sp.rent![5]), live && f === TOWER) + row('Each flat costs', money(BUILD[i]));
     } else if (sp.kind === 'metro') {
-      band = sp.line!; kicker = 'Namma Metro · Line'; price = money(sp.price!);
+      // Metro cards share one steel band, as on the board; the line's colour is on its icon.
+      band = '#7d8792'; kicker = 'Namma Metro · Line'; price = money(sp.price!);
       rows = METRO_RENT.slice(1).map((r, k) => row(k ? `${k + 1} lines owned` : 'Fare', money(r))).join('');
     } else if (sp.kind === 'utility') {
       band = sp.slug === 'bescom' ? '#f0a422' : '#3f8fd0'; kicker = sp.slug === 'bescom' ? 'Utility · Electricity' : 'Utility · Water'; price = money(sp.price!);
@@ -822,6 +1028,12 @@ import '@fontsource-variable/cinzel';
     if (here.length) foot += `<div class="card-foot">Here now: ${here.map(escapeHtml).join(', ')}</div>`;
     $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(band, 0.08)}, ${shade(band, -0.08)})`);
     $<HTMLImageElement>('card-icon').src = iconUrl(i);
+    // Every space has its own painting of the place; it heads the card.
+    const art = $<HTMLImageElement>('card-art');
+    const src = `/games/silk-board/spaces/${sp.slug}.avif`;
+    if (!art.src.endsWith(src)) { art.classList.remove('loaded'); art.onload = () => art.classList.add('loaded'); art.src = src; }
+    art.hidden = false;
+    $('card-band').classList.add('with-art');
     $('card-body').innerHTML = `<div class="card-kicker">${kicker}</div><h2 class="card-title" id="card-title">${escapeHtml(sp.name)}</h2><div class="card-price">${price}</div>`
       + `${rows ? `<div class="rent">${rows}</div>` : ''}${note ? `<p class="card-note">${note}</p>` : ''}${foot}`;
   }
@@ -829,6 +1041,7 @@ import '@fontsource-variable/cinzel';
   /** Swings the camera to space `i` and springs its card out of the tapped point. */
   function openSpaceCard(i: number, x: number, y: number) {
     if (!scene) return;
+    setDrawer(false);
     cardOpen = i;
     cardPlayer = -1;
     $('space-card').classList.remove('player');
@@ -901,6 +1114,8 @@ import '@fontsource-variable/cinzel';
     ].filter(Boolean).join(' · ');
     $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(COLOURS[p], 0.1)}, ${shade(COLOURS[p], -0.08)})`);
     $<HTMLImageElement>('card-icon').src = tokenImg(state.tokens[p]);
+    $<HTMLImageElement>('card-art').hidden = true;
+    $('card-band').classList.remove('with-art');
     $('card-body').innerHTML = state.out[p]
       ? `<div class="card-kicker">${computer[p] ? 'Computer' : 'Player'}</div><h2 class="card-title" id="card-title">${escapeHtml(state.names[p])}</h2><p class="card-note">Bankrupt and out of the game.</p>`
       : `<div class="card-kicker">${computer[p] ? 'Computer' : 'Player'} · ${rank === 1 ? 'leading' : `${rank} of ${alive}`}</div>
@@ -918,6 +1133,7 @@ import '@fontsource-variable/cinzel';
   /** Opens player `p`'s card, swinging the camera to where their token stands. */
   function openPlayerCard(p: number, from: Element) {
     if (!scene) return;
+    setDrawer(false);
     cardPlayer = p;
     cardOpen = -1;
     const el = $('space-card');
@@ -1037,48 +1253,248 @@ import '@fontsource-variable/cinzel';
   }
   $('stats-toggle').addEventListener('click', () => setStats(!statsOn));
 
+  // ---- Confirming build, sell, mortgage and redeem ----
+
+  /** Confirmation rows for the bank's stock, when building or selling changes it (and it is finite). */
+  function bankRows(before: State, after: State): string {
+    const a = bankLeft(before), b = bankLeft(after);
+    const r = (k: string, x: number | null, y: number | null) => (x === null || x === y ? '' : `<li><span>${k}</span><span class="was">${x}</span><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg><b>${y}</b></li>`);
+    return r('Flats in the bank', a.flats, b.flats) + r('Towers in the bank', a.towers, b.towers);
+  }
+
+  /** The owner action waiting for confirmation. */
+  let pending: { kind: string; i: number } | null = null;
+
+  /**
+   * Opens the confirmation for an owner action on space `i`: what it is, the cash it moves, the
+   * cash and rent before and after (found by trying the action on a copy of the game).
+   */
+  function askOwner(kind: string, i: number, from: Element) {
+    const p = viewer();
+    if (p < 0) return;
+    const action = { type: kind, space: i } as Action;
+    const trial = cloneState(state);
+    if (!act(trial, p, action, Date.now())) return;
+    pending = { kind, i };
+    const sp = SPACES[i], v = ACTION_CASH[kind](i);
+    const rentOf = (st: State) => (st.mortgaged[i] ? 0 : rentFor(st, i, -2, 7));
+    const words: Record<string, string> = {
+      build: state.flats[i] === 4 ? `Replace the four flats on ${sp.name} with an apartment tower.` : `Add a flat on ${sp.name}.`,
+      sell: `Sell ${state.flats[i] === TOWER ? 'the tower' : 'a flat'} on ${sp.name} back to the bank for half what it cost.`,
+      mortgage: `Mortgage ${sp.name} to the bank. It charges no rent until you redeem it.`,
+      unmortgage: `Pay off the mortgage on ${sp.name}, with 10% interest. It charges rent again.`,
+    };
+    $('cf-head').innerHTML = `<img src="${thumb(i)}" alt="" style="--band:${bandOf(i)}" /><div><small>${ACTION_NAME[kind](i)}</small><h2 id="cf-title">${escapeHtml(sp.name)}</h2></div>`;
+    $('cf-flow').className = `cf-flow ${v >= 0 ? 'gain' : 'spend'}`;
+    $('cf-flow').innerHTML = `<small>${v >= 0 ? 'You receive' : 'You pay'}</small><b>${signed(v)}</b>`;
+    const row = (k: string, a: string, b: string) => `<li><span>${k}</span><span class="was">${a}</span><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg><b>${b}</b></li>`;
+    const flats = (st: State) => (st.mortgaged[i] ? 'Mortgaged' : st.flats[i] === TOWER ? 'Tower' : `${st.flats[i]} flat${st.flats[i] === 1 ? '' : 's'}`);
+    $('cf-rows').innerHTML = row('Your cash', money(state.cash[p]), money(trial.cash[p]))
+      + (KIND[i] === K.utility ? '' : row('Rent here', money(rentOf(state)), money(rentOf(trial))))
+      + row('Status', flats(state), flats(trial))
+      + bankRows(state, trial);
+    $('cf-note').textContent = words[kind] + (kind === 'mortgage' ? ` Redeeming it later costs ${money(unmortgageCost(i))}.` : '');
+    $('cf-ok').textContent = `${ACTION_NAME[kind](i)} · ${signed(v)}`;
+    const d = $<HTMLDialogElement>('confirm');
+    d.showModal();
+    const r = from.getBoundingClientRect();
+    growFrom(d, r.left + r.width / 2, r.top + r.height / 2);
+  }
+  function closeConfirm() {
+    const d = $<HTMLDialogElement>('confirm');
+    pending = null;
+    if (!d.open) return;
+    if (reduceMotion) { d.close(); return; }
+    d.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.94)' }], { duration: 160, easing: 'ease-in' }).finished.then(() => d.close());
+  }
+  $('cf-cancel').addEventListener('click', closeConfirm);
+  $('cf-ok').addEventListener('click', () => {
+    const job = pending;
+    closeConfirm();
+    if (job) personDoes({ type: job.kind, space: job.i } as Action);
+  });
+  $<HTMLDialogElement>('confirm').addEventListener('cancel', (e) => { e.preventDefault(); closeConfirm(); });
+
+  // ---- The auction, in a popup over the table ----
+
+  /** The space whose auction the popup shows, or -1; the highest bid last drawn, to animate changes. */
+  let auctionShown = -1;
+  let auctionBidShown = -1;
+  let auctionTimer = 0;
+
+  /** Shows, updates or closes the auction popup to match the state. */
+  function drawAuction() {
+    const el = $('auction');
+    if (state.phase !== 'auction') {
+      if (auctionShown >= 0) finishAuction();
+      return;
+    }
+    const i = state.auctionSpace, sp = SPACES[i];
+    const opening = auctionShown !== i;
+    if (opening) {
+      clearTimeout(auctionTimer);
+      el.classList.remove('done');
+      $<HTMLImageElement>('auc-art').src = `/games/silk-board/spaces/${sp.slug}.avif`;
+      el.style.setProperty('--band', bandOf(i));
+      $('auc-kicker').textContent = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utility';
+      $('auc-title').textContent = sp.name;
+      $('auc-list').textContent = `List price ${money(PRICE[i])}${sp.rent ? ` · rent from ${money(sp.rent[0])}` : ''} · any bid can win`;
+      auctionBidShown = -1;
+    }
+    const bid = state.auctionBid, lead = state.auctionLeader, turn = state.auctionTurn;
+    setText($('auc-bid'), bid ? money(bid) : 'No bids yet');
+    setHTML($('auc-leader'), lead >= 0 ? `<img src="${tokenImg(state.tokens[lead])}" alt="" />${escapeHtml(state.names[lead])} leads` : 'Opening bid is yours to make');
+    if (bid !== auctionBidShown && auctionBidShown >= 0 && !reduceMotion) $('auc-bid').animate([{ transform: 'scale(1.18)', color: 'var(--marigold)' }, { transform: 'none' }], { duration: 420, easing: SPRING.easing });
+    auctionBidShown = bid;
+    setHTML($('auc-bidders'), state.names.map((n, q) => {
+      if (state.out[q]) return '';
+      const inIt = (state.auctionIn & (1 << q)) !== 0;
+      const status = q === lead ? 'Leading' : !inIt ? 'Out' : q === turn ? (computer[q] ? 'Thinking…' : 'Bidding') : 'Waiting';
+      return `<li class="${q === turn ? 'turn' : ''}${inIt ? '' : ' out'}${q === lead ? ' lead' : ''}" style="--ring:${COLOURS[q]}"><img src="${tokenImg(state.tokens[q])}" alt="" /><span>${escapeHtml(n)}<small>${status} · ${money(state.cash[q])}</small></span></li>`;
+    }).join(''));
+    const person = turn >= 0 && !computer[turn];
+    $('auc-controls').hidden = !person;
+    $('auc-wait').hidden = person;
+    if (!person) $('auc-wait').textContent = turn >= 0 ? `${state.names[turn]} is thinking…` : '';
+    if (person) {
+      const cash = state.cash[turn];
+      setHTML($('auc-steps'), [10, 50, 100, 250].map((step) => `<button type="button" class="act${step === 10 ? ' primary' : ''}" data-raise="${step}" ${bid + step > cash || busy ? 'disabled' : ''}>+${money(step)}<small>${money(bid + step)}</small></button>`).join(''));
+      const input = $<HTMLInputElement>('auc-amount');
+      if (opening || Number(input.value) <= bid) input.value = String(Math.min(cash, bid + 10));
+      input.min = String(bid + 1);
+      input.max = String(cash);
+      checkCustomBid();
+    }
+    if (opening) {
+      auctionShown = i;
+      el.hidden = false;
+      if (!reduceMotion && scene) { const at = scene.screenOf(i); growFrom(el, at.x, at.y); }
+    }
+  }
+
+  /** Checks the typed bid and says why it cannot be placed. */
+  function checkCustomBid() {
+    const turn = state.auctionTurn;
+    const v = Math.floor(Number($<HTMLInputElement>('auc-amount').value) || 0);
+    const why = v <= state.auctionBid ? `Bid more than ${money(state.auctionBid)}` : v > state.cash[turn] ? `You have ${money(state.cash[turn])}` : '';
+    $('auc-hint').textContent = why || `Bid ${money(v)}${v > PRICE[state.auctionSpace] ? `, ${money(v - PRICE[state.auctionSpace])} over the list price` : ''}`;
+    $('auc-hint').classList.toggle('bad', !!why);
+    $<HTMLButtonElement>('auc-bid-btn').disabled = !!why || busy;
+  }
+
+  /** Shows who won for a moment, then closes the popup. */
+  function finishAuction() {
+    const el = $('auction');
+    const last = [...log].reverse().find((l) => / wins | stays with the bank/.test(l)) ?? '';
+    auctionShown = -1;
+    $('auc-controls').hidden = true;
+    $('auc-wait').hidden = false;
+    $('auc-wait').textContent = last;
+    el.classList.add('done');
+    clearTimeout(auctionTimer);
+    auctionTimer = window.setTimeout(() => {
+      if (auctionShown >= 0) return;
+      if (reduceMotion) { el.hidden = true; return; }
+      el.animate([{ opacity: 1 }, { opacity: 0, transform: 'translate(-50%, -46%) scale(.94)' }], { duration: 220, easing: 'ease-in' }).finished.then(() => { if (auctionShown < 0) el.hidden = true; });
+    }, Math.max(500, 1500 * pace));
+  }
+
+  $('auc-steps').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-raise]');
+    if (b) personDoes({ type: 'bid', amount: state.auctionBid + Number(b.dataset.raise) });
+  });
+  $('auc-amount').addEventListener('input', checkCustomBid);
+  document.querySelectorAll<HTMLButtonElement>('[data-nudge]').forEach((b) => b.addEventListener('click', () => {
+    const input = $<HTMLInputElement>('auc-amount');
+    input.value = String(Math.max(state.auctionBid + 1, (Number(input.value) || 0) + Number(b.dataset.nudge)));
+    checkCustomBid();
+  }));
+  $('auc-bid-btn').addEventListener('click', () => personDoes({ type: 'bid', amount: Math.floor(Number($<HTMLInputElement>('auc-amount').value)) }));
+  $('auc-amount').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('auc-bid-btn').click(); });
+  $('auc-pass').addEventListener('click', () => personDoes({ type: 'pass-bid' }));
+
   // ---- Trading ----
 
   /** Spaces `p` may trade: theirs, with no buildings anywhere in the group. */
   const tradable = (p: number) => [...Array(N_SPACES).keys()].filter((i) => state.owner[i] === p
     && (GROUP[i] < 0 || [...GROUP_SPACES[GROUP[i]]].every((j) => !state.flats[j])));
-  const checklist = (p: number, name: string) => tradable(p).map((i) =>
-    `<label class="check" style="--band:${SPACES[i].group !== undefined ? GROUPS[SPACES[i].group!].colour : SPACES[i].line ?? '#b49a7a'}"><input type="checkbox" name="${name}" value="${i}" /> ${escapeHtml(SPACES[i].name)}</label>`).join('') || '<p class="muted small">Nothing to trade.</p>';
+  /** What a space is worth in a trade: its price, half if mortgaged. */
+  const tradeValue = (i: number) => (state.mortgaged[i] ? PRICE[i] / 2 : PRICE[i]);
+
+  /** Selectable property tiles for one side of the trade. */
+  /** Selectable property tiles for one side of the trade, grouped by colour group, in a compact grid that stays tidy however many there are. */
+  const tiles = (p: number, name: string) => {
+    const groups = new Map<string, number[]>();
+    for (const i of tradable(p)) {
+      const key = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities';
+      groups.set(key, [...(groups.get(key) ?? []), i]);
+    }
+    return [...groups].map(([g, spaces]) => `<div class="tg"><p class="tg-head" style="--band:${bandOf(spaces[0])}">${escapeHtml(g)}</p><div class="tg-grid">${spaces.map((i) =>
+      `<label class="tile${state.mortgaged[i] ? ' mortgaged' : ''}" style="--band:${bandOf(i)}" title="${escapeHtml(SPACES[i].name)}, ${money(PRICE[i])}${state.mortgaged[i] ? ', mortgaged' : ''}"><input type="checkbox" name="${name}" value="${i}" /><img src="${thumb(i)}" alt="" loading="lazy" /><span>${escapeHtml(SPACES[i].name)}<small>${money(PRICE[i])}${state.mortgaged[i] ? ' · M' : ''}</small></span><i class="tick" aria-hidden="true"></i></label>`).join('')}</div></div>`).join('')
+      || '<p class="note">Nothing tradable.</p>';
+  };
+  const who = (p: number, label: string) => `<img src="${tokenImg(state.tokens[p])}" alt="" style="--ring:${COLOURS[p]}" /><span><small>${label}</small>${escapeHtml(state.names[p])}</span><b>${money(state.cash[p])}</b>`;
+  const tradePartner = () => Number(document.querySelector<HTMLInputElement>('#trade-with input:checked')?.value ?? -1);
+
+  /** Totals both sides, says whether the offer is valid, and enables Send. */
+  function sumTrade() {
+    const p = viewer(), q = tradePartner();
+    if (p < 0 || q < 0) return;
+    const checked = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]:checked`)].map((c) => Number(c.value));
+    const give: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('give-cash').value) || 0)), spaces: checked('give'), passes: 0 };
+    const take: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('take-cash').value) || 0)), spaces: checked('take'), passes: 0 };
+    const vGive = give.cash + give.spaces.reduce((t, i) => t + tradeValue(i), 0);
+    const vTake = take.cash + take.spaces.reduce((t, i) => t + tradeValue(i), 0);
+    const diff = vTake - vGive;
+    $('tr-give-n').textContent = give.spaces.length ? `${give.spaces.length} selected` : '';
+    $('tr-take-n').textContent = take.spaces.length ? `${take.spaces.length} selected` : '';
+    $('trade-sum').innerHTML = `<div><small>You give</small><b>${money(vGive)}</b></div><div class="${diff >= 0 ? 'gain' : 'spend'}"><small>${diff >= 0 ? 'You gain' : 'You lose'}</small><b>${money(Math.abs(diff))}</b></div><div><small>You get</small><b>${money(vTake)}</b></div>`;
+    const ok = act(cloneState(state), p, { type: 'propose', to: q, give, take }, Date.now());
+    const empty = !vGive && !vTake;
+    $('trade-note').textContent = empty ? 'Pick what you give and what you ask for.' : ok ? 'Values use list prices; mortgaged places count half.' : give.cash > state.cash[p] ? `You only have ${money(state.cash[p])}.` : take.cash > state.cash[q] ? `${state.names[q]} only has ${money(state.cash[q])}.` : 'That offer does not work.';
+    $<HTMLButtonElement>('trade-send').disabled = !ok;
+    return { q, give, take, ok };
+  }
+
+  function fillTrade() {
+    const p = viewer(), q = tradePartner();
+    $('tr-me').innerHTML = who(p, 'You');
+    $('tr-them').innerHTML = who(q, 'They');
+    $('trade-give').innerHTML = tiles(p, 'give');
+    $('trade-take').innerHTML = tiles(q, 'take');
+    $<HTMLInputElement>('give-cash').value = '0';
+    $<HTMLInputElement>('take-cash').value = '0';
+    $<HTMLInputElement>('give-cash').max = String(state.cash[p]);
+    $<HTMLInputElement>('take-cash').max = String(state.cash[q]);
+    sumTrade();
+  }
 
   function openTrade() {
     const p = viewer();
     if (p < 0) return;
-    const others = state.names.flatMap((n, q) => (q === p || state.out[q] ? [] : [`<option value="${q}">${escapeHtml(n)}</option>`]));
-    $('trade-with').innerHTML = others.join('');
-    const fill = () => {
-      const q = Number($<HTMLSelectElement>('trade-with').value);
-      $('trade-give').innerHTML = checklist(p, 'give');
-      $('trade-take').innerHTML = checklist(q, 'take');
-      $<HTMLInputElement>('give-cash').max = String(state.cash[p]);
-      $<HTMLInputElement>('take-cash').max = String(state.cash[q]);
-      $('trade-note').textContent = `You have ${money(state.cash[p])}; ${state.names[q]} has ${money(state.cash[q])}.`;
-    };
-    $('trade-with').onchange = fill;
-    fill();
+    const others = state.names.flatMap((_, q) => (q === p || state.out[q] ? [] : [q]));
+    $('trade-with').innerHTML = others.map((q, k) => `<label class="tw" style="--ring:${COLOURS[q]}"><input type="radio" name="trade-with" value="${q}" ${k === 0 ? 'checked' : ''} /><img src="${tokenImg(state.tokens[q])}" alt="" /><span>${escapeHtml(state.names[q])}<small>${money(state.cash[q])}</small></span></label>`).join('');
+    fillTrade();
     const d = $<HTMLDialogElement>('trade-sheet');
     d.showModal();
     const r = $('trade-open').getBoundingClientRect();
     growFrom(d, r.left + r.width / 2, r.top + r.height / 2);
   }
   $('trade-open').addEventListener('click', openTrade);
+  $('trade-with').addEventListener('change', fillTrade);
+  $('trade-sheet').addEventListener('change', (e) => { if ((e.target as HTMLElement).closest('.tr-sides')) sumTrade(); });
+  $('trade-sheet').addEventListener('input', (e) => { if ((e.target as HTMLElement).closest('.tr-cash')) sumTrade(); });
+  document.querySelectorAll<HTMLButtonElement>('[data-cash]').forEach((b) => b.addEventListener('click', () => {
+    const input = $<HTMLInputElement>(`${b.dataset.cash}-cash`);
+    input.value = String(Math.max(0, Math.min(Number(input.max) || 0, (Number(input.value) || 0) + Number(b.dataset.by))));
+    sumTrade();
+  }));
   $('trade-cancel').addEventListener('click', () => $<HTMLDialogElement>('trade-sheet').close());
   $('trade-send').addEventListener('click', () => {
-    const checked = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]:checked`)].map((c) => Number(c.value));
-    const give: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('give-cash').value) || 0)), spaces: checked('give'), passes: 0 };
-    const take: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('take-cash').value) || 0)), spaces: checked('take'), passes: 0 };
-    const to = Number($<HTMLSelectElement>('trade-with').value);
-    // Checked on a copy first, so a bad offer can be fixed in the sheet instead of failing silently.
-    if (!act(cloneState(state), viewer(), { type: 'propose', to, give, take }, Date.now())) {
-      $('trade-note').textContent = 'That offer does not work: check the cash amounts, and offer or ask for something.';
-      return;
-    }
+    const t = sumTrade();
+    if (!t?.ok) return;
     $<HTMLDialogElement>('trade-sheet').close();
-    personDoes({ type: 'propose', to, give, take });
+    personDoes({ type: 'propose', to: t.q, give: t.give, take: t.take });
   });
 
   /**
@@ -1097,7 +1513,7 @@ import '@fontsource-variable/cinzel';
     }
     return (performance.now() - t0) * 1000 / n;
   }
-  if (showPerf) Object.assign(window, { silk: { get state() { return state; }, get scene() { return scene; }, get bootMs() { return bootMs; }, get bootParts() { return bootParts; }, benchRules } });
+  if (showPerf) Object.assign(window, { silk: { get state() { return state; }, get scene() { return scene; }, get bootMs() { return bootMs; }, get bootParts() { return bootParts; }, benchRules, render } });
 </script>
 
 
@@ -1159,7 +1575,7 @@ import '@fontsource-variable/cinzel';
   .scene:global(.shown) { opacity: 1; }
 
   /* ---- Setup: a glass panel beside the table (a sheet at the bottom of phones) ---- */
-  .setting-up .brand-name, .setting-up .hud, .setting-up #drawer-open, .setting-up .drawer, .setting-up .drawn, .setting-up .clock { display: none !important; }
+  .setting-up #speed-cycle, .setting-up .hud, .setting-up #drawer-open, .setting-up .drawer, .setting-up .drawn, .setting-up .clock { display: none !important; }
   .game:not(.setting-up) .setup { display: none; }
   .setup {
     position: absolute;
@@ -1192,7 +1608,7 @@ import '@fontsource-variable/cinzel';
     border-radius: 18px;
     background: var(--chip);
     border: 1px solid var(--glass-edge);
-    box-shadow: inset 4px 0 0 var(--seat);
+    border-left: 5px solid var(--seat);
   }
   .seats :global(.seat-token) { grid-area: token; align-self: start; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--seat) 40%, transparent), transparent 70%); box-shadow: 0 0 0 2px var(--seat); }
   .seats :global(.seat-token img) { width: 100%; height: 100%; object-fit: contain; }
@@ -1270,8 +1686,28 @@ import '@fontsource-variable/cinzel';
   /* ---- Top bar ---- */
   .topbar { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none; }
   .topbar > * { pointer-events: auto; }
-  .brand { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 18px; }
+  /* Just the back button (and a timed game's clock): the plaque on the board names the game. */
+  .brand { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 999px; }
+  .brand:has(.clock:not([hidden])) { padding-right: 12px; }
   .brand-name { font-family: 'Fraunces Variable', Georgia, serif; font-weight: 700; font-size: 19px; letter-spacing: -.01em; }
+  /* Buildings left in the bank */
+  .topbar { justify-content: flex-start; }
+  .tools { margin-left: auto; }
+  .bank { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 14px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+  .bank-item { display: flex; align-items: center; gap: 5px; font-size: 13px; }
+  .bank-item b { display: inline-block; font-size: 16px; font-weight: 800; }
+  .bank-item small { font-size: 11.5px; font-weight: 700; color: var(--ink-soft); }
+  .bank-item.low b { color: #d08b16; }
+  .bank-item.none b, .bank-item.none small { color: var(--terra); }
+  .bk-flat, .bk-tower { display: inline-block; border-radius: 2px 2px 1px 1px; box-shadow: 0 1px 0 rgb(0 0 0 / .25); }
+  .bk-flat { width: 12px; height: 12px; background: linear-gradient(#3fb86a, #23843f); clip-path: polygon(50% 0, 100% 38%, 100% 100%, 0 100%, 0 38%); }
+  .bk-tower { width: 10px; height: 17px; background: linear-gradient(#e2513b, #a83322); clip-path: polygon(50% 0, 100% 22%, 100% 100%, 0 100%, 0 22%); }
+  .setting-up .bank { display: none; }
+  .props-sum :global(.props-bank) { grid-column: 1 / -1; margin: 0; padding: 7px 10px; border-radius: 12px; background: var(--chip); font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+  .bank-custom { display: grid; gap: 6px; margin-top: 8px; }
+  .bank-custom label { display: grid; grid-template-columns: 64px 40px 1fr 40px; gap: 6px; align-items: center; font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+  .bank-custom input { height: 40px; min-width: 0; padding: 0 12px; border-radius: 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 800; text-align: center; }
+  .bank-custom .step { height: 40px; }
   .clock { font-weight: 800; font-size: 13px; color: var(--terra-deep); font-variant-numeric: tabular-nums; }
   .tools { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
   .pill { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), filter .2s; }
@@ -1292,15 +1728,48 @@ import '@fontsource-variable/cinzel';
   .chip-btn { padding: 6px 14px; border: 1px solid var(--glass-edge); border-radius: 999px; background: var(--chip-on); color: var(--ink); font-size: 12.5px; font-weight: 800; cursor: pointer; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1); }
   .chip-btn:hover { transform: translateY(-1px); }
   .chip-btn:disabled { opacity: .35; cursor: default; }
-  .holdings { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .holdings :global(li) { display: grid; gap: 4px; padding: 6px 8px; border-radius: 14px; background: var(--chip); }
-  .holdings :global(li.note) { display: block; padding: 10px; font-size: 13px; color: var(--ink-soft); background: var(--chip); }
-  .holdings :global(.h-name) { display: flex; gap: 8px; align-items: center; padding: 0; border: 0; background: none; text-align: left; font-weight: 800; font-size: 14px; cursor: pointer; }
-  .holdings :global(.h-name small) { display: block; font-weight: 600; font-size: 12px; color: var(--ink-soft); }
-  .holdings :global(.h-band) { width: 6px; align-self: stretch; border-radius: 3px; background: var(--band); }
-  :global(#game) :global(.h-do), :global(#game) :global(.card-do) { display: flex; gap: 4px; flex-wrap: wrap; }
-  :global(#game) :global(.h-do button), :global(#game) :global(.card-do button) { padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font-size: 12px; font-weight: 700; cursor: pointer; transition: transform .2s; }
-  :global(#game) :global(.h-do button:hover), :global(#game) :global(.card-do button:hover) { transform: translateY(-1px); border-color: var(--terra); }
+  .drawer { width: min(380px, calc(100% - 24px)); }
+  .props-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+  .props-sum :global(div) { padding: 8px 10px; border-radius: 14px; background: var(--chip); }
+  .props-sum :global(small), .hg :global(.hp-rent small) { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+  .props-sum :global(b) { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .holdings { display: grid; gap: 12px; }
+  .holdings :global(.note) { margin: 0; padding: 12px; border-radius: 14px; font-size: 13px; color: var(--ink-soft); background: var(--chip); }
+  .holdings :global(.hg-head) { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 6px; font-size: 12px; font-weight: 800; color: var(--ink-soft); }
+  .holdings :global(.hg-head em) { font-style: normal; color: var(--terra); }
+  /* The group colour is a real border, so it follows the rounded corners cleanly. */
+  .holdings :global(.hp) { margin-bottom: 6px; border-radius: 16px; background: var(--chip); border: 1px solid var(--glass-edge); border-left: 5px solid var(--band); overflow: hidden; }
+  .holdings :global(.hp.mortgaged) { opacity: .7; }
+  .holdings :global(.hp-main) { display: grid; grid-template-columns: 48px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 8px 10px 8px 8px; border: 0; background: none; text-align: left; cursor: pointer; }
+  .holdings :global(.hp-main img) { width: 48px; height: 48px; border-radius: 12px; object-fit: cover; box-shadow: 0 0 0 2px var(--band); }
+  .holdings :global(.hp.mortgaged img) { filter: grayscale(1); }
+  .holdings :global(.hp-name) { min-width: 0; font-weight: 800; font-size: 14.5px; line-height: 1.2; }
+  .holdings :global(.hp-name small) { display: block; margin-top: 2px; font-weight: 600; font-size: 12px; color: var(--ink-soft); }
+  .holdings :global(.hp-rent) { text-align: right; font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .holdings :global(.hp-do), .card-body :global(.card-do) { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; padding: 0 10px 10px 8px; }
+  :global(#game) :global(button.do) { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); font-size: 12.5px; font-weight: 700; text-align: left; cursor: pointer; transition: transform .2s, border-color .2s; }
+  :global(#game) :global(button.do b) { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  :global(#game) :global(button.do.gain b) { color: #2f9e5c; }
+  :global(#game) :global(button.do.spend b) { color: var(--terra); }
+  :global(#game) :global(button.do:hover) { transform: translateY(-1px); border-color: var(--marigold); }
+  .card-body :global(.card-do) { padding: 0; margin-top: 10px; }
+
+  /* Settings */
+  .settings { display: grid; gap: 10px; align-content: start; }
+  .set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; border-radius: 16px; background: var(--chip); }
+  .set-row.column { flex-direction: column; align-items: stretch; }
+  .set-row b, .set-credits b { display: block; font-size: 14px; }
+  .set-row small, .set-credits small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--ink-soft); }
+  .switch { position: relative; flex: none; width: 46px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: rgb(120 110 100 / .45); cursor: pointer; transition: background .25s; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / .3); transition: transform .35s cubic-bezier(.2, 1.6, .4, 1); }
+  .switch[aria-pressed='true'] { background: #34a06a; }
+  .switch[aria-pressed='true']::after { transform: translateX(18px); }
+  .seg { display: flex; padding: 3px; border-radius: 12px; background: var(--chip); }
+  .seg button { flex: 1; padding: 7px 0; border: 0; border-radius: 10px; background: none; font-size: 13px; font-weight: 700; color: var(--ink-soft); cursor: pointer; }
+  .seg button[aria-pressed='true'] { background: var(--chip-on); color: var(--ink); box-shadow: 0 2px 8px -2px rgb(40 15 5 / .3); }
+  .set-credits { padding: 12px; border-radius: 16px; background: var(--chip); }
+  .set-credits ul { margin: 8px 0 0; padding-left: 16px; display: grid; gap: 6px; font-size: 12px; line-height: 1.45; color: var(--ink-soft); }
+  .set-credits :global(a) { color: var(--ink); }
   .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--ink-soft); }
   .log :global(li:first-child) { color: var(--ink); font-weight: 700; }
 
@@ -1326,11 +1795,13 @@ import '@fontsource-variable/cinzel';
   .players :global(.pchip.out) { opacity: .4; }
   /* Five or six players: only the current one shows a name, so the bar fits. */
   .players:has(:global(li:nth-child(5))) :global(.pchip:not(.now) .pname) { display: none; }
-  .turn { flex: 1; min-width: 0; }
-  .turn-label { margin: 0; font-weight: 800; font-size: 15px; line-height: 1.25; }
+  .hud { flex-wrap: wrap; }
+  /* The prompt keeps a readable width; the buttons wrap under it rather than crush it. */
+  .turn { flex: 1 1 220px; min-width: 200px; }
+  .turn-label { margin: 0; font-weight: 800; font-size: 15px; line-height: 1.25; overflow-wrap: normal; word-break: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .turn-sub { margin: 2px 0 0; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-  .actions :global(.act) {
+  .game :global(.act) {
     height: 44px;
     padding: 0 16px;
     border: 1px solid var(--rule);
@@ -1341,21 +1812,28 @@ import '@fontsource-variable/cinzel';
     cursor: pointer;
     transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), filter .2s, opacity .2s;
   }
-  .actions :global(.act.primary) {
+  .game :global(.act.primary) {
     padding: 0 24px;
     border: 0;
     color: #fff8ec;
     background: linear-gradient(180deg, #d4623f 0%, var(--terra) 55%, #9e3a24 100%);
     box-shadow: 0 1px 0 rgb(255 255 255 / .35) inset, 0 -2px 0 rgb(0 0 0 / .12) inset, 0 8px 20px -8px rgb(143 51 32 / .8);
   }
-  .actions :global(.act:hover) { filter: brightness(1.05); }
-  .actions :global(.act:active) { transform: scale(.94); transition-duration: .08s; }
-  .actions :global(.act:disabled) { opacity: .5; cursor: default; transform: none; }
+  .game :global(.act:hover) { filter: brightness(1.05); }
+  .game :global(.act:active) { transform: scale(.94); transition-duration: .08s; }
+  .game :global(.act:disabled) { opacity: .5; cursor: default; transform: none; }
 
   /* ---- A space's card ---- */
   .space-card { position: absolute; right: max(5vw, 24px); top: 50%; translate: 0 -50%; width: 340px; max-height: calc(100% - 140px); overflow: auto; border-radius: 26px; z-index: 4; }
   .card-band { position: relative; height: 72px; background: var(--band, #ccc); }
   .card-band::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(255 255 255 / .28), transparent 60%, rgb(0 0 0 / .08)); }
+  /* With the space's painting: the picture fills the head of the card, softly vignetted, and the
+     group's colour runs along its foot as a band, under the icon tile. */
+  .card-band.with-art { height: auto; aspect-ratio: 16 / 10; background: var(--chip); border-bottom: 7px solid transparent; border-image: var(--band) 1; }
+  .card-band.with-art::after { background: radial-gradient(120% 90% at 50% 35%, transparent 55%, rgb(20 10 4 / .28)), linear-gradient(180deg, transparent 60%, rgb(20 10 4 / .22)); }
+  .card-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.04); transition: opacity .35s ease, transform 1.2s cubic-bezier(.2, .8, .2, 1); }
+  .card-art:global(.loaded) { opacity: 1; transform: none; }
+  .card-band.with-art .card-icon { bottom: -26px; }
   .card-icon { position: absolute; left: 20px; bottom: -22px; width: 52px; height: 52px; padding: 9px; border-radius: 16px; background: #fffaf1; box-shadow: 0 6px 16px -6px rgb(60 25 10 / .45); z-index: 1; }
   .card-close { position: absolute; top: 12px; right: 12px; z-index: 2; }
   .card-body { padding: 32px 22px 20px; }
@@ -1452,16 +1930,109 @@ import '@fontsource-variable/cinzel';
   .card-body :global(.pc-name small) { display: block; font-size: 11px; font-weight: 600; color: var(--ink-soft); }
   .card-body :global(.pc-prop b) { font-size: 13px; font-weight: 800; }
 
-  /* ---- Trade sheet ---- */
-  .sheet { width: min(36rem, calc(100vw - 2rem)); padding: 1.2rem; border: 1px solid var(--line); border-radius: 24px; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(24px); color: var(--fg); box-shadow: 0 30px 80px rgb(0 0 0 / .35); }
-  .sheet::backdrop { background: rgb(20 12 4 / .35); backdrop-filter: blur(3px); }
-  .sheet h2 { margin: 0 0 .6rem; font-family: 'Fraunces Variable', Georgia, serif; }
-  .trade-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: .8rem 0; }
-  .trade-sides h3 { margin: 0 0 .4rem; font-size: .9rem; }
-  .trade-sides :global(.check) { display: flex; gap: .4rem; align-items: center; padding: .25rem .4rem; border-left: 4px solid var(--band); margin-bottom: .25rem; font-size: .88rem; }
-  .field { display: grid; gap: .3rem; font-size: .85rem; margin-top: .4rem; }
-  .sheet .field input, .sheet .field select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .4rem .6rem; }
-  .row { display: flex; gap: .5rem; justify-content: flex-end; }
+  /* ---- Popups over the table: auction, confirmation, trade ---- */
+  .step { flex: none; width: 40px; height: 44px; border: 1px solid var(--rule); border-radius: 12px; background: var(--chip); font-size: 20px; font-weight: 700; cursor: pointer; }
+  .auc-input { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; height: 44px; padding: 0 12px; border-radius: 12px; background: var(--paper); border: 1px solid var(--rule); font-weight: 800; }
+  .auc-input input { width: 100%; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 17px; font-variant-numeric: tabular-nums; outline: none; }
+  .auc-input span { color: var(--ink-soft); }
+  .cf-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  .act.ghost { background: none; border-color: transparent; color: var(--ink-soft); }
+
+  .auction { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: min(420px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow: auto; border-radius: 28px; z-index: 6; }
+  .auc-art { position: relative; aspect-ratio: 16 / 7; overflow: hidden; border-bottom: 6px solid var(--band); }
+  .auc-art img { width: 100%; height: 100%; object-fit: cover; }
+  .auc-tag { position: absolute; left: 14px; top: 12px; padding: 5px 12px; border-radius: 999px; background: rgb(20 10 4 / .55); color: #fff4e0; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; backdrop-filter: blur(8px); }
+  .auction.done .auc-tag { background: #2f9e5c; }
+  .auc-body { padding: 14px 18px 18px; }
+  .auc-kicker { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .auc-body h2 { margin: 2px 0 2px; font-family: 'Fraunces Variable', Georgia, serif; font-size: 28px; line-height: 1.05; text-shadow: var(--emboss); }
+  .auc-list { margin: 0 0 12px; font-size: 12.5px; color: var(--ink-soft); }
+  .auc-bid { display: grid; justify-items: center; gap: 2px; padding: 12px; border-radius: 18px; background: var(--chip); text-align: center; }
+  .auc-bid small { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .auc-bid b { font-size: 32px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; text-shadow: var(--emboss); }
+  .auc-bid span { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+  .auc-bid :global(img) { width: 24px; height: 24px; object-fit: contain; }
+  .auc-bidders { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+  .auc-bidders :global(li) { display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-size: 12px; font-weight: 800; transition: transform .3s, opacity .3s, box-shadow .3s; }
+  .auc-bidders :global(li img) { width: 30px; height: 30px; border-radius: 50%; object-fit: contain; box-shadow: 0 0 0 2px var(--ring); background: var(--paper); }
+  .auc-bidders :global(li small) { display: block; font-size: 10.5px; font-weight: 600; color: var(--ink-soft); }
+  .auc-bidders :global(li.turn) { box-shadow: 0 0 0 2px var(--marigold); transform: translateY(-2px); }
+  .auc-bidders :global(li.lead) { background: var(--chip-on); }
+  .auc-bidders :global(li.out) { opacity: .4; }
+  .auc-controls { display: grid; gap: 8px; margin-top: 14px; }
+  .auc-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .auc-steps :global(.act), .auc-steps :global(.act.primary) { display: grid; place-content: center; gap: 1px; height: auto; padding: 8px 4px; font-size: 14px; }
+  .auc-steps :global(.act small) { font-size: 11px; font-weight: 600; opacity: .8; }
+  .auc-custom { display: flex; gap: 6px; }
+  .auc-custom .act { height: 44px; }
+  .auc-hint { margin: 0; font-size: 12px; color: var(--ink-soft); }
+  .auc-hint:global(.bad) { color: var(--terra); }
+  .auc-wait { margin: 14px 0 0; text-align: center; font-weight: 700; color: var(--ink-soft); }
+  .auction.done .auc-wait { font-size: 15px; color: var(--ink); }
+
+  .confirm { width: min(380px, calc(100vw - 32px)); padding: 18px; border-radius: 26px; color: var(--ink); }
+  .confirm::backdrop, .trade-sheet::backdrop { background: rgb(10 6 2 / .45); backdrop-filter: blur(4px); }
+  .cf-head { display: flex; gap: 12px; align-items: center; }
+  .cf-head :global(img) { width: 64px; height: 64px; border-radius: 16px; object-fit: cover; box-shadow: 0 0 0 3px var(--band); }
+  .cf-head :global(small) { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .cf-head :global(h2) { margin: 2px 0 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 24px; line-height: 1.1; }
+  .cf-flow { display: grid; justify-items: center; margin: 14px 0 10px; padding: 14px; border-radius: 18px; background: var(--chip); }
+  .cf-flow :global(small) { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .cf-flow :global(b) { font-size: 32px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .cf-flow:global(.gain) :global(b) { color: #2f9e5c; }
+  .cf-flow:global(.spend) :global(b) { color: var(--terra); }
+  .cf-rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+  .cf-rows :global(li) { display: grid; grid-template-columns: 1fr auto 18px auto; gap: 8px; align-items: center; padding: 7px 2px; border-top: 1px solid var(--rule); font-size: 13.5px; }
+  .cf-rows :global(.was) { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .cf-rows :global(b) { font-variant-numeric: tabular-nums; }
+  .cf-rows :global(svg) { width: 16px; height: 16px; opacity: .6; }
+  .cf-note { margin: 10px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-soft); }
+
+  .trade-sheet { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px; border-radius: 28px; color: var(--ink); overflow: auto; }
+  .tr-head { display: flex; justify-content: space-between; align-items: center; }
+  .tr-head h2 { margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 26px; }
+  .tr-label { margin: 12px 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .tr-with { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tr-with :global(.tw) { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 4px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-weight: 800; font-size: 13px; cursor: pointer; transition: transform .25s, box-shadow .25s; }
+  .tr-with :global(.tw input) { position: absolute; opacity: 0; pointer-events: none; }
+  .tr-with :global(.tw img) { width: 40px; height: 40px; border-radius: 50%; object-fit: contain; box-shadow: 0 0 0 2px var(--ring); background: var(--paper); }
+  .tr-with :global(.tw small) { display: block; font-size: 11px; font-weight: 600; color: var(--ink-soft); }
+  .tr-with :global(.tw:has(input:checked)) { background: var(--chip-on); box-shadow: 0 0 0 2px var(--marigold); transform: translateY(-1px); }
+  .tr-sides { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; margin-top: 14px; }
+  .tr-side { min-width: 0; padding: 12px; border-radius: 20px; background: var(--chip); }
+  .tr-who { display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center; }
+  .tr-who :global(img) { width: 52px; height: 52px; border-radius: 50%; object-fit: contain; background: var(--paper); box-shadow: 0 0 0 3px var(--ring); }
+  .tr-who :global(span) { font-weight: 800; font-size: 16px; }
+  .tr-who :global(small) { display: block; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .tr-who :global(b) { font-variant-numeric: tabular-nums; }
+  .tr-label span { margin-left: 6px; color: var(--marigold); letter-spacing: .04em; }
+  /* The lists scroll inside their side, so a big portfolio never pushes the summary off screen. */
+  .tr-props { display: grid; gap: 10px; max-height: min(42dvh, 360px); overflow: auto; padding-right: 2px; }
+  .tr-props :global(.tg-head) { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 11.5px; font-weight: 800; color: var(--ink-soft); }
+  .tr-props :global(.tg-head)::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--band); }
+  .tr-props :global(.tg-grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+  .tr-props :global(.tile) { position: relative; display: grid; grid-template-rows: auto auto; border-radius: 14px; background: var(--paper); border: 1px solid var(--rule); overflow: hidden; cursor: pointer; transition: transform .2s, box-shadow .2s; }
+  .tr-props :global(.tile:hover) { transform: translateY(-2px); }
+  .tr-props :global(.tile input) { position: absolute; opacity: 0; pointer-events: none; }
+  .tr-props :global(.tile img) { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 3px solid var(--band); }
+  .tr-props :global(.tile.mortgaged img) { filter: grayscale(1); }
+  .tr-props :global(.tile span) { padding: 5px 7px 6px; font-weight: 700; font-size: 12px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tr-props :global(.tile small) { display: block; font-weight: 600; font-size: 11px; color: var(--ink-soft); }
+  .tr-props :global(.tick) { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; background: rgb(0 0 0 / .25); box-shadow: 0 1px 4px rgb(0 0 0 / .35); transition: background .2s, border-color .2s, transform .3s cubic-bezier(.2, 1.6, .4, 1); }
+  .tr-props :global(.tile:has(input:checked)) { box-shadow: 0 0 0 2px var(--marigold); }
+  .tr-props :global(.tile:has(input:checked) .tick) { transform: scale(1.1); background: var(--marigold) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12l5 5 9-10' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat; border-color: var(--marigold); }
+  .tr-props :global(.note) { margin: 0; font-size: 13px; color: var(--ink-soft); }
+  .tr-cash { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .trade-sheet { width: min(900px, calc(100vw - 24px)); }
+  .tr-cash > span { font-size: 12px; font-weight: 800; color: var(--ink-soft); margin-right: 4px; }
+  .tr-swap { align-self: center; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--chip-on); }
+  .tr-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+  .tr-sum :global(div) { display: grid; justify-items: center; padding: 10px; border-radius: 16px; background: var(--chip); }
+  .tr-sum :global(small) { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
+  .tr-sum :global(b) { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .tr-sum :global(.gain b) { color: #2f9e5c; }
+  .tr-sum :global(.spend b) { color: var(--terra); }
+  .tr-note { margin: 8px 2px 0; font-size: 12.5px; color: var(--ink-soft); }
 
   /* ---- Phones: a slimmer bar, the card as a bottom sheet ---- */
   @media (max-width: 700px) {
@@ -1475,18 +2046,37 @@ import '@fontsource-variable/cinzel';
     .actions { order: 2; flex-basis: 100%; justify-content: stretch; }
     .actions :global(.act) { flex: 1; height: 44px; padding: 0 8px; }
     .pill span { display: none; }
+    .bank { height: 40px; gap: 8px; padding: 0 10px; }
+    .bank-item small { display: none; }
     #label-mode { width: 40px; }
     .pill { width: 40px; padding: 0; justify-content: center; }
     #reset-view { width: auto; padding: 0 12px; }
     .space-card { left: 12px; right: 12px; top: auto; bottom: max(12px, env(safe-area-inset-bottom)); translate: none; width: auto; max-height: 62%; }
     .card-band { height: 48px; }
+    .card-band.with-art { height: auto; aspect-ratio: 16 / 7; }
     .card-icon { width: 44px; height: 44px; left: 16px; bottom: -18px; padding: 7px; }
     .card-body { padding: 26px 16px 14px; }
     .card-body :global(.card-title) { font-size: 24px; }
     .card-body :global(.rent) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; font-size: 12.5px; }
     .game:global(.card-open) .hud { opacity: 0; transform: translateY(30px); pointer-events: none; }
     .drawer { bottom: 12px; top: auto; height: 62%; width: auto; left: 12px; }
-    .trade-sides { grid-template-columns: 1fr; }
+    .tr-sides { grid-template-columns: 1fr; }
+    .tr-head h2 { font-size: 20px; }
+    .trade-sheet { padding: 14px; }
+    .tr-props { max-height: 34dvh; }
+    .tr-swap { justify-self: center; transform: rotate(90deg); }
+    .auction { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); translate: -50% 0; max-height: calc(100% - 90px); border-radius: 24px; }
+    .auc-art { aspect-ratio: 16 / 5; }
+    .auc-body { padding: 10px 14px 14px; }
+    .auc-body h2 { font-size: 22px; }
+    .auc-list { margin-bottom: 8px; font-size: 12px; }
+    .auc-bid { padding: 8px; }
+    .auc-bid b { font-size: 24px; }
+    .auc-bidders :global(li small) { display: none; }
+    .auc-bidders :global(li img) { width: 24px; height: 24px; }
+    .auc-controls { margin-top: 10px; gap: 6px; }
+    .auc-steps :global(.act) { padding: 6px 2px; font-size: 13px; }
+    .game:has(.auction:not([hidden])) .stats { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     .game *, .game *::after { transition-duration: .01s !important; animation-duration: .01s !important; }

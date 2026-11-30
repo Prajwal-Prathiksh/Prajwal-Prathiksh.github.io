@@ -3,9 +3,9 @@
 // buildings within the bank's stock, a winner at the end), checks that a game replays exactly
 // from its seed, and reports actions per second. npm run silk-board:smoke
 
-import { BANK_FLATS, BANK_TOWERS, N_SPACES, PRICE, SPACES, TOWER } from '../board';
+import { N_SPACES, PRICE, SPACES, TOWER } from '../board';
 import { computerAction } from '../ai';
-import { act, cloneState, fromPlain, newGame, toPlain, whoActs, type Rules, type State } from '../rules';
+import { CLASSIC_BANK, act, cloneState, fromPlain, newGame, toPlain, whoActs, type Rules, type State } from '../rules';
 
 const fail = (message: string): never => { throw new Error(message); };
 
@@ -21,7 +21,8 @@ function check(s: State, g: number) {
     if (s.flats[i] && s.mortgaged[i]) fail(`game ${g}: ${SPACES[i].name} is mortgaged with buildings`);
     if (s.flats[i] === TOWER) towers++; else flats += s.flats[i];
   }
-  if (flats > BANK_FLATS || towers > BANK_TOWERS) fail(`game ${g}: more buildings than the bank holds`);
+  const { bank } = s.rules;
+  if ((bank.flats !== null && flats > bank.flats) || (bank.towers !== null && towers > bank.towers)) fail(`game ${g}: more buildings than the bank holds`);
   if (s.phase === 'over' && (s.winner < 0 || s.out[s.winner])) fail(`game ${g}: game over without a winner`);
 }
 
@@ -43,9 +44,9 @@ function play(players: number, rules: Rules, seed: number, cap: number, verify: 
 }
 
 const rulesets: Rules[] = [
-  { end: { kind: 'last' }, park: 'none' },
-  { end: { kind: 'last' }, park: 'pot' },
-  { end: { kind: 'time', minutes: 30 }, park: 'bonus' },
+  { end: { kind: 'last' }, park: 'none', bank: CLASSIC_BANK },
+  { end: { kind: 'last' }, park: 'pot', bank: { flats: null, towers: null } },
+  { end: { kind: 'time', minutes: 30 }, park: 'bonus', bank: { flats: 6, towers: 1 } },
 ];
 
 // 1. Invariants after every action, across player counts and rule sets.

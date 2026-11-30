@@ -12,11 +12,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BANK_FLATS, BANK_TOWERS, KIND, K, TOWER } from '../board';
+import { KIND, K, MAX_FLATS, MAX_TOWERS, TOWER } from '../board';
 import { DAY, FACE_PX, NIGHT, RELIEF, drawBoardFace, drawCardBack, drawDieFace, drawLabels, drawPlaque, type Palette } from './board-face';
 import { BoardLabels, type LabelMode } from './labels';
 import { BOARD, CARD_D, CARD_W, FRAMES, PILES, bandSpot, spaceAt, tokenSpot } from './layout';
-import { buildToken, type TokenId } from './tokens';
+import { TOKEN_IDS, buildToken, loadTokens, type TokenId } from './tokens';
 
 const V3 = THREE.Vector3;
 /** Tokens are modelled about 0.5 units long; this sizes them to the spaces (0.82 wide). */
@@ -221,9 +221,29 @@ export class BoardScene {
     this.drawPrinted();
     this.emboss();
     this.faceMs = performance.now() - t0;
-    // Builds and caches every token's geometry now, in the background build, not at Start.
+    // Loads the token models now, in the background build, not at Start.
     const t1 = performance.now();
-    for (const id of ['auto', 'bike', '800', 'mpv', 'sedan', 'bus'] as TokenId[]) buildToken(id, '#ffffff');
+    await loadTokens();
+    // Every token's shaders compiled and textures uploaded now, so no frame of the game pays for
+    // them: done lazily, the first frame showing six new tokens can freeze for seconds.
+    const all = new THREE.Group();
+    TOKEN_IDS.forEach((id, k) => all.add(buildToken(id, ['#e2513b', '#2f7fd8', '#2ea05a', '#e0a21b', '#8e4fc9', '#17a3a3'][k])));
+    all.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) this.renderer.initTexture(v);
+      }
+    });
+    // Inside the plinth, where nothing can see them; one real frame also builds the shadow
+    // pass's own programs, which compileAsync does not.
+    all.position.y = -0.6;
+    all.traverse((o) => { o.frustumCulled = false; });
+    this.scene.add(all);
+    await this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.render(this.scene, this.camera);
+    this.scene.remove(all);
+    this.shadowsDirty = true;
     this.timings.tokens = performance.now() - t1;
     this.invalidate();
   }
@@ -559,11 +579,29 @@ export class BoardScene {
     const tRoof = new THREE.CylinderGeometry(0.14, 0.14, 0.23, 3).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).scale(1, 0.75, 1).translate(0, 0.36 + 0.14 * 0.38, 0);
     const towerGeo = mergeGeometries([flat(tBox), flat(tRoof)]);
     towerGeo.computeVertexNormals();
-    // Sized to the bank: there are never more flats or towers on the board than these.
-    this.houses = new THREE.InstancedMesh(houseGeo, new THREE.MeshPhysicalMaterial({ color: 0x23843f, roughness: 0.35, clearcoat: 0.6, envMapIntensity: 0.4 }), BANK_FLATS);
-    this.towers = new THREE.InstancedMesh(towerGeo, new THREE.MeshPhysicalMaterial({ color: 0xc0322a, roughness: 0.35, clearcoat: 0.6, envMapIntensity: 0.4 }), BANK_TOWERS);
-    // An owner's mark: an enamel strip in their colour along the space's outer edge.
-    this.marks = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 0.02, 1, 1, 0.008), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, clearcoat: 1, envMapIntensity: 0.6 }), 40);
+    // Sized to the board: four flats or a tower on every locality, whatever the bank holds.
+    this.houses = new THREE.InstancedMesh(houseGeo, new THREE.MeshPhysicalMaterial({ color: 0x23843f, roughness: 0.35, clearcoat: 0.6, envMapIntensity: 0.4 }), MAX_FLATS);
+    this.towers = new THREE.InstancedMesh(towerGeo, new THREE.MeshPhysicalMaterial({ color: 0xc0322a, roughness: 0.35, clearcoat: 0.6, envMapIntensity: 0.4 }), MAX_TOWERS);
+    // An owner's mark covers the whole space: a bright frame and a soft wash in their colour,
+    // under the printed names. White in the texture, tinted per space by its instance colour.
+    const S = 256, cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext('2d')!;
+    g.fillStyle = 'rgba(255,255,255,.26)';
+    g.beginPath(); g.roundRect(10, 10, S - 20, S - 20, 18); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 16;
+    g.beginPath(); g.roundRect(10, 10, S - 20, S - 20, 18); g.stroke();
+    // A softer second line just inside the frame, for a little depth.
+    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 10;
+    g.beginPath(); g.roundRect(26, 26, S - 52, S - 52, 12); g.stroke();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = this.maxAniso;
+    this.marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    }), 40);
+    // Above the board face, under the labels (order 1) and the highlight (order 2).
+    this.marks.renderOrder = 0.5;
     // Per-strip colours exist from the start: adding them later changes the shader, and the
     // recompile would stall the frame of the first purchase.
     for (let k = 0; k < 40; k++) this.marks.setColorAt(k, new THREE.Color(0xffffff));
@@ -641,13 +679,11 @@ export class BoardScene {
     for (let i = 0; i < 40; i++) {
       if (owner[i] < 0) continue;
       const f = FRAMES[i];
-      const along = f.nx === 0 ? f.sx : f.sz;
-      // A thin line along the space's outer edge, clear of the price printed just inside it.
-      const edge = (f.nx === 0 ? f.sz : f.sx) / 2 - 0.045;
-      m4.compose(new V3(f.x + f.nx * edge, 0.012, f.z + f.nz * edge), q.setFromAxisAngle(up, Math.atan2(f.nx, f.nz)), new V3(along * 0.92, 1.2, 0.06));
+      m4.compose(new V3(f.x, 0.0015, f.z), q.identity(), new V3(f.sx - 0.02, 1, f.sz - 0.02));
       this.marks.setMatrixAt(n, m4);
       col.set(colours[owner[i]]);
-      if (mortgaged[i]) col.lerp(new THREE.Color(0x8a8070), 0.7);
+      // Mortgaged: the owner's colour faded towards grey, so ownership shows but looks dormant.
+      if (mortgaged[i]) col.lerp(new THREE.Color(0x77736c), 0.65);
       this.marks.setColorAt(n, col);
       n++;
     }
@@ -655,23 +691,38 @@ export class BoardScene {
     this.marks.instanceMatrix.needsUpdate = true;
     if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true;
 
-    const fresh: { mesh: THREE.InstancedMesh; k: number; m: THREE.Matrix4 }[] = [];
+    /** Where building slot `k` of `n` stands on space `i`'s band. */
+    const slot = (i: number, k: number, n: number, out: THREE.Matrix4) => {
+      const b = bandSpot(i), off = n === 0 ? 0 : (k - (n - 1) / 2) * 0.19;
+      return out.compose(new V3(b.x + b.tx * off, 0.002, b.z + b.tz * off), q.setFromAxisAngle(up, b.yaw), new V3(1, 1, 1));
+    };
+    // What changed since the last call: built (rises in), sold (sinks away), or a tower that
+    // replaced four flats (the flats gather in and the tower grows) or broke back into them.
+    type Fresh = { mesh: THREE.InstancedMesh; k: number; m: THREE.Matrix4; delay: number; tower: boolean };
+    const fresh: Fresh[] = [];
+    const gone: { tower: boolean; m: THREE.Matrix4; gather: THREE.Vector3 | null }[] = [];
+    for (let i = 0; i < 40; i++) {
+      const was = this.lastFlats[i], now = flats[i];
+      if (was === now || KIND[i] !== K.locality) continue;
+      const centre = new V3().setFromMatrixPosition(slot(i, 0, 1, new THREE.Matrix4()));
+      if (was === TOWER) gone.push({ tower: true, m: slot(i, 0, 1, new THREE.Matrix4()), gather: null });
+      else for (let k = now === TOWER ? 0 : now; k < was; k++) gone.push({ tower: false, m: slot(i, k, was, new THREE.Matrix4()), gather: now === TOWER ? centre : null });
+    }
     let h = 0, t = 0;
     for (let i = 0; i < 40; i++) {
       const f = flats[i];
       if (!f || KIND[i] !== K.locality) continue;
-      const b = bandSpot(i);
-      const grew = f > this.lastFlats[i] || (f === TOWER && this.lastFlats[i] !== TOWER);
+      const was = this.lastFlats[i];
       if (f === TOWER) {
-        m4.compose(new V3(b.x, 0.002, b.z), q.setFromAxisAngle(up, b.yaw), new V3(1, 1, 1));
+        slot(i, 0, 1, m4);
         this.towers.setMatrixAt(t, m4);
-        if (grew) fresh.push({ mesh: this.towers, k: t, m: m4.clone() });
+        if (was !== TOWER) fresh.push({ mesh: this.towers, k: t, m: m4.clone(), delay: was ? 0.35 : 0, tower: true });
         t++;
       } else for (let k = 0; k < f; k++) {
-        const off = (k - (f - 1) / 2) * 0.19;
-        m4.compose(new V3(b.x + b.tx * off, 0.002, b.z + b.tz * off), q.setFromAxisAngle(up, b.yaw), new V3(1, 1, 1));
+        slot(i, k, f, m4);
         this.houses.setMatrixAt(h, m4);
-        if (grew && k >= this.lastFlats[i]) fresh.push({ mesh: this.houses, k: h, m: m4.clone() });
+        // New flats, or all four when a tower is broken up (after the tower has gone).
+        if (was === TOWER || k >= was) fresh.push({ mesh: this.houses, k: h, m: m4.clone(), delay: was === TOWER ? 0.3 + k * 0.06 : 0, tower: false });
         h++;
       }
     }
@@ -679,29 +730,110 @@ export class BoardScene {
     this.towers.count = t;
     this.houses.instanceMatrix.needsUpdate = this.towers.instanceMatrix.needsUpdate = true;
     this.lastFlats.set(flats);
-    if (fresh.length) {
-      const pos = new V3(), rot = new THREE.Quaternion(), scl = new V3(), tmp = new THREE.Matrix4();
-      this.tween(520, (_, p) => {
-        // Drops from above with a small bounce on landing.
-        const y = p < 0.6 ? 0.9 * (1 - (p / 0.6) ** 2) : 0.06 * Math.sin(((p - 0.6) / 0.4) * Math.PI);
-        const s = Math.min(1, 0.4 + p * 1.5);
-        for (const f of fresh) {
-          f.m.decompose(pos, rot, scl);
-          tmp.compose(pos.clone().setY(pos.y + y), rot, scl.setScalar(s));
-          f.mesh.setMatrixAt(f.k, tmp);
-          f.mesh.instanceMatrix.needsUpdate = true;
-        }
-      }, ease.linear);
-    }
+    if (fresh.length || gone.length) this.animateBuildings(fresh, gone);
     this.shadowsDirty = true;
     this.invalidate();
   }
 
   // ---------------------------------------------------------------- animations
 
-  /** Runs `fn(easedProgress, rawProgress)` every frame for `dur` ms. */
-  tween(dur: number, fn: (k: number, raw: number) => void, e: (t: number) => number = ease.inOut): Promise<void> {
-    return new Promise((res) => { this.tweens.add({ t0: performance.now(), dur, fn, e, res }); this.invalidate(); });
+  /** Temporary meshes for buildings being sold, made once and reused. */
+  private ghosts: { flat: THREE.InstancedMesh; tower: THREE.InstancedMesh; ring: THREE.InstancedMesh } | null = null;
+
+  /**
+   * Building animations. A new flat drops onto its band and lands with a squash; a new tower
+   * grows up out of the band with an overshoot while the four flats it replaces slide together
+   * and shrink into it. Sold buildings sink and shrink away; a tower broken up sinks while its
+   * four flats pop back one after another. Each new building sends a ring of light out across
+   * the space.
+   */
+  private animateBuildings(
+    fresh: { mesh: THREE.InstancedMesh; k: number; m: THREE.Matrix4; delay: number; tower: boolean }[],
+    gone: { tower: boolean; m: THREE.Matrix4; gather: THREE.Vector3 | null }[],
+  ) {
+    if (!this.ghosts) {
+      const ghost = (src: THREE.InstancedMesh, n: number) => {
+        const m = new THREE.InstancedMesh(src.geometry, src.material, n);
+        m.count = 0; m.frustumCulled = false; m.castShadow = true;
+        this.scene.add(m);
+        return m;
+      };
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
+      const ring = new THREE.InstancedMesh(new THREE.RingGeometry(0.16, 0.2, 40).rotateX(-Math.PI / 2), ringMat, 24);
+      ring.count = 0; ring.frustumCulled = false; ring.renderOrder = 3;
+      this.scene.add(ring);
+      this.ghosts = { flat: ghost(this.houses, 8), tower: ghost(this.towers, 4), ring };
+    }
+    const G = this.ghosts;
+    const pos = new V3(), rot = new THREE.Quaternion(), scl = new V3(), tmp = new THREE.Matrix4();
+    const oldF = gone.filter((g) => !g.tower).slice(0, 8), oldT = gone.filter((g) => g.tower).slice(0, 4);
+    const rings = fresh.filter((f) => f.tower || f.delay === 0).slice(0, 24);
+    // New buildings start hidden (scale 0) until their delay has passed.
+    for (const f of fresh) { f.m.decompose(pos, rot, scl); f.mesh.setMatrixAt(f.k, tmp.compose(pos, rot, scl.setScalar(0))); }
+    const ringOpacity = (G.ring.material as THREE.MeshBasicMaterial);
+    const dur = 820;
+    this.tween(dur, (_, raw) => {
+      const ms = raw * dur;
+      for (const f of fresh) {
+        const p = Math.max(0, Math.min(1, (ms / 1000 - f.delay) / (f.tower ? 0.6 : 0.45)));
+        f.m.decompose(pos, rot, scl);
+        if (f.tower) {
+          // Grows from the band: height overshoots, then settles.
+          const y = p === 0 ? 0 : 1 + Math.sin(p * Math.PI) * 0.18 * (1 - p) - Math.pow(1 - p, 3);
+          tmp.compose(pos, rot, scl.set(0.6 + 0.4 * Math.min(1, p * 1.6), Math.max(0.001, y), 0.6 + 0.4 * Math.min(1, p * 1.6)));
+        } else {
+          // Drops from above and lands with a squash.
+          const drop = p < 0.55 ? 0.7 * (1 - (p / 0.55) ** 2) : 0;
+          const squash = p < 0.55 ? 0 : Math.sin(((p - 0.55) / 0.45) * Math.PI) * 0.22 * (1 - p);
+          const s0 = p === 0 ? 0 : Math.min(1, 0.5 + p * 1.2);
+          tmp.compose(pos.clone().setY(pos.y + drop), rot, scl.set(s0 * (1 + squash * 0.6), s0 * (1 - squash), s0 * (1 + squash * 0.6)));
+        }
+        f.mesh.setMatrixAt(f.k, tmp);
+        f.mesh.instanceMatrix.needsUpdate = true;
+      }
+      // Sold or merged buildings.
+      const sink = Math.min(1, ms / 380);
+      const e = sink * sink;
+      G.flat.count = sink < 1 ? oldF.length : 0;
+      G.tower.count = sink < 1 ? oldT.length : 0;
+      oldF.forEach((g, k) => {
+        g.m.decompose(pos, rot, scl);
+        if (g.gather) pos.lerp(g.gather, e);
+        G.flat.setMatrixAt(k, tmp.compose(pos.setY(pos.y - (g.gather ? 0 : e * 0.08)), rot, scl.setScalar(Math.max(0.001, 1 - e))));
+      });
+      oldT.forEach((g, k) => {
+        g.m.decompose(pos, rot, scl);
+        G.tower.setMatrixAt(k, tmp.compose(pos.setY(pos.y - e * 0.12), rot, scl.set(1 - e * 0.5, Math.max(0.001, 1 - e), 1 - e * 0.5)));
+      });
+      G.flat.instanceMatrix.needsUpdate = G.tower.instanceMatrix.needsUpdate = true;
+      // A ring of light spreads from each new building as it lands.
+      const rp = Math.max(0, Math.min(1, (ms - 260) / 520));
+      G.ring.count = rp > 0 && rp < 1 ? rings.length : 0;
+      rings.forEach((f, k) => {
+        f.m.decompose(pos, rot, scl);
+        G.ring.setMatrixAt(k, tmp.compose(pos.setY(0.006), rot, scl.setScalar(0.4 + rp * 2.2)));
+      });
+      ringOpacity.opacity = 0.85 * (1 - rp);
+      G.ring.instanceMatrix.needsUpdate = true;
+    }, ease.linear).then(() => {
+      for (const f of fresh) { f.mesh.setMatrixAt(f.k, f.m); f.mesh.instanceMatrix.needsUpdate = true; }
+      G.flat.count = G.tower.count = G.ring.count = 0;
+      this.shadowsDirty = true;
+      this.invalidate();
+    });
+  }
+
+  /**
+   * Game speed: every game animation (dice, hops, cards, buildings) lasts `pace` times its
+   * normal length; 1 is normal, 0.1 ten times faster. The camera ignores it, since it answers
+   * the player's own hand.
+   */
+  pace = 1;
+
+  /** Runs `fn(easedProgress, rawProgress)` every frame for `dur` ms (scaled by `pace` unless `real`). */
+  tween(dur: number, fn: (k: number, raw: number) => void, e: (t: number) => number = ease.inOut, real = false): Promise<void> {
+    const ms = Math.max(16, real ? dur : dur * this.pace);
+    return new Promise((res) => { this.tweens.add({ t0: performance.now(), dur: ms, fn, e, res }); this.invalidate(); });
   }
 
   /**
@@ -904,7 +1036,7 @@ export class BoardScene {
       tgt.lerpVectors(from.target, goal.target, k);
       this.controls.target.copy(tgt);
       this.applyCam({ target: tgt, r: from.r + (goal.r - from.r) * k, polar: from.polar + (goal.polar - from.polar) * k, az: from.az + dAz * k, sx: from.sx + (goal.sx - from.sx) * k, sy: from.sy + (goal.sy - from.sy) * k });
-    }, e).then(() => { if (gen === this.camGen) this.camAnimating = false; return gen === this.camGen; });
+    }, e, true).then(() => { if (gen === this.camGen) this.camAnimating = false; return gen === this.camGen; });
   }
 
   private setHome(home: boolean) {

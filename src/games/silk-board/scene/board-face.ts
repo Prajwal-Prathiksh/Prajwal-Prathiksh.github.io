@@ -35,6 +35,8 @@ export interface Palette {
    * more than light type on dark, so the day board needs more.
    */
   weight: number;
+  /** The metro lines' strip, the same for every line (a steel rail): light and dark ends of its gradient. */
+  rail: [string, string];
   /** True for the height map: colour bands and strips are left flat (black), only print is raised. */
   relief?: boolean;
 }
@@ -49,6 +51,7 @@ export const DAY: Palette = {
   decks: [['#c9553a', '#8f3320'], ['#4c9d5a', '#2a6b37']], cardPaper: '#fbf3e4', foil: MARIGOLD,
   die: '#fbf5ea', pip: ['#5a3a2a', '#24150e'], pipRed: ['#d4553a', '#8f2a18'],
   weight: 5,
+  rail: ['#b9c0c8', '#6f7882'],
 };
 
 /** The night board: deep slate-blue paper printed in cream and marigold, like the city after dark. */
@@ -61,6 +64,7 @@ export const NIGHT: Palette = {
   decks: [['#8e2f1f', '#4d160c'], ['#25603a', '#0f3320']], cardPaper: '#16120f', foil: '#e8b65a',
   die: '#26211d', pip: ['#f7d796', '#c99a45'], pipRed: ['#ff8a62', '#c2452a'],
   weight: 2,
+  rail: ['#e3e7ec', '#9aa3ad'],
 };
 
 /**
@@ -75,7 +79,7 @@ export const RELIEF: Palette = {
   slotFill: 'rgba(0,0,0,0)', slotStroke: '#aaa', deckInk: ['#fff', '#fff'],
   decks: [['#000', '#000'], ['#000', '#000']], cardPaper: '#000', foil: '#fff',
   die: '#000', pip: ['#fff', '#fff'], pipRed: ['#fff', '#fff'],
-  weight: 4, relief: true,
+  weight: 4, relief: true, rail: ['#000', '#000'],
 };
 
 /** The palette being drawn; icons read it too. */
@@ -289,7 +293,12 @@ function drawSpaceBack(g: G, sp: Space, w: number, h: number) {
       g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(left, top, w, bandH * 0.18);
     }
     g.fillStyle = P.line; g.fillRect(left, top + bandH - 3, w, 6);
-  } else if (sp.kind === 'metro' && !P.relief) { g.fillStyle = sp.line!; g.fillRect(left, top, w, h * STRIP); }
+  } else if (sp.kind === 'metro' && !P.relief) {
+    // One steel rail for every line: each line's colour is on its train icon.
+    const grad = g.createLinearGradient(0, top, 0, top + h * STRIP);
+    grad.addColorStop(0, P.rail[0]); grad.addColorStop(1, P.rail[1]);
+    g.fillStyle = grad; g.fillRect(left, top, w, h * STRIP);
+  }
 }
 
 /** The backdrop of a corner: its colour, and for Majestic the arrow showing which way play goes (it stays put when labels turn). */

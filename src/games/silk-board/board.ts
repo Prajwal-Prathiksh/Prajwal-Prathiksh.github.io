@@ -155,9 +155,12 @@ export const PARK_BONUS = 100;
 export const MORTGAGE_INTEREST = 0.1;
 /** Flats a group may hold per locality before a tower; a tower counts as 5. */
 export const TOWER = 5;
-/** The bank's stock of flats and towers; building stops when they run out. */
+/** The classic bank's stock of flats and towers; building stops when they run out. Setup can change it. */
 export const BANK_FLATS = 32;
 export const BANK_TOWERS = 12;
+/** The most flats and towers the board can ever hold (four flats, or one tower, on every locality). */
+export const MAX_FLATS = 4 * SPACES.filter((s) => s.kind === 'locality').length;
+export const MAX_TOWERS = SPACES.filter((s) => s.kind === 'locality').length;
 
 /** What a card does when drawn. Amounts are lakhs; `to` is a board index. */
 export type CardEffect =

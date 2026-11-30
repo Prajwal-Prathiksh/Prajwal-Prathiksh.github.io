@@ -18,6 +18,7 @@
     "signal:check": "tsc -p worker/tsconfig.json",
     "chowka:smoke": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/smoke.ts",
     "chowka:arena": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/arena.ts",
+    "silk-board:smoke": "node scripts/run-ts-tool.mjs src/games/silk-board/tools/smoke.ts",
     "chowka:train": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/train.ts",
     "four-in-a-row:book": "node scripts/run-ts-tool.mjs src/games/four-in-a-row/tools/book.ts",
     "astro": "astro"
@@ -28,13 +29,17 @@
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",
+    "@fontsource-variable/fraunces": "^5.3.0",
+    "@fontsource-variable/manrope": "^5.3.0",
     "astro": "^7.4.13",
     "jsqr": "^1.4.0",
-    "lean-qr": "^2.7.4"
+    "lean-qr": "^2.7.4",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@cloudflare/workers-types": "^5.20261120.1",
+    "@types/three": "^0.187.0",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.1",
     "typescript": "^6.0.3",

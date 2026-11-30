@@ -1,0 +1,1032 @@
+// Silk Board's 3D table: the board on its marble plinth, the tokens, buildings, owner marks, dice
+// and card decks, the camera, and picking. The page owns the game; it tells the scene what the
+// state looks like (`setBoard`, `place`) and asks it to animate (`hop`, `throwDice`, `drawCard`),
+// awaiting each animation before it moves on.
+//
+// Speed: the scene renders only when something changes (a drag, a tween, a highlight easing);
+// an idle board draws nothing. Shadows are redrawn only on frames where something moved.
+// Buildings, owner marks and card stacks are instanced; tokens are merged per material.
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BANK_FLATS, BANK_TOWERS, KIND, K, TOWER } from '../board';
+import { DAY, FACE_PX, NIGHT, RELIEF, drawBoardFace, drawCardBack, drawDieFace, type Palette } from './board-face';
+import { BOARD, CARD_D, CARD_W, FRAMES, PILES, bandSpot, spaceAt, tokenSpot } from './layout';
+import { buildToken, type TokenId } from './tokens';
+
+const V3 = THREE.Vector3;
+/** Tokens are modelled about 0.5 units long; this sizes them to the spaces (0.82 wide). */
+const TOKEN_SCALE = 1.3;
+const DIE = 0.42;
+
+/** Easing curves, progress 0–1 in and out. */
+export const ease = {
+  inOut: (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+  outQuart: (t: number) => 1 - Math.pow(1 - t, 4),
+  outCubic: (t: number) => 1 - Math.pow(1 - t, 3),
+  linear: (t: number) => t,
+};
+
+interface Tween { t0: number; dur: number; fn: (k: number, raw: number) => void; e: (t: number) => number; res: () => void }
+
+/** A camera pose around `target`: distance, polar and azimuth angles, and a screen offset (fractions of the canvas). */
+interface Pose { target: THREE.Vector3; r: number; polar: number; az: number; sx: number; sy: number }
+
+/** Screen space the page's overlays cover, in CSS pixels; the home view fits the board between them. */
+export interface Insets { top: number; bottom: number }
+
+/** Per-frame cost, for profiling: the last frame and an exponential average, in milliseconds of CPU time. */
+export interface FrameStats {
+  frames: number; lastMs: number; avgMs: number; calls: number; triangles: number;
+  /** The render resolution in device pixels per CSS pixel, as adaptive quality has set it. */
+  pixelRatio: number;
+  /** The display's refresh rate as measured from frame timing (60 until measured). */
+  hz: number;
+}
+
+/** Refresh rates displays commonly run at; a measured frame period snaps to the nearest. */
+const RATES = [30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240];
+/**
+ * Most device pixels a GPU that is not known to be fast starts with: about a 1440 × 900 screen
+ * at 2×. Fast GPUs start at the screen's full resolution. Either way adaptive quality then
+ * follows the frame times.
+ */
+const START_PIXELS = 5.5e6;
+
+/**
+ * GPUs fast enough to draw the table at the screen's full native resolution: every Apple GPU
+ * (iPhone, iPad, Mac; Safari reports "Apple GPU"), discrete NVIDIA and AMD, Intel Arc and Xe
+ * and the integrated graphics of Intel's 2023+ laptop chips, Qualcomm Adreno 7xx and newer, Arm
+ * Immortalis. Matched against WebGL's unmasked renderer string.
+ */
+const FAST_GPU = /apple|nvidia|geforce|quadro|rtx|radeon|\bamd\b|intel.*\b(arc|xe)\b|iris.*xe|intel.*graphics \((arl|mtl|lnl|ptl)\)|adreno.*\b([7-9]\d\d)\b|immortalis/i;
+
+/** The GPU's name as WebGL reports it, or '' when the browser hides it. */
+function gpuName(r: THREE.WebGLRenderer): string {
+  const gl = r.getContext();
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+}
+/** Lowest render scale adaptive quality goes to: a softer picture beats a stuttering one. */
+const MIN_SCALE = 0.75;
+
+interface Piece { holder: THREE.Group; body: THREE.Group; at: number }
+
+/** Creates the scene on `canvas`. Call `ready` before anything else; it draws the board face. */
+export class BoardScene {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly stats: FrameStats = { frames: 0, lastMs: 0, avgMs: 0, calls: 0, triangles: 0, pixelRatio: 1, hz: 60 };
+  /** Milliseconds each part of building the table took, for profiling. */
+  readonly timings: Record<string, number> = {};
+  /** Called when a space is tapped or clicked (not dragged), with the pointer position. */
+  onPick: (i: number, x: number, y: number) => void = () => {};
+  /** Called when the camera leaves or returns to its home view. */
+  onViewChange: (home: boolean) => void = () => {};
+
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(32, 1, 0.5, 400);
+  private controls: OrbitControls;
+  private tweens = new Set<Tween>();
+  private running = false;
+  private shadowsDirty = true;
+  private faceMat: THREE.MeshPhysicalMaterial;
+  private pieces: Piece[] = [];
+  private houses!: THREE.InstancedMesh;
+  private towers!: THREE.InstancedMesh;
+  private marks!: THREE.InstancedMesh;
+  private dice: THREE.Mesh[] = [];
+  private hl: THREE.Mesh;
+  private hlGoal = { x: 0, z: 0, sx: 1, sz: 1, o: 0 };
+  private home!: Pose;
+  private saved: Pose | null = null;
+  private focused = -1;
+  private camGen = 0;
+  private camAnimating = false;
+  private atHome = true;
+  private view = { sx: 0, sy: 0 };
+  private width = 1;
+  private height = 1;
+  private insets: Insets = { top: 64, bottom: 100 };
+  private maxAniso: number;
+  private lastFlats = new Uint8Array(40);
+  private hoverIndex = -1;
+  private pickDown: { x: number; y: number } | null = null;
+  private deckCards: THREE.InstancedMesh[] = [];
+  private flyCard: THREE.Mesh;
+  /** Highest render scale allowed: the screen's native one on a fast GPU (up to 3×), else at most 2×. */
+  private dprCap: number;
+  /** The GPU's name, and whether it is one known to handle full native resolution. */
+  readonly gpu: { name: string; fast: boolean };
+  /** Adaptive quality: frame intervals of the current window, the fastest steady period seen, when resolution last changed. */
+  private q = { samples: [] as number[], period: 1000 / 60, changedAt: 0, lastAt: 0, prevDrawn: false };
+
+  /** True for the night table (the site's dark theme). */
+  private night: boolean;
+
+  /** `night` picks the dark table: black granite and ebony, a slate-blue board, lamplight. */
+  constructor(private canvas: HTMLCanvasElement, night = false) {
+    this.night = night;
+    let t = performance.now();
+    const mark = (name: string) => { const now = performance.now(); this.timings[name] = now - t; t = now; };
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    const name = gpuName(r);
+    this.gpu = { name, fast: FAST_GPU.test(name) };
+    this.dprCap = Math.min(window.devicePixelRatio || 1, this.gpu.fast ? 3 : 2);
+    r.setPixelRatio(this.dprCap);
+    r.setClearColor(0x000000, 0);
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    // Neutral keeps the paper cream and the ink dark; filmic curves grey them and cost text contrast.
+    r.toneMapping = THREE.NeutralToneMapping;
+    r.toneMappingExposure = 1;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.autoUpdate = false;
+    this.maxAniso = r.capabilities.getMaxAnisotropy();
+    mark('renderer');
+
+    const pmrem = new THREE.PMREMGenerator(r);
+    // 128 px is plenty for the soft studio reflections; 256 doubles the time this takes at start.
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 128 }).texture;
+    pmrem.dispose();
+    mark('environment');
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.09, enablePan: false, rotateSpeed: 0.55, zoomSpeed: 0.7, minPolarAngle: 0.12, maxPolarAngle: 1.15 });
+    this.controls.addEventListener('change', () => this.invalidate());
+    this.controls.addEventListener('start', () => this.setHome(false));
+
+    this.addLights();
+    this.addTable();
+    mark('table');
+    // Matte paper with a faint coat: a glossier face throws glare across the names.
+    this.faceMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.66, clearcoat: 0.12, clearcoatRoughness: 0.4, envMapIntensity: 0.25 });
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(BOARD, BOARD).rotateX(-Math.PI / 2), this.faceMat);
+    face.receiveShadow = true;
+    this.scene.add(face);
+    this.addDecks();
+    this.addDice();
+    this.addBuildingsAndMarks();
+    mark('pieces');
+    this.hl = this.addHighlight();
+    this.flyCard = new THREE.Mesh(new RoundedBoxGeometry(CARD_W, 0.014, CARD_D, 1, 0.004), this.deckCards[0].material);
+    this.flyCard.visible = false;
+    this.flyCard.castShadow = true;
+    this.scene.add(this.flyCard);
+
+    this.applyTableTheme();
+    this.bindPointer();
+    new ResizeObserver(() => this.resize()).observe(canvas);
+    this.resize();
+    mark('camera');
+  }
+
+  /** The palette the board, cards and dice are printed in. */
+  private get palette(): Palette { return this.night ? NIGHT : DAY; }
+
+  /**
+   * Switches between the day and night tables: stone, wood, lights, board face, card backs and
+   * dice all change, not just their colours. Redrawing the board face takes about 100 ms.
+   */
+  setTheme(night: boolean) {
+    if (night === this.night) return;
+    this.night = night;
+    this.applyTableTheme();
+    this.drawPrinted();
+    this.shadowsDirty = true;
+    this.invalidate();
+  }
+
+  /** Draws the board face texture (after the page's fonts load) and renders the first frame. */
+  async ready(): Promise<void> {
+    const t0 = performance.now();
+    this.drawPrinted();
+    this.emboss();
+    this.faceMs = performance.now() - t0;
+    // Builds and caches every token's geometry now, in the background build, not at Start.
+    const t1 = performance.now();
+    for (const id of ['auto', 'bike', '800', 'mpv', 'sedan', 'bus'] as TokenId[]) buildToken(id, '#ffffff');
+    this.timings.tokens = performance.now() - t1;
+    this.invalidate();
+  }
+  /**
+   * Compiles the shaders of everything that can appear (including the hidden flying card and
+   * the building materials) so the first animation does not stall while they compile.
+   */
+  async warm() {
+    const hidden = [this.flyCard, this.houses, this.towers, this.marks].filter((o) => !o.visible || (o as THREE.InstancedMesh).count === 0);
+    const counts = hidden.map((o) => (o as THREE.InstancedMesh).count);
+    for (const o of hidden) { o.visible = true; if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).count = 1; }
+    await this.renderer.compileAsync(this.scene, this.camera);
+    hidden.forEach((o, k) => { if (o === this.flyCard) o.visible = false; if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).count = counts[k]; });
+    this.invalidate();
+  }
+  /** Milliseconds the board face took to draw, for profiling. */
+  faceMs = 0;
+
+  // ---------------------------------------------------------------- building the table
+
+  private lights!: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight; rim: THREE.DirectionalLight };
+
+  private addLights() {
+    const hemi = new THREE.HemisphereLight();
+    const sun = new THREE.DirectionalLight();
+    sun.castShadow = true;
+    // Shadow detail follows the screen and the GPU: 4096 keeps token shadows crisp on large,
+    // sharp screens; small screens cannot show more than 2048, and slower GPUs get a quarter of it.
+    const big = Math.min(window.innerWidth, window.innerHeight) > 700;
+    const size = this.gpu.fast ? (big ? 4096 : 2048) : (big ? 2048 : 1024);
+    sun.shadow.mapSize.set(size, size);
+    Object.assign(sun.shadow.camera, { left: -9.5, right: 9.5, top: 9.5, bottom: -9.5, near: 4, far: 40 });
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.025;
+    sun.shadow.radius = 3;
+    const rim = new THREE.DirectionalLight();
+    this.scene.add(hemi, sun, rim);
+    this.lights = { hemi, sun, rim };
+  }
+
+  private noiseTexture(size: number, fn: (u: number, v: number) => [number, number, number], repeat: number) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const g = cv.getContext('2d')!;
+    const img = g.createImageData(size, size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const [r, gg, b] = fn(x / size, y / size);
+      const o = (y * size + x) * 4;
+      img.data[o] = r; img.data[o + 1] = gg; img.data[o + 2] = b; img.data[o + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat, repeat);
+    t.anisotropy = this.maxAniso;
+    return t;
+  }
+
+  /** Materials whose look depends on the theme; `applyTableTheme` sets them. */
+  private mats!: {
+    plinth: THREE.MeshPhysicalMaterial; frame: THREE.MeshPhysicalMaterial; brass: THREE.MeshStandardMaterial;
+    ground: THREE.ShadowMaterial; ao: THREE.MeshBasicMaterial; edge: THREE.MeshStandardMaterial;
+  };
+  /** The stone and wood textures of each table, made when that table is first shown. */
+  private tableTextures = new Map<boolean, { plinth: THREE.Texture; frame: THREE.Texture }>();
+
+  /**
+   * The procedural stone and wood of one table. Day: polished red-oxide floor stone, as in old
+   * Bengaluru houses, framed in honey teak. Night: black granite with silver and gold flecks,
+   * framed in ebony.
+   */
+  private makeTableTextures(night: boolean) {
+    const hash = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+    const vnoise = (x: number, y: number) => {
+      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    };
+    const fbm = (x: number, y: number, oct = 5) => { let s = 0, a = 0.5, f = 1; for (let k = 0; k < oct; k++) { s += a * vnoise(x * f, y * f); a *= 0.5; f *= 2; } return s; };
+    const plinth = night
+      ? this.noiseTexture(512, (u, v) => {
+        const n = fbm(u * 8, v * 8) * 0.5 + fbm(u * 40, v * 40, 2) * 0.5;
+        const h = hash(Math.floor(u * 512), Math.floor(v * 512));
+        if (h > 0.992) return [180, 145, 80];
+        if (h > 0.955) return [92 + n * 60, 92 + n * 60, 98 + n * 60];
+        const k = 18 + n * 22;
+        return [k, k, k + 3];
+      }, 0.16)
+      : this.noiseTexture(256, (u, v) => {
+        const n = fbm(u * 5, v * 5);
+        const cloud = fbm(u * 14 + 3, v * 14, 3);
+        const k = 0.8 + n * 0.3 + (cloud - 0.5) * 0.12;
+        return [128 * k, 38 * k, 27 * k];
+      }, 0.09);
+    const frame = this.noiseTexture(256, (u, v) => {
+      const n = fbm(u * 4, v * 4, 5);
+      const grain = Math.sin((v * 26 + u * 3 + n * 9) * Math.PI) * 0.5 + 0.5;
+      const k = grain * 0.18 + n * 0.3;
+      return night ? [44 - k * 22, 29 - k * 15, 24 - k * 12] : [138 - k * 52, 88 - k * 36, 50 - k * 22];
+    }, 0.12);
+    return { plinth, frame };
+  }
+
+  private addTable() {
+    const roundedRect = (w: number, h: number, r: number) => {
+      const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+      s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+      s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+      s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+      return s;
+    };
+    const slab = (outer: number, r: number, depth: number, bevel: number, hole: number, topY: number) => {
+      const shape = roundedRect(outer, outer, r);
+      if (hole) { const p = new THREE.Path(), h = hole / 2; p.moveTo(-h, -h); p.lineTo(-h, h); p.lineTo(h, h); p.lineTo(h, -h); p.closePath(); shape.holes.push(p); }
+      const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 10 });
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, topY - depth - bevel, 0);
+      return geo;
+    };
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const g = cv.getContext('2d')!;
+    const rg = g.createRadialGradient(64, 64, 20, 64, 64, 64);
+    rg.addColorStop(0, 'rgba(0,0,0,.55)'); rg.addColorStop(0.6, 'rgba(0,0,0,.22)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+    this.mats = {
+      plinth: new THREE.MeshPhysicalMaterial({ clearcoat: 1 }),
+      frame: new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.08 }),
+      brass: new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 1, roughness: 0.28 }),
+      ground: new THREE.ShadowMaterial(),
+      ao: new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, toneMapped: false }),
+      edge: new THREE.MeshStandardMaterial({ roughness: 0.75 }),
+    };
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, cast = true) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = cast;
+      m.receiveShadow = true;
+      this.scene.add(m);
+      return m;
+    };
+    // The plinth is only a little wider than the frame, so the board gets the screen.
+    add(slab(12.3, 0.45, 0.42, 0.13, 0, -0.22), this.mats.plinth);
+    add(slab(11.5, 0.28, 0.3, 0.09, 10.24, 0.1), this.mats.frame);
+    add(slab(10.26, 0.02, 0.06, 0.02, 10.0, 0.025), this.mats.brass, false);
+    const ground = add(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), this.mats.ground, false);
+    ground.position.y = -0.92;
+    const ao = add(new THREE.PlaneGeometry(18, 18).rotateX(-Math.PI / 2), this.mats.ao, false);
+    ao.receiveShadow = false;
+    ao.position.y = -0.915;
+    ao.renderOrder = -1;
+  }
+
+  /** Sets the stone, wood, metal and lights of the current table. */
+  private applyTableTheme() {
+    const n = this.night, m = this.mats, L = this.lights;
+    let tex = this.tableTextures.get(n);
+    if (!tex) { tex = this.makeTableTextures(n); this.tableTextures.set(n, tex); }
+    Object.assign(m.plinth, n
+      ? { map: tex.plinth, roughness: 0.22, clearcoatRoughness: 0.06, envMapIntensity: 0.9 }
+      : { map: tex.plinth, roughness: 0.3, clearcoatRoughness: 0.1, envMapIntensity: 0.6 });
+    Object.assign(m.frame, n
+      ? { map: tex.frame, roughness: 0.32, envMapIntensity: 0.7 }
+      : { map: tex.frame, roughness: 0.42, envMapIntensity: 0.55 });
+    m.brass.envMapIntensity = n ? 1.4 : 1.1;
+    // By day the paper takes almost no reflection: sky glare on cream would wash out the ink.
+    this.faceMat.envMapIntensity = n ? 0.3 : 0.08;
+    this.faceMat.clearcoat = n ? 0.15 : 0.04;
+    this.renderer.toneMappingExposure = n ? 1.05 : 0.86;
+    m.plinth.needsUpdate = m.frame.needsUpdate = true;
+    m.ground.opacity = n ? 0.5 : 0.24;
+    m.ao.opacity = n ? 0.9 : 0.55;
+    m.edge.color.set(n ? 0x2a221c : 0xf3e8d4);
+    // Day: a warm, high sun and a bright sky fill. Night: a warm lamp overhead, a cool moonlit
+    // rim from behind, and little fill, so the board glows out of the dark.
+    L.hemi.color.set(n ? 0x8a9cc4 : 0xfff4e2);
+    L.hemi.groundColor.set(n ? 0x1a120c : 0x8a5236);
+    L.hemi.intensity = n ? 0.45 : 0.8;
+    L.sun.color.set(n ? 0xffd39c : 0xfff1dc);
+    L.sun.intensity = n ? 2.3 : 2.2;
+    L.sun.position.set(n ? -3 : -7, 16, n ? 5 : 9);
+    L.rim.color.set(n ? 0x9db6ff : 0xffd9b0);
+    L.rim.intensity = n ? 1.1 : 0.6;
+    L.rim.position.set(8, 6, -10);
+  }
+
+  /**
+   * Embosses the print of the board and of the card backs: a relief drawing (print white, paper
+   * black) becomes each one's bump map, so light catches the raised edges of letters, icons,
+   * rules and foil. Relief is the same in both themes, so it is drawn once; the board's is half
+   * the face's size, since relief is soft and a full-size map would cost another 64 MB of GPU memory.
+   */
+  private emboss() {
+    const full = drawBoardFace(RELIEF);
+    const half = document.createElement('canvas');
+    half.width = half.height = FACE_PX / 2;
+    half.getContext('2d')!.drawImage(full, 0, 0, half.width, half.height);
+    full.width = full.height = 0;
+    const tex = new THREE.CanvasTexture(half);
+    tex.anisotropy = this.maxAniso;
+    this.faceMat.bumpMap = tex;
+    this.faceMat.bumpScale = 4;
+    this.faceMat.needsUpdate = true;
+    this.deckTops.forEach((m, deck) => {
+      const t = new THREE.CanvasTexture(drawCardBack(deck as 0 | 1, RELIEF));
+      t.anisotropy = this.maxAniso;
+      m.bumpMap = t;
+      m.bumpScale = 3;
+      m.needsUpdate = true;
+    });
+  }
+
+  /** Canvases of the printed things (board face, card backs, die faces), redrawn in place on a theme change. */
+  private printed: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }[] = [];
+
+  /** Draws the board face, both card backs and the six die faces in the current palette. */
+  private drawPrinted() {
+    const pal = this.palette;
+    const draws: ((into?: HTMLCanvasElement) => HTMLCanvasElement)[] = [
+      (into) => drawBoardFace(pal, into),
+      (into) => drawCardBack(0, pal, into),
+      (into) => drawCardBack(1, pal, into),
+      ...BoardScene.DIE_ORDER.map((v) => (into?: HTMLCanvasElement) => drawDieFace(v, pal, into)),
+    ];
+    const targets: THREE.MeshStandardMaterial[] = [this.faceMat, ...this.deckTops, ...this.dieMats];
+    draws.forEach((draw, k) => {
+      let p = this.printed[k];
+      if (p) { draw(p.canvas); p.tex.needsUpdate = true; return; }
+      const canvas = draw();
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = this.maxAniso;
+      p = this.printed[k] = { canvas, tex };
+      targets[k].map = tex;
+      targets[k].needsUpdate = true;
+    });
+  }
+
+  /** The printed tops of the two decks, and the six die faces; their maps are drawn by `drawPrinted`. */
+  private deckTops: THREE.MeshPhysicalMaterial[] = [];
+  private dieMats: THREE.MeshPhysicalMaterial[] = [];
+
+  private addDecks() {
+    const edge = this.mats.edge;
+    const n = 16, th = 0.0135;
+    const geo = new RoundedBoxGeometry(CARD_W, th, CARD_D, 1, 0.004);
+    PILES.forEach((pile, deck) => {
+      const top = new THREE.MeshPhysicalMaterial({ roughness: 0.35, clearcoat: 0.5, clearcoatRoughness: 0.2, envMapIntensity: 0.5 });
+      this.deckTops.push(top);
+      const mesh = new THREE.InstancedMesh(geo, [edge, edge, top, edge, edge, edge], n);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
+      for (let k = 0; k < n; k++) {
+        const j = Math.sin(k * 12.9898 + deck * 78.233) * 0.5;
+        const yaw = pile.yaw + j * 0.05 * (k === n - 1 ? 0.6 : 1);
+        m4.compose(new V3(pile.x + j * 0.02, th / 2 + k * th * 1.02, pile.z + Math.cos(k * 4.1 + deck) * 0.01), q.setFromAxisAngle(new V3(0, 1, 0), yaw), new V3(1, 1, 1));
+        mesh.setMatrixAt(k, m4);
+      }
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this.deckCards.push(mesh);
+    });
+  }
+
+  /** Face values in BoxGeometry material order (+x, −x, +y, −y, +z, −z); opposite faces add up to 7. */
+  private static DIE_ORDER = [3, 4, 1, 6, 2, 5];
+  private static DIE_NORMAL: Record<number, THREE.Vector3> = { 3: new V3(1, 0, 0), 4: new V3(-1, 0, 0), 1: new V3(0, 1, 0), 6: new V3(0, -1, 0), 2: new V3(0, 0, 1), 5: new V3(0, 0, -1) };
+  private static dieRest(v: number, yaw: number) {
+    const align = new THREE.Quaternion().setFromUnitVectors(BoardScene.DIE_NORMAL[v], new V3(0, 1, 0));
+    return new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), yaw).multiply(align);
+  }
+
+  private addDice() {
+    const mats = this.dieMats = BoardScene.DIE_ORDER.map(() => new THREE.MeshPhysicalMaterial({ roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.8 }));
+    const geo = new RoundedBoxGeometry(DIE, DIE, DIE, 4, 0.075);
+    for (let k = 0; k < 2; k++) {
+      const m = new THREE.Mesh(geo, mats);
+      m.castShadow = m.receiveShadow = true;
+      m.position.set(k ? 0.45 : -0.4, DIE / 2, k ? 0.72 : 0.5);
+      m.quaternion.copy(BoardScene.dieRest(k ? 5 : 3, k ? -0.5 : 0.35));
+      this.scene.add(m);
+      this.dice.push(m);
+    }
+  }
+
+  private addBuildingsAndMarks() {
+    const flat = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; n.clearGroups(); return n; };
+    const box = new THREE.BoxGeometry(0.15, 0.11, 0.15).translate(0, 0.055, 0);
+    const rr0 = 0.098;
+    const roof = new THREE.CylinderGeometry(rr0, rr0, 0.16, 3).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).scale(1, 0.8, 1).translate(0, 0.11 + rr0 * 0.4, 0);
+    const houseGeo = mergeGeometries([flat(box), flat(roof)]);
+    houseGeo.computeVertexNormals();
+    const tBox = new THREE.BoxGeometry(0.22, 0.36, 0.22).translate(0, 0.18, 0);
+    const tRoof = new THREE.CylinderGeometry(0.14, 0.14, 0.23, 3).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).scale(1, 0.75, 1).translate(0, 0.36 + 0.14 * 0.38, 0);
+    const towerGeo = mergeGeometries([flat(tBox), flat(tRoof)]);
+    towerGeo.computeVertexNormals();
+    // Sized to the bank: there are never more flats or towers on the board than these.
+    this.houses = new THREE.InstancedMesh(houseGeo, new THREE.MeshPhysicalMaterial({ color: 0x23843f, roughness: 0.35, clearcoat: 0.6, envMapIntensity: 0.4 }), BANK_FLATS);
+    this.towers = new THREE.InstancedMesh(towerGeo, new THREE.MeshPhysicalMaterial({ color: 0xc0322a, roughness: 0.35, clearcoat: 0.6, envMapIntensity: 0.4 }), BANK_TOWERS);
+    // An owner's mark: an enamel strip in their colour along the space's outer edge.
+    this.marks = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 0.02, 1, 1, 0.008), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, clearcoat: 1, envMapIntensity: 0.6 }), 40);
+    // Per-strip colours exist from the start: adding them later changes the shader, and the
+    // recompile would stall the frame of the first purchase.
+    for (let k = 0; k < 40; k++) this.marks.setColorAt(k, new THREE.Color(0xffffff));
+    for (const m of [this.houses, this.towers, this.marks]) { m.count = 0; m.castShadow = m.receiveShadow = true; this.scene.add(m); }
+    this.marks.castShadow = false;
+  }
+
+  private addHighlight() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    const g = cv.getContext('2d')!;
+    g.fillStyle = 'rgba(255,196,80,.18)'; g.beginPath(); g.roundRect(10, 10, 236, 236, 26); g.fill();
+    g.shadowColor = 'rgba(255,170,40,1)'; g.shadowBlur = 16;
+    g.strokeStyle = 'rgba(255,176,40,1)'; g.lineWidth = 9; g.beginPath(); g.roundRect(14, 14, 228, 228, 24); g.stroke();
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    const hl = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    hl.position.y = 0.004;
+    hl.renderOrder = 2;
+    hl.visible = false;
+    this.scene.add(hl);
+    return hl;
+  }
+
+  // ---------------------------------------------------------------- state from the page
+
+  /** Puts one token per player on the board, in the players' colours. */
+  setPlayers(tokens: string[], colours: string[]) {
+    for (const p of this.pieces) this.scene.remove(p.holder);
+    this.pieces = tokens.map((t, k) => {
+      const token = buildToken(t as TokenId, colours[k]);
+      token.scale.setScalar(TOKEN_SCALE);
+      const body = new THREE.Group();
+      body.add(token);
+      const holder = new THREE.Group();
+      holder.add(body);
+      this.scene.add(holder);
+      return { holder, body, at: 0 };
+    });
+    this.shadowsDirty = true;
+    this.invalidate();
+  }
+
+  /** Snaps every token to its space (players out of the game are hidden). */
+  place(pos: ArrayLike<number>, out: ArrayLike<number>) {
+    const groups = new Map<number, number[]>();
+    this.pieces.forEach((p, k) => {
+      p.at = pos[k];
+      p.holder.visible = !out[k];
+      if (out[k]) return;
+      const list = groups.get(p.at) ?? [];
+      list.push(k);
+      groups.set(p.at, list);
+    });
+    for (const [i, list] of groups) list.forEach((k, slot) => {
+      const [x, z, sc] = tokenSpot(i, slot, list.length);
+      const h = this.pieces[k].holder;
+      h.position.set(x, 0, z);
+      h.scale.setScalar(sc);
+      h.rotation.y = FRAMES[i].yaw;
+    });
+    this.shadowsDirty = true;
+    this.invalidate();
+  }
+
+  /**
+   * Shows who owns what and what is built: owner strips (dimmed when mortgaged), flats and towers.
+   * Newly built flats and towers drop onto their band.
+   */
+  setBoard(owner: Int8Array, flats: Uint8Array, mortgaged: Uint8Array, colours: string[]) {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new V3(0, 1, 0), col = new THREE.Color();
+    let n = 0;
+    for (let i = 0; i < 40; i++) {
+      if (owner[i] < 0) continue;
+      const f = FRAMES[i];
+      const along = f.nx === 0 ? f.sx : f.sz;
+      const edge = (f.nx === 0 ? f.sz : f.sx) / 2 - 0.1;
+      m4.compose(new V3(f.x + f.nx * edge, 0.014, f.z + f.nz * edge), q.setFromAxisAngle(up, Math.atan2(f.nx, f.nz)), new V3(along * 0.9, 1.4, 0.16));
+      this.marks.setMatrixAt(n, m4);
+      col.set(colours[owner[i]]);
+      if (mortgaged[i]) col.lerp(new THREE.Color(0x8a8070), 0.7);
+      this.marks.setColorAt(n, col);
+      n++;
+    }
+    this.marks.count = n;
+    this.marks.instanceMatrix.needsUpdate = true;
+    if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true;
+
+    const fresh: { mesh: THREE.InstancedMesh; k: number; m: THREE.Matrix4 }[] = [];
+    let h = 0, t = 0;
+    for (let i = 0; i < 40; i++) {
+      const f = flats[i];
+      if (!f || KIND[i] !== K.locality) continue;
+      const b = bandSpot(i);
+      const grew = f > this.lastFlats[i] || (f === TOWER && this.lastFlats[i] !== TOWER);
+      if (f === TOWER) {
+        m4.compose(new V3(b.x, 0.002, b.z), q.setFromAxisAngle(up, b.yaw), new V3(1, 1, 1));
+        this.towers.setMatrixAt(t, m4);
+        if (grew) fresh.push({ mesh: this.towers, k: t, m: m4.clone() });
+        t++;
+      } else for (let k = 0; k < f; k++) {
+        const off = (k - (f - 1) / 2) * 0.19;
+        m4.compose(new V3(b.x + b.tx * off, 0.002, b.z + b.tz * off), q.setFromAxisAngle(up, b.yaw), new V3(1, 1, 1));
+        this.houses.setMatrixAt(h, m4);
+        if (grew && k >= this.lastFlats[i]) fresh.push({ mesh: this.houses, k: h, m: m4.clone() });
+        h++;
+      }
+    }
+    this.houses.count = h;
+    this.towers.count = t;
+    this.houses.instanceMatrix.needsUpdate = this.towers.instanceMatrix.needsUpdate = true;
+    this.lastFlats.set(flats);
+    if (fresh.length) {
+      const pos = new V3(), rot = new THREE.Quaternion(), scl = new V3(), tmp = new THREE.Matrix4();
+      this.tween(520, (_, p) => {
+        // Drops from above with a small bounce on landing.
+        const y = p < 0.6 ? 0.9 * (1 - (p / 0.6) ** 2) : 0.06 * Math.sin(((p - 0.6) / 0.4) * Math.PI);
+        const s = Math.min(1, 0.4 + p * 1.5);
+        for (const f of fresh) {
+          f.m.decompose(pos, rot, scl);
+          tmp.compose(pos.clone().setY(pos.y + y), rot, scl.setScalar(s));
+          f.mesh.setMatrixAt(f.k, tmp);
+          f.mesh.instanceMatrix.needsUpdate = true;
+        }
+      }, ease.linear);
+    }
+    this.shadowsDirty = true;
+    this.invalidate();
+  }
+
+  // ---------------------------------------------------------------- animations
+
+  /** Runs `fn(easedProgress, rawProgress)` every frame for `dur` ms. */
+  tween(dur: number, fn: (k: number, raw: number) => void, e: (t: number) => number = ease.inOut): Promise<void> {
+    return new Promise((res) => { this.tweens.add({ t0: performance.now(), dur, fn, e, res }); this.invalidate(); });
+  }
+
+  /**
+   * Moves `player` forward one space at a time to `to`, hopping, and turning at the corners.
+   * `others` is how many tokens already stand on `to`, so it lands beside them.
+   * @param speed - 1 normal; larger is faster (computer turns use 1.4).
+   */
+  async hop(player: number, to: number, others: number, speed = 1) {
+    const p = this.pieces[player];
+    const steps = (to - p.at + 40) % 40;
+    for (let s = 1; s <= steps; s++) {
+      const i = (p.at + 1) % 40;
+      const final = s === steps;
+      const from = p.holder.position.clone();
+      const [x, z, sc] = tokenSpot(i, final ? others : 0, final ? others + 1 : 1);
+      const s0 = p.holder.scale.x;
+      const yaw0 = p.holder.rotation.y;
+      const dir = Math.atan2(-(z - from.z), x - from.x);
+      const dYaw = wrap(dir - yaw0);
+      if (!final) this.highlight(i);
+      await this.tween((final ? 330 : 240) / speed, (k, raw) => {
+        p.holder.position.set(from.x + (x - from.x) * k, 4 * (final ? 0.42 : 0.3) * raw * (1 - raw), from.z + (z - from.z) * k);
+        p.holder.scale.setScalar(s0 + (sc - s0) * k);
+        p.holder.rotation.y = yaw0 + dYaw * Math.min(1, raw * 2.2);
+      });
+      p.holder.position.y = 0;
+      p.at = i;
+      const sq = this.squash(p.body, final ? 0.2 : 0.09, final ? 520 : 200 / speed);
+      if (final) {
+        this.highlight(i, true);
+        await sq;
+        await this.tween(380 / speed, (k) => { p.holder.rotation.y = dir + wrap(FRAMES[i].yaw - dir) * k; }, ease.outCubic);
+      }
+    }
+  }
+
+  /** Lifts `player` in an arc straight to space `to` (sent to Silk Board, or a card's move backwards). */
+  async jump(player: number, to: number, others: number) {
+    const p = this.pieces[player];
+    const from = p.holder.position.clone();
+    const [x, z, sc] = tokenSpot(to, others, others + 1);
+    const s0 = p.holder.scale.x;
+    const yaw0 = p.holder.rotation.y, dYaw = wrap(FRAMES[to].yaw - yaw0);
+    const height = 0.6 + Math.hypot(x - from.x, z - from.z) * 0.12;
+    await this.tween(820, (k, raw) => {
+      p.holder.position.set(from.x + (x - from.x) * k, 4 * height * raw * (1 - raw), from.z + (z - from.z) * k);
+      p.holder.scale.setScalar(s0 + (sc - s0) * k);
+      p.holder.rotation.y = yaw0 + dYaw * k;
+    });
+    p.holder.position.y = 0;
+    p.at = to;
+    await this.squash(p.body, 0.22, 520);
+  }
+
+  private squash(body: THREE.Object3D, amount: number, dur: number) {
+    return this.tween(dur, (_, p) => {
+      // A damped oscillation: compresses on contact, overshoots once, then settles.
+      const s = amount * Math.exp(-p * 5) * Math.cos(p * Math.PI * 2.2);
+      body.scale.set(1 + s * 0.6, 1 - s, 1 + s * 0.6);
+    }, ease.linear);
+  }
+
+  /** Throws both dice from the near edge; they tumble, bounce and settle showing `values`. */
+  throwDice(values: [number, number]): Promise<void> {
+    const lands = [new V3(-0.42 + (Math.random() - 0.5) * 0.3, 0, 0.45 + Math.random() * 0.25), new V3(0.42 + (Math.random() - 0.5) * 0.3, 0, 0.62 + Math.random() * 0.25)];
+    const hops = [[0, 0.42, 1], [0.42, 0.68, 0.34], [0.68, 0.84, 0.11], [0.84, 0.93, 0.035]];
+    const slack = Math.sqrt(3) * DIE / 2 - DIE / 2;
+    return Promise.all(this.dice.map((d, k) => {
+      const start = new V3(-1.8 + k * 0.5, 2.6 + k * 0.2, 4.6);
+      const qf = BoardScene.dieRest(values[k], Math.random() * Math.PI * 2);
+      const axis = new V3(Math.random() - 0.5, Math.random() * 0.4, Math.random() - 0.5).normalize();
+      const spin = Math.PI * (5 + Math.random() * 2);
+      const qa = new THREE.Quaternion();
+      return this.tween(1250 + k * 90, (_, p) => {
+        const h = ease.outCubic(Math.min(1, p * 1.15));
+        d.position.x = start.x + (lands[k].x - start.x) * h;
+        d.position.z = start.z + (lands[k].z - start.z) * h;
+        let y = 0;
+        for (const [a, b, amp] of hops) if (p >= a && p < b) {
+          const u = (p - a) / (b - a);
+          y = a === 0 ? start.y * (1 - u * u) : amp * 4 * u * (1 - u);
+        }
+        const r = ease.outQuart(p);
+        d.quaternion.copy(qa.setFromAxisAngle(axis, spin * (1 - r)).multiply(qf));
+        d.position.y = DIE / 2 + y + slack * Math.min(1, (1 - r) * 3);
+      }, ease.linear);
+    })).then(() => {});
+  }
+
+  /**
+   * The top card of `deck` lifts off its pile and turns over towards the camera. Resolves with
+   * the card's position on screen, where the page shows its text.
+   */
+  async drawCard(deck: 0 | 1): Promise<{ x: number; y: number }> {
+    const pile = PILES[deck];
+    const c = this.flyCard;
+    c.material = this.deckCards[deck].material;
+    c.visible = true;
+    const from = new V3(pile.x, 0.24, pile.z);
+    const to = new V3(pile.x * 0.4, 1.6, pile.z + 0.8);
+    await this.tween(520, (k) => {
+      c.position.lerpVectors(from, to, k);
+      c.rotation.set(-k * 1.1, pile.yaw * (1 - k), Math.PI * k);
+      c.scale.setScalar(1 + k * 0.25);
+    }, ease.outCubic);
+    const v = to.clone().project(this.camera);
+    c.visible = false;
+    this.invalidate();
+    return { x: (v.x + 1) / 2 * this.width, y: (1 - v.y) / 2 * this.height };
+  }
+
+  /** Outlines space `i` in gold (strong when it is the focus of attention); -1 clears. */
+  highlight(i: number, strong = false) {
+    if (i < 0) { this.hlGoal.o = 0; this.invalidate(); return; }
+    const f = FRAMES[i];
+    if (this.hlGoal.o < 0.05) { this.hl.position.x = f.x; this.hl.position.z = f.z; this.hl.scale.set(f.sx, 1, f.sz); }
+    Object.assign(this.hlGoal, { x: f.x, z: f.z, sx: f.sx, sz: f.sz, o: strong ? 1 : 0.85 });
+    this.invalidate();
+  }
+
+  // ---------------------------------------------------------------- camera
+
+  /** Sets the overlays' footprint; the home view keeps the board between them. */
+  setInsets(insets: Insets) {
+    this.insets = insets;
+    this.resize();
+  }
+
+  private isPhone() { return this.width / this.height < 0.8 || this.width < 700; }
+
+  /** The closest home pose at which the whole table fits between the overlays. */
+  private homePose(): Pose {
+    const w = this.width, h = this.height, phone = this.isPhone();
+    this.camera.fov = phone ? 38 : 30;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    // A steeper view than a seated player's: names face the camera more and stay readable.
+    const polar = phone ? 0.5 : 0.72, target = new V3(0, -0.3, 0);
+    const mx = phone ? 0.035 : 0.08;
+    const avail = (h - this.insets.top - this.insets.bottom) / h;
+    const cam = new THREE.PerspectiveCamera(this.camera.fov, w / h, 0.5, 400);
+    const e = phone ? 5.85 : 6.3;
+    const pts: THREE.Vector3[] = [];
+    for (const x of [-e, e]) for (const z of [-e, e]) for (const y of [-0.9, 0.2]) pts.push(new V3(x, y, z));
+    if (phone) pts.push(new V3(0, -0.9, 6.7), new V3(0, -0.9, -6.7));
+    const v = new V3();
+    const box = (r: number) => {
+      cam.position.setFromSpherical(new THREE.Spherical(r, polar, 0)).add(target);
+      cam.lookAt(target);
+      cam.updateMatrixWorld();
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (const p of pts) { v.copy(p).project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      return { x0, x1, y0, y1 };
+    };
+    let lo = 4, hi = 300;
+    for (let k = 0; k < 32; k++) {
+      const mid = (lo + hi) / 2, b = box(mid);
+      if (Math.max(-b.x0, b.x1) <= 1 - mx && (b.y1 - b.y0) / 2 <= avail * 0.97) hi = mid; else lo = mid;
+    }
+    const b = box(hi);
+    const cy = (1 - (b.y0 + b.y1) / 2) / 2 * h, want = this.insets.top + (h - this.insets.top - this.insets.bottom) / 2;
+    return { target, r: hi, polar, az: 0, sx: 0, sy: (cy - want) / h };
+  }
+
+  private readCam(): Pose {
+    const s = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
+    return { target: this.controls.target.clone(), r: s.radius, polar: s.phi, az: s.theta, sx: this.view.sx, sy: this.view.sy };
+  }
+
+  private applyCam(st: Pose) {
+    this.camera.position.setFromSpherical(new THREE.Spherical(st.r, st.polar, st.az)).add(st.target);
+    this.camera.lookAt(st.target);
+    this.view.sx = st.sx;
+    this.view.sy = st.sy;
+    if (st.sx || st.sy) this.camera.setViewOffset(this.width, this.height, st.sx * this.width, st.sy * this.height, this.width, this.height);
+    else this.camera.clearViewOffset();
+  }
+
+  private animateCam(goal: Pose, dur: number, e = ease.outQuart): Promise<boolean> {
+    const from = this.readCam(), gen = ++this.camGen;
+    this.camAnimating = true;
+    const dAz = wrap(goal.az - from.az);
+    const tgt = new V3();
+    return this.tween(dur, (k) => {
+      if (gen !== this.camGen) return;
+      tgt.lerpVectors(from.target, goal.target, k);
+      this.controls.target.copy(tgt);
+      this.applyCam({ target: tgt, r: from.r + (goal.r - from.r) * k, polar: from.polar + (goal.polar - from.polar) * k, az: from.az + dAz * k, sx: from.sx + (goal.sx - from.sx) * k, sy: from.sy + (goal.sy - from.sy) * k });
+    }, e).then(() => { if (gen === this.camGen) this.camAnimating = false; return gen === this.camGen; });
+  }
+
+  private setHome(home: boolean) {
+    if (home === this.atHome) return;
+    this.atHome = home;
+    this.onViewChange(home);
+  }
+
+  /** Swings the camera to face space `i` up close, leaving room for the page's card beside it. */
+  focus(i: number) {
+    if (this.focused < 0) this.saved = this.readCam();
+    this.focused = i;
+    this.controls.enabled = false;
+    this.highlight(i, true);
+    const f = FRAMES[i], phone = this.isPhone();
+    this.animateCam({ target: new V3(f.x * 0.94, 0.05, f.z * 0.94), r: this.home.r * (phone ? 0.42 : 0.5), polar: phone ? 0.62 : 0.74, az: f.az, sx: phone ? 0 : 0.16, sy: phone ? 0.17 : 0 }, 900);
+  }
+
+  /** Returns from `focus` to where the camera was before it. */
+  unfocus() {
+    if (this.focused < 0) return;
+    this.focused = -1;
+    this.highlight(this.hoverIndex);
+    const back = this.saved ?? this.home;
+    this.saved = null;
+    this.animateCam(back, 750, ease.inOut).then((mine) => { if (mine) { this.controls.enabled = true; this.controls.update(); } });
+  }
+
+  /** Eases the camera back to the home view. */
+  resetView() {
+    this.focused = -1;
+    this.saved = null;
+    this.animateCam(this.home, 700, ease.inOut).then((mine) => { if (mine) { this.controls.enabled = true; this.controls.update(); this.setHome(true); } });
+  }
+
+  /** Where space `i` (or a deck's pile, with `pile`) is on screen, in CSS pixels. */
+  screenOf(i: number, pile = false): { x: number; y: number } {
+    const p = pile ? PILES[i] : FRAMES[i];
+    const v = new V3(p.x, 0, p.z).project(this.camera);
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left + (v.x + 1) / 2 * this.width, y: r.top + (1 - v.y) / 2 * this.height };
+  }
+
+  private resize() {
+    const r = this.canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    this.width = r.width;
+    this.height = r.height;
+    if (!this.stats.frames && !this.gpu.fast) this.renderer.setPixelRatio(Math.max(1, Math.min(this.dprCap, Math.sqrt(START_PIXELS / (r.width * r.height)))));
+    this.renderer.setSize(r.width, r.height, false);
+    this.camera.aspect = r.width / r.height;
+    this.home = this.homePose();
+    this.controls.minDistance = this.home.r * 0.42;
+    this.controls.maxDistance = this.home.r * 1.3;
+    if (this.atHome && this.focused < 0) { this.applyCam(this.home); this.controls.target.copy(this.home.target); this.controls.update(); }
+    this.camera.updateProjectionMatrix();
+    this.invalidate();
+  }
+
+  // ---------------------------------------------------------------- input
+
+  private ray = new THREE.Raycaster();
+  private plane = new THREE.Plane(new V3(0, 1, 0), 0);
+
+  /** The space under client point (x, y), or -1. A ray–plane test: no meshes are traversed. */
+  pick(x: number, y: number): number {
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), this.camera);
+    const hit = new V3();
+    if (!this.ray.ray.intersectPlane(this.plane, hit)) return -1;
+    return spaceAt(hit.x, hit.z);
+  }
+
+  private bindPointer() {
+    const c = this.canvas;
+    c.addEventListener('pointerdown', (e) => { this.pickDown = { x: e.clientX, y: e.clientY }; });
+    c.addEventListener('pointerup', (e) => {
+      const d = this.pickDown;
+      this.pickDown = null;
+      c.classList.remove('grabbing');
+      if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
+      this.onPick(this.pick(e.clientX, e.clientY), e.clientX, e.clientY);
+    });
+    c.addEventListener('pointermove', (e) => {
+      if (this.pickDown && Math.hypot(e.clientX - this.pickDown.x, e.clientY - this.pickDown.y) > 6) c.classList.add('grabbing');
+      if (this.focused >= 0 || e.pointerType !== 'mouse' || e.buttons) return;
+      const i = this.pick(e.clientX, e.clientY);
+      if (i !== this.hoverIndex) { this.hoverIndex = i; this.highlight(i); c.classList.toggle('pointer', i >= 0); }
+    });
+    c.addEventListener('pointerleave', () => { if (this.focused < 0) { this.hoverIndex = -1; this.highlight(-1); } });
+  }
+
+  // ---------------------------------------------------------------- frames
+
+  /** Asks for a frame; frames keep coming only while something is moving. */
+  invalidate() {
+    if (this.running) return;
+    this.running = true;
+    requestAnimationFrame(this.tick);
+  }
+
+  private last = performance.now();
+
+  private tick = (now: number) => {
+    const t0 = performance.now();
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    let moving = this.tweens.size > 0;
+    for (const tw of this.tweens) {
+      const p = Math.min(1, (now - tw.t0) / tw.dur);
+      tw.fn(tw.e(p), p);
+      if (p >= 1) { this.tweens.delete(tw); tw.res(); }
+    }
+    // Damping keeps the camera gliding after a drag; update() reports whether it moved.
+    if (!this.camAnimating && this.controls.enabled && this.controls.update()) moving = true;
+    const g = this.hlGoal, hl = this.hl;
+    const k = 1 - Math.exp(-dt * 22);
+    hl.position.x += (g.x - hl.position.x) * k;
+    hl.position.z += (g.z - hl.position.z) * k;
+    hl.scale.x += (g.sx - hl.scale.x) * k;
+    hl.scale.z += (g.sz - hl.scale.z) * k;
+    const mat = hl.material as THREE.MeshBasicMaterial;
+    mat.opacity += (g.o - mat.opacity) * (1 - Math.exp(-dt * 14));
+    hl.visible = mat.opacity > 0.01;
+    if (Math.abs(g.o - mat.opacity) > 0.005 || Math.abs(g.x - hl.position.x) > 0.002 || Math.abs(g.z - hl.position.z) > 0.002) moving = true;
+
+    if (moving || this.shadowsDirty) this.renderer.shadowMap.needsUpdate = true;
+    this.shadowsDirty = false;
+    this.renderer.render(this.scene, this.camera);
+
+    // Frame intervals only count between consecutive drawn frames: a gap after idling is not a slow frame.
+    if (this.q.prevDrawn) this.adapt(now - this.q.lastAt, now);
+    this.q.lastAt = now;
+    this.q.prevDrawn = moving;
+
+    const ms = performance.now() - t0;
+    const s = this.stats;
+    s.frames++;
+    s.lastMs = ms;
+    s.avgMs = s.avgMs ? s.avgMs * 0.92 + ms * 0.08 : ms;
+    s.calls = this.renderer.info.render.calls;
+    s.triangles = this.renderer.info.render.triangles;
+    s.pixelRatio = this.renderer.getPixelRatio();
+    if (moving) requestAnimationFrame(this.tick);
+    else this.running = false;
+  };
+
+  /**
+   * Adaptive quality. Learns the display's refresh period from the steadiest frame pace, then
+   * keeps frames inside it by lowering the render resolution when frames run late and raising it
+   * when there is room. A slightly late pace steps down by 0.25×; a far slower one drops in
+   * proportion to the pixels it can afford. Changes are at least 1.2 s apart (3 s going up), so
+   * the picture never flickers between sizes.
+   */
+  private adapt(interval: number, now: number) {
+    const q = this.q;
+    q.samples.push(interval);
+    // Slow frames decide sooner: waiting for 24 of them on a struggling device would take seconds.
+    if (q.samples.length < (interval > 50 ? 6 : 24)) return;
+    const sorted = q.samples.sort((a, b) => a - b);
+    const median = sorted[sorted.length >> 1], p90 = sorted[Math.floor(sorted.length * 0.9)];
+    q.samples = [];
+    // Frames cannot come faster than the display refreshes, so a steady pace above 60 Hz reveals
+    // a faster display. Rates below 60 are never inferred: a slow device would look like one.
+    const hz = RATES.reduce((best, r) => (Math.abs(1000 / r - median) < Math.abs(1000 / best - median) ? r : best), 60);
+    if (hz > 60 && 1000 / hz < q.period * 0.97) { q.period = 1000 / hz; this.stats.hz = hz; }
+    const dpr = this.renderer.getPixelRatio();
+    let next = dpr;
+    if (median > q.period * 1.35 && dpr > MIN_SCALE && now - q.changedAt > 1200) {
+      // Pixel cost scales with the square of the ratio: aim for the period with a little room.
+      const fit = dpr * Math.sqrt((q.period * 0.9) / median);
+      next = Math.max(MIN_SCALE, Math.min(dpr - 0.25, Math.round(fit * 4) / 4));
+    } else if (p90 < q.period * 1.08 && dpr < this.dprCap && now - q.changedAt > 3000) next = Math.min(this.dprCap, dpr + 0.25);
+    if (next !== dpr) {
+      q.changedAt = now;
+      this.renderer.setPixelRatio(next);
+      this.renderer.setSize(this.width, this.height, false);
+    }
+  }
+
+  /** Frees the GPU resources; the scene cannot be used afterwards. */
+  dispose() {
+    this.tweens.clear();
+    this.controls.dispose();
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+      for (const mat of mats) { for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose(); mat.dispose(); }
+    });
+    this.renderer.dispose();
+  }
+}
+
+/** An angle wrapped to (−π, π]. */
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

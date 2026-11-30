@@ -1,0 +1,1084 @@
+---
+// Silk Board, the Bengaluru property-trading game. The setup screen (seats, tokens, game length,
+// Cubbon Park rule) is an ordinary page; the game is a full-screen 3D table (scene/scene.ts) with
+// glass overlays: the bar of players, prompts and actions at the bottom, a drawer with the current
+// player's properties and the log, the card of a space the player tapped, and drawn Kismat and
+// Lottery cards. Rules live in rules.ts and the board's data in board.ts; the script below only
+// shows the state and turns clicks into actions.
+import Base from '../../layouts/Base.astro';
+import { money } from './board';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/fraunces';
+---
+
+<Base wide title="Silk Board" description="Silk Board: buy, build and trade your way across Bengaluru, from Kengeri to Indiranagar, on a 3D board. Play against the computer or friends.">
+  <p class="back"><a href="/playroom/">← Playroom</a></p>
+  <h1>Silk Board</h1>
+  <p class="muted intro">Buy, build and trade your way across Bengaluru, from Kengeri to Indiranagar. Mind the traffic.</p>
+
+  <form id="setup" class="setup">
+    <section class="setup-block">
+      <h2>Players</h2>
+      <div id="seats" class="seats"></div>
+      <p id="seat-note" class="muted small"></p>
+    </section>
+    <div class="setup-split">
+      <section class="setup-block">
+        <h2>Game length</h2>
+        <div class="segmented" role="radiogroup" aria-label="Game length">
+          <label><input type="radio" name="end" value="last" checked /><span>Last one standing</span></label>
+          <label><input type="radio" name="end" value="time" /><span>Time limit</span></label>
+        </div>
+        <label class="minutes" id="minutes-row" hidden>Minutes
+          <select name="minutes"><option>30</option><option selected>45</option><option>60</option><option>90</option></select>
+        </label>
+        <p class="muted small">With a time limit, the richest player when time runs out wins: cash, plus property and buildings at what they would fetch.</p>
+      </section>
+      <section class="setup-block">
+        <h2>Cubbon Park</h2>
+        <div class="segmented stack" role="radiogroup" aria-label="Cubbon Park rule">
+          <label><input type="radio" name="park" value="none" checked /><span>Just a park</span></label>
+          <label><input type="radio" name="park" value="pot" /><span>Collects taxes and fines</span></label>
+          <label><input type="radio" name="park" value="bonus" /><span>Pays {money(100)}</span></label>
+        </div>
+        <p class="muted small">"Collects" puts every tax, fine and repair bill in a pot for whoever next relaxes in the park.</p>
+      </section>
+    </div>
+    <button class="btn primary start-btn" id="start" type="submit">Start game</button>
+  </form>
+
+  <div id="game" class="game" hidden>
+    <canvas id="scene" class="scene" tabindex="-1" aria-label="The board. Tap a space to see its card."></canvas>
+    <p class="loading" id="loading">Setting up the board…</p>
+
+    <header class="topbar">
+      <div class="brand glass">
+        <button type="button" class="icon-btn" id="exit" aria-label="Leave the game">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <span class="brand-name">Silk Board</span>
+        <span class="clock" id="clock" hidden></span>
+      </div>
+      <div class="tools">
+        <button type="button" class="pill glass" id="theme-cycle" aria-label="Theme">
+          <svg viewBox="0 0 24 24" class="t-auto"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></svg>
+          <svg viewBox="0 0 24 24" class="t-light"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+          <svg viewBox="0 0 24 24" class="t-dark"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>
+          <span id="theme-name">Auto</span>
+        </button>
+        <button type="button" class="pill glass" id="reset-view" hidden>
+          <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" /></svg>Reset view
+        </button>
+        <button type="button" class="pill glass" id="drawer-open" aria-expanded="false" aria-controls="drawer">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" /></svg><span>Properties &amp; log</span>
+        </button>
+      </div>
+    </header>
+
+    <aside class="drawer glass" id="drawer" aria-label="Properties and log" hidden>
+      <div class="drawer-head">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" class="tab" data-tab="props" aria-selected="true">Properties</button>
+          <button type="button" role="tab" class="tab" data-tab="log" aria-selected="false">Log</button>
+        </div>
+        <button type="button" class="icon-btn" id="drawer-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      </div>
+      <section class="tab-body" data-body="props">
+        <div class="props-head"><h2 id="holdings-title">Properties</h2><button class="chip-btn" id="trade-open" type="button">Trade</button></div>
+        <ul class="holdings" id="holdings"></ul>
+      </section>
+      <section class="tab-body" data-body="log" hidden>
+        <ol class="log" id="log"></ol>
+      </section>
+    </aside>
+
+    <div class="hud glass" id="hud">
+      <ul class="players" id="players"></ul>
+      <div class="turn">
+        <p class="turn-label" id="prompt" aria-live="polite"></p>
+        <p class="turn-sub" id="turn-sub"></p>
+      </div>
+      <div class="actions" id="actions"></div>
+    </div>
+
+    <div class="space-card glass" id="space-card" role="dialog" aria-labelledby="space-title" hidden>
+      <div class="card-band" id="card-band"><img class="card-icon" id="card-icon" alt="" /></div>
+      <button type="button" class="icon-btn card-close" id="card-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      <div class="card-body" id="card-body"></div>
+    </div>
+
+    <button type="button" class="drawn" id="drawn" hidden></button>
+    <div class="toast glass" id="toast" role="status"></div>
+    <pre class="perf" id="perf" hidden></pre>
+  </div>
+
+  <dialog class="sheet trade" id="trade-sheet" aria-labelledby="trade-title">
+    <h2 id="trade-title">Propose a trade</h2>
+    <label class="field">With <select id="trade-with"></select></label>
+    <div class="trade-sides">
+      <section><h3>You give</h3><div id="trade-give"></div><label class="field">Cash (lakhs) <input type="number" id="give-cash" min="0" step="10" value="0" /></label></section>
+      <section><h3>You get</h3><div id="trade-take"></div><label class="field">Cash (lakhs) <input type="number" id="take-cash" min="0" step="10" value="0" /></label></section>
+    </div>
+    <p id="trade-note" class="muted small"></p>
+    <div class="row">
+      <button class="btn primary" id="trade-send" type="button">Offer</button>
+      <button class="btn" type="button" id="trade-cancel">Cancel</button>
+    </div>
+  </dialog>
+</Base>
+
+<script>
+  /**
+   * Page script. `state` is the game (rules.ts) and `computer` says who a computer plays; every
+   * click becomes an `act(...)` call, then the 3D scene and the overlays are redrawn from the
+   * state. Moves are animated by the scene after the rules have already applied them, so the
+   * state is always the truth and the scene only catches up. Computer players act after a short
+   * pause (see `pump`).
+   */
+  import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITY_FACTOR, JAIL_FINE, SALARY, money } from './board';
+  import {
+    act, canBuild, canMortgage, canSell, canUnmortgage, cloneState, newGame, rentFor, unmortgageCost, whoActs, DECKS,
+    type Action, type Rules, type State, type TradeSide,
+  } from './rules';
+  import { computerAction } from './ai';
+  import { recordResult } from '../../shared/scores';
+  import { iconUrl, shade } from './scene/board-face';
+  import type { BoardScene } from './scene/scene';
+
+  type Seat = { kind: 'person' | 'computer' | 'off'; name: string; token: string };
+  const TOKENS = ['auto', 'bike', '800', 'mpv', 'sedan', 'bus'];
+  const TOKEN_NAMES: Record<string, string> = { auto: 'Auto', bike: 'Bike', '800': '800', mpv: 'MPV', sedan: 'Sedan', bus: 'Bus' };
+  /** Player colours, in seat order: token bases, owner strips and the player chips. */
+  const COLOURS = ['#e2513b', '#2f7fd8', '#2ea05a', '#e0a21b', '#8e4fc9', '#17a3a3'];
+  /** A token's die-cast piece, on a transparent background. */
+  const tokenImg = (id: string) => `/games/silk-board/pieces/${id}.avif`;
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const showPerf = new URLSearchParams(location.search).has('perf');
+
+  const fontsReady = () => Promise.race([
+    Promise.all([document.fonts.load('700 80px "Fraunces Variable"'), document.fonts.load('800 40px "Manrope Variable"')]),
+    new Promise((r) => setTimeout(r, 2500)),
+  ]);
+  // ---- Theme: the site's light, dark or automatic choice picks the day or night table ----
+
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  /** The site's choice: 'light', 'dark' or 'auto' (no `data-theme` on <html>). */
+  const themeChoice = () => document.documentElement.dataset.theme ?? 'auto';
+  const isNight = () => themeChoice() === 'dark' || (themeChoice() === 'auto' && systemDark.matches);
+  function showTheme() {
+    const choice = themeChoice();
+    $('theme-name').textContent = choice === 'auto' ? 'Auto' : choice === 'light' ? 'Light' : 'Dark';
+    $('theme-cycle').dataset.choice = choice;
+    $('theme-cycle').setAttribute('aria-label', `Theme: ${$('theme-name').textContent}. Change`);
+    scene?.setTheme(isNight());
+  }
+  // The header's theme menu owns the choice (it saves it and updates the browser colour); the
+  // table's button presses the same options, then follows `data-theme` like everything else.
+  $('theme-cycle').addEventListener('click', () => {
+    const next = { auto: 'light', light: 'dark', dark: 'auto' }[themeChoice()] ?? 'auto';
+    document.querySelector<HTMLButtonElement>(`[data-theme-option="${next}"]`)?.click();
+    showTheme();
+  });
+  new MutationObserver(showTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  systemDark.addEventListener('change', showTheme);
+  // After this script has run: `showTheme` reads `scene`, declared further down.
+  queueMicrotask(showTheme);
+
+  /** Where building the table spent its time, for the profiling overlay. */
+  let bootParts = '';
+  let sceneBuilt: Promise<BoardScene> | null = null;
+  /**
+   * Loads three.js and builds the whole table (renderer, lighting, board face) once. It starts
+   * while the player is still on the setup screen, so pressing Start only has to show it.
+   */
+  function buildScene(): Promise<BoardScene> {
+    sceneBuilt ??= (async () => {
+      const t0 = performance.now();
+      const [{ BoardScene }] = await Promise.all([import('./scene/scene'), fontsReady()]);
+      const t1 = performance.now();
+      const s = new BoardScene($<HTMLCanvasElement>('scene'), isNight());
+      const t2 = performance.now();
+      await s.ready();
+      bootParts = `code+fonts ${(t1 - t0).toFixed(0)} · build ${(t2 - t1).toFixed(0)} · face ${(performance.now() - t2).toFixed(0)} ms`;
+      // A space opens its card (moving straight from one open card to the next); anywhere else closes it.
+      s.onPick = (i, x, y) => (i < 0 ? closeSpaceCard() : i !== cardOpen ? openSpaceCard(i, x, y) : undefined);
+      s.onViewChange = (home) => { $('reset-view').hidden = home; };
+      new ResizeObserver(fitInsets).observe($('hud'));
+      // The theme may have changed while the table was being built.
+      s.setTheme(isNight());
+      return s;
+    })();
+    return sceneBuilt;
+  }
+  setTimeout(buildScene, 300);
+
+  // ---- Setup ----
+
+  const seats: Seat[] = [
+    { kind: 'person', name: 'Player 1', token: 'auto' },
+    { kind: 'computer', name: 'Computer 1', token: 'bike' },
+    { kind: 'computer', name: 'Computer 2', token: '800' },
+    { kind: 'off', name: 'Player 4', token: 'mpv' },
+    { kind: 'off', name: 'Player 5', token: 'sedan' },
+    { kind: 'off', name: 'Player 6', token: 'bus' },
+  ];
+  const seatsEl = $('seats');
+
+  /** Redraws the seat rows; a token taken by another active seat is unavailable. */
+  function renderSeats() {
+    seatsEl.innerHTML = seats.map((seat, i) => {
+      const taken = new Set(seats.filter((s, j) => j !== i && s.kind !== 'off').map((s) => s.token));
+      return `<div class="seat ${seat.kind}" style="--seat:${COLOURS[i]}">
+        <div class="seat-kind" role="radiogroup" aria-label="Seat ${i + 1}">${(['person', 'computer', 'off'] as const).map((k) =>
+          `<label><input type="radio" name="kind-${i}" value="${k}" ${k === seat.kind ? 'checked' : ''}/><span>${k === 'person' ? 'Person' : k === 'computer' ? 'Computer' : 'Empty'}</span></label>`).join('')}</div>
+        ${seat.kind === 'off' ? '<span class="seat-empty muted">Empty seat</span>' : `
+        <input class="seat-name" name="name-${i}" maxlength="18" value="${escapeHtml(seat.name)}" aria-label="Seat ${i + 1} name" />
+        <div class="token-pick" role="radiogroup" aria-label="Seat ${i + 1} token">${TOKENS.map((t) =>
+          `<label title="${TOKEN_NAMES[t]}"><input type="radio" name="token-${i}" value="${t}" ${t === seat.token ? 'checked' : ''} ${taken.has(t) ? 'disabled' : ''}/><img src="${tokenImg(t)}" alt="${TOKEN_NAMES[t]}" /></label>`).join('')}</div>`}
+      </div>`;
+    }).join('');
+    const playing = seats.filter((s) => s.kind !== 'off').length;
+    $('seat-note').textContent = playing < 2 ? 'Seat at least two players.' : `${playing} players.`;
+    $<HTMLButtonElement>('start').disabled = playing < 2;
+  }
+  $('setup').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    const [field, at] = input.name.split('-');
+    const i = Number(at);
+    if (field === 'kind') {
+      seats[i].kind = input.value as Seat['kind'];
+      // A seat coming back takes a free token if its own was picked meanwhile.
+      const used = new Set(seats.filter((s, j) => j !== i && s.kind !== 'off').map((s) => s.token));
+      if (used.has(seats[i].token)) seats[i].token = TOKENS.find((t) => !used.has(t))!;
+      renderSeats();
+    } else if (field === 'token') { seats[i].token = input.value; renderSeats(); }
+    else if (field === 'name') seats[i].name = input.value.trim() || `Player ${i + 1}`;
+    else if (input.name === 'end') $('minutes-row').hidden = input.value !== 'time';
+  });
+  renderSeats();
+
+  // ---- Game ----
+
+  let state: State;
+  let scene: BoardScene | null = null;
+  /** Per player: whether a computer plays them. */
+  let computer: boolean[] = [];
+  /** True while a move animates; buttons wait. */
+  let busy = false;
+  let log: string[] = [];
+  /** Bumped by every new game, so animations and computer turns of an abandoned game stop. */
+  let gameId = 0;
+  /**
+   * The person whose properties the drawer shows: the current player if a person, else the only
+   * person at the table, else nobody (-1) while a computer plays.
+   */
+  const viewer = () => {
+    if (!state) return -1;
+    if (!computer[state.current]) return state.current;
+    const people = computer.flatMap((c, p) => (c || state.out[p] ? [] : [p]));
+    return people.length === 1 ? people[0] : -1;
+  };
+
+  $('setup').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = new FormData($<HTMLFormElement>('setup'));
+    const rules: Rules = {
+      end: f.get('end') === 'time' ? { kind: 'time', minutes: Number(f.get('minutes')) } : { kind: 'last' },
+      park: f.get('park') as Rules['park'],
+    };
+    const playing = seats.filter((s) => s.kind !== 'off');
+    state = newGame(playing.map((s) => ({ name: s.name, token: s.token })), rules, (Math.random() * 2 ** 31) | 0, Date.now());
+    computer = playing.map((s) => s.kind === 'computer');
+    log = [`${state.names[0]} goes first.`];
+    const id = ++gameId;
+    busy = false;
+    $('setup').hidden = true;
+    $('game').hidden = false;
+    const t0 = performance.now();
+    scene = await buildScene();
+    // Time from pressing Start to a table ready to play: near zero once the background build is done.
+    bootMs = performance.now() - t0;
+    if (id !== gameId) return;
+    $('loading').hidden = true;
+    scene.setPlayers(state.tokens, COLOURS);
+    sync();
+    // Compiles every shader now, so the first roll or tap does not stall on it.
+    await scene.warm();
+    fitInsets();
+    render();
+    pump();
+  });
+
+  /** Leaves the table for the setup screen, after asking if a game is still on. */
+  $('exit').addEventListener('click', () => {
+    if (state && state.phase !== 'over' && !confirm('Leave this game? It will be lost.')) return;
+    gameId++;
+    closeSpaceCard();
+    setDrawer(false);
+    $('game').hidden = true;
+    $('setup').hidden = false;
+  });
+
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, reduceMotion ? Math.min(ms, 60) : ms));
+
+  /** Players other than `p` standing on space `i`: the number of tokens `p` lands beside. */
+  const others = (p: number, i: number) => state.pos.reduce((n, at, q) => n + (q !== p && !state.out[q] && at === i ? 1 : 0), 0);
+
+  /**
+   * Applies `action` for `player`, animating any move, then redraws. Returns false (and changes
+   * nothing) when the rules refuse it.
+   */
+  async function perform(player: number, action: Action): Promise<boolean> {
+    const before = state.pos[player];
+    const wasJailed = state.jail[player] >= 0;
+    const lines: string[] = [];
+    if (!act(state, player, action, Date.now(), lines)) return false;
+    log.push(...lines);
+    if (action.type === 'roll' && scene) {
+      busy = true;
+      render();
+      const id = gameId;
+      await animateRoll(player, before, wasJailed);
+      if (id !== gameId) return true;
+      busy = false;
+    }
+    sync();
+    render();
+    if (lines.length) toast(lines[lines.length - 1]);
+    return true;
+  }
+
+  /**
+   * Plays out a roll the rules have already applied: the dice, the token's walk to where the dice
+   * sent it, the card it drew there, and any move the card or a trip to Silk Board made after.
+   */
+  async function animateRoll(p: number, before: number, wasJailed: boolean) {
+    const s = scene!;
+    const [a, b] = state.dice!;
+    $('turn-sub').textContent = `${state.names[p]} rolls…`;
+    await s.throwDice([a, b]);
+    const to = state.pos[p];
+    const landed = (before + a + b) % N_SPACES;
+    const jailed = state.jail[p] >= 0;
+    const speed = computer[p] ? 1.35 : 1;
+    if (to === before && wasJailed) return;
+    // A third double sends the player straight to Silk Board without moving by the dice.
+    if (jailed && !wasJailed && KIND[landed] !== K.card && KIND[landed] !== K.goToJail) { await s.jump(p, to, others(p, to)); return; }
+    if (landed !== before) await s.hop(p, landed, others(p, landed), speed);
+    if (state.cardIndex >= 0 && KIND[landed] === K.card) {
+      const at = await s.drawCard(state.cardDeck as 0 | 1);
+      showDrawn(at);
+      await wait(computer[p] ? 1300 : 900);
+    }
+    if (to !== landed) {
+      const card = state.cardIndex >= 0 ? DECKS[state.cardDeck][state.cardIndex] : null;
+      if (jailed || card?.effect.kind === 'move-by') await s.jump(p, to, others(p, to));
+      else await s.hop(p, to, others(p, to), speed);
+    }
+  }
+
+  /** Brings the scene to the state: tokens on their spaces, owners and buildings. */
+  function sync() {
+    if (!scene) return;
+    scene.place(state.pos, state.out);
+    scene.setBoard(state.owner, state.flats, state.mortgaged, COLOURS);
+  }
+
+  /** Lets computers act, one action at a time with a pause between, until a person must act or the game ends. */
+  async function pump() {
+    const id = gameId;
+    while (id === gameId && state.phase !== 'over') {
+      const p = whoActs(state);
+      if (!computer[p]) break;
+      await wait(state.phase === 'auction' ? 380 : 600);
+      if (id !== gameId) return;
+      await perform(p, computerAction(state, p));
+    }
+    if (id === gameId && state.phase === 'over') finishGame();
+  }
+
+  /** A person's click: apply it, then let computers take over if it is their turn. */
+  async function personDoes(action: Action) {
+    if (busy) return;
+    const p = whoActs(state);
+    if (computer[p]) return;
+    if (await perform(p, action)) pump();
+  }
+
+  function finishGame() {
+    const people = computer.flatMap((c, p) => (c ? [] : [p]));
+    if (people.length === 1) recordResult('silk-board', state.winner === people[0] ? 'win' : 'loss');
+  }
+
+  // ---- Overlays ----
+
+  /** Tells the scene how much of the screen the top bar and the bottom bar cover. */
+  function fitInsets() {
+    if (!scene) return;
+    const top = document.querySelector('.topbar')!.getBoundingClientRect().bottom + 8;
+    const hud = $('hud').getBoundingClientRect();
+    scene.setInsets({ top, bottom: innerHeight - hud.top + 10 });
+  }
+
+  function drawPlayers() {
+    $('players').innerHTML = state.names.map((name, p) => {
+      const tags = [state.jail[p] >= 0 ? 'At Silk Board' : '', computer[p] ? 'Computer' : ''].filter(Boolean).join(' · ');
+      return `<li class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}" style="--ring:${COLOURS[p]}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}">
+        <img src="${tokenImg(state.tokens[p])}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${state.out[p] ? 'Out' : money(state.cash[p])}</span></li>`;
+    }).join('');
+  }
+
+  /** The prompt and buttons: what the player whose move it is must do now. */
+  function drawHud() {
+    const actions = $('actions');
+    const p = whoActs(state);
+    const name = state.names[p];
+    const person = !computer[p];
+    let prompt = '';
+    let buttons: { label: string; action?: Action; primary?: boolean; disabled?: boolean; run?: () => void }[] = [];
+    switch (state.phase) {
+      case 'over':
+        prompt = `${state.names[state.winner]} wins!`;
+        buttons = [{ label: 'New game', primary: true, run: () => $('exit').click() }];
+        break;
+      case 'roll':
+        if (state.trade) break;
+        prompt = person ? `${name}, your turn` : `${name} is rolling…`;
+        if (person && state.jail[p] >= 0) {
+          prompt = `${name}, stuck at Silk Board (try ${state.jail[p] + 1} of 3)`;
+          buttons = [
+            { label: 'Roll for doubles', action: { type: 'roll' }, primary: true },
+            { label: `Pay ${money(JAIL_FINE)}`, action: { type: 'pay-fine' }, disabled: state.cash[p] < JAIL_FINE },
+            ...(state.passes[p] ? [{ label: 'Use pass', action: { type: 'use-pass' } as Action }] : []),
+          ];
+        } else if (person) buttons = [{ label: 'Roll', action: { type: 'roll' }, primary: true }];
+        break;
+      case 'buy': {
+        const i = state.pos[p];
+        prompt = person ? `${SPACES[i].name} is for sale` : `${name} is deciding on ${SPACES[i].name}…`;
+        if (person) buttons = [
+          { label: `Buy · ${money(PRICE[i])}`, action: { type: 'buy' }, primary: true, disabled: state.cash[p] < PRICE[i] },
+          { label: 'Auction', action: { type: 'decline' } },
+        ];
+        break;
+      }
+      case 'auction': {
+        const i = state.auctionSpace;
+        const lead = state.auctionLeader >= 0 ? `${state.names[state.auctionLeader]} leads at ${money(state.auctionBid)}` : 'no bids yet';
+        prompt = `Auction · ${SPACES[i].name}: ${lead}`;
+        if (person) buttons = [
+          ...[10, 50, 100].map((step) => ({
+            label: `+${money(step)}`, action: { type: 'bid', amount: state.auctionBid + step } as Action,
+            disabled: state.auctionBid + step > state.cash[p], primary: step === 10,
+          })),
+          { label: 'Pass', action: { type: 'pass-bid' } },
+        ];
+        else prompt += ` · ${name} is thinking…`;
+        break;
+      }
+      case 'act':
+        if (state.trade) break;
+        prompt = person ? `${name}: build, trade or end your turn` : `${name} is finishing the turn…`;
+        if (person) buttons = [{ label: state.again ? 'Roll again' : 'End turn', action: { type: 'end-turn' }, primary: true }];
+        break;
+      case 'debt':
+        prompt = `${name} owes ${money(state.debt)} and has ${money(state.cash[p])}`;
+        if (person) buttons = [
+          { label: `Pay ${money(state.debt)}`, action: { type: 'pay-debt' }, primary: true, disabled: state.cash[p] < state.debt },
+          { label: 'Sell or mortgage', run: () => setDrawer(true, 'props') },
+          { label: 'Go bankrupt', action: { type: 'bankrupt' } },
+        ];
+        break;
+    }
+    if (state.trade && state.phase !== 'over') {
+      const t = state.trade;
+      const side = (s: TradeSide) => [s.cash ? money(s.cash) : '', ...s.spaces.map((i) => SPACES[i].name), s.passes ? `${s.passes} pass` : ''].filter(Boolean).join(', ') || 'nothing';
+      prompt = `${state.names[t.from]} offers ${state.names[t.to]} ${side(t.give)} for ${side(t.take)}`;
+      buttons = computer[t.to] ? [] : [{ label: 'Accept', action: { type: 'accept' }, primary: true }, { label: 'Decline', action: { type: 'reject' } }];
+    }
+    $('prompt').textContent = prompt;
+    if (!busy) $('turn-sub').textContent = log[log.length - 1] ?? '';
+    actions.innerHTML = buttons.map((b, k) => `<button type="button" class="act${b.primary ? ' primary' : ''}" data-k="${k}" ${b.disabled || busy ? 'disabled' : ''}>${b.label}</button>`).join('');
+    actions.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((el) => {
+      const b = buttons[Number(el.dataset.k)];
+      el.onclick = () => (b.run ? b.run() : personDoes(b.action!));
+    });
+  }
+
+  /** The current person's properties, with build, sell and mortgage buttons. */
+  function drawHoldings() {
+    const p = viewer();
+    const list = $('holdings');
+    $('holdings-title').textContent = p >= 0 ? `${state.names[p]}'s properties` : 'Properties';
+    $<HTMLButtonElement>('trade-open').disabled = p < 0 || p !== state.current || !(state.phase === 'roll' || state.phase === 'act') || !!state.trade || busy;
+    if (p < 0) { list.innerHTML = '<li class="note">Shown on a person\'s turn.</li>'; return; }
+    const mine = [...Array(N_SPACES).keys()].filter((i) => state.owner[i] === p);
+    if (!mine.length) { list.innerHTML = '<li class="note">Nothing yet. Land on a space to buy it.</li>'; return; }
+    list.innerHTML = mine.map((i) => {
+      const sp = SPACES[i];
+      const band = sp.group !== undefined ? GROUPS[sp.group].colour : sp.line ?? '#b49a7a';
+      const f = state.flats[i];
+      return `<li style="--band:${band}"><button type="button" class="h-name" data-show="${i}"><span class="h-band"></span><span>${escapeHtml(sp.name)}<small>${state.mortgaged[i] ? 'Mortgaged' : f === TOWER ? 'Tower' : f ? `${f} flat${f > 1 ? 's' : ''}` : money(PRICE[i])}</small></span></button><span class="h-do">${ownerButtons(p, i)}</span></li>`;
+    }).join('');
+  }
+
+  /** Build, sell, mortgage and redeem buttons for space `i`, as far as the rules allow them now. */
+  function ownerButtons(p: number, i: number): string {
+    if (busy || state.phase === 'over' || whoActs(state) !== p) return '';
+    return [
+      canBuild(state, p, i) ? `<button type="button" data-do="build" data-i="${i}" title="Build for ${money(BUILD[i])}">+ ${state.flats[i] === 4 ? 'Tower' : 'Flat'}</button>` : '',
+      canSell(state, p, i) ? `<button type="button" data-do="sell" data-i="${i}" title="Sell for ${money(BUILD[i] / 2)}">Sell</button>` : '',
+      canMortgage(state, p, i) ? `<button type="button" data-do="mortgage" data-i="${i}" title="Get ${money(PRICE[i] / 2)}">Mortgage</button>` : '',
+      canUnmortgage(state, p, i) ? `<button type="button" data-do="unmortgage" data-i="${i}" title="Pay ${money(unmortgageCost(i))}">Redeem</button>` : '',
+    ].join('');
+  }
+
+  function drawLog() {
+    $('log').innerHTML = log.slice(-120).map((l) => `<li>${escapeHtml(l)}</li>`).reverse().join('');
+  }
+
+  function render() {
+    drawPlayers();
+    drawHud();
+    drawHoldings();
+    drawLog();
+    if (state.cardIndex < 0) hideDrawn();
+    if (cardOpen >= 0) fillSpaceCard(cardOpen);
+  }
+
+  // Build, sell and mortgage, from the drawer or a space's card.
+  document.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('#game [data-do]');
+    if (b) { personDoes({ type: b.dataset.do as 'build', space: Number(b.dataset.i) }); return; }
+    const show = (e.target as HTMLElement).closest<HTMLButtonElement>('#game [data-show]');
+    if (show && scene) { const i = Number(show.dataset.show); const at = scene.screenOf(i); setDrawer(false); openSpaceCard(i, at.x, at.y); }
+  });
+
+  // ---- Toasts, drawn cards, the drawer ----
+
+  let toastTimer = 0;
+  function toast(text: string) {
+    const el = $('toast');
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  /** A CSS `linear()` easing sampled from a damped spring, and the time it takes to settle. */
+  function springEasing(stiffness = 210, damping = 19) {
+    let x = 0, v = 0, t = 0;
+    const dt = 1 / 600, pts: number[] = [];
+    while (t < 2) { const a = stiffness * (1 - x) - damping * v; v += a * dt; x += v * dt; t += dt; pts.push(x); if (t > 0.3 && Math.abs(1 - x) < 0.0015 && Math.abs(v) < 0.01) break; }
+    const n = 48, out: string[] = [];
+    for (let k = 0; k <= n; k++) out.push(pts[Math.min(pts.length - 1, Math.round(k / n * (pts.length - 1)))].toFixed(4));
+    out[n] = '1';
+    return { easing: CSS.supports('animation-timing-function', 'linear(0, 1)') ? `linear(${out.join(', ')})` : 'cubic-bezier(.2,1.35,.35,1)', duration: t * 1000 };
+  }
+  const SPRING = springEasing();
+
+  /** Springs `el` out of screen point (x, y). */
+  function growFrom(el: HTMLElement, x: number, y: number) {
+    if (reduceMotion) return;
+    const r = el.getBoundingClientRect();
+    el.animate([{ transform: `translate(${x - (r.left + r.width / 2)}px, ${y - (r.top + r.height / 2)}px) scale(.08)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration, easing: SPRING.easing });
+  }
+
+  /** Shows the drawn card's text, springing out of the card the scene lifted off its deck. */
+  function showDrawn(at: { x: number; y: number }) {
+    const c = DECKS[state.cardDeck][state.cardIndex];
+    const el = $('drawn');
+    el.className = `drawn ${state.cardDeck === 0 ? 'kismat' : 'lottery'}`;
+    el.innerHTML = `<b>${state.cardDeck === 0 ? 'Kismat' : 'Lottery'}</b><span>${escapeHtml(c.text)}</span><small>Tap to put it away</small>`;
+    el.hidden = false;
+    growFrom(el, at.x, at.y);
+    clearTimeout(drawnTimer);
+    drawnTimer = window.setTimeout(hideDrawn, 5000);
+  }
+  let drawnTimer = 0;
+  /** Puts the drawn card away, shrinking it towards the centre of the board. */
+  function hideDrawn() {
+    const el = $('drawn');
+    if (el.hidden || el.dataset.leaving) return;
+    if (reduceMotion) { el.hidden = true; return; }
+    el.dataset.leaving = '1';
+    el.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(40px) scale(.6)', opacity: 0 }], { duration: 260, easing: 'cubic-bezier(.4,0,.8,.4)' })
+      .finished.then(() => { el.hidden = true; delete el.dataset.leaving; });
+  }
+  $('drawn').addEventListener('click', hideDrawn);
+
+  /** Opens or closes the drawer, optionally on a tab. */
+  function setDrawer(open: boolean, tab?: 'props' | 'log') {
+    const d = $('drawer');
+    if (tab) document.querySelectorAll<HTMLElement>('#drawer [data-tab]').forEach((t) => {
+      t.setAttribute('aria-selected', String(t.dataset.tab === tab));
+      document.querySelector<HTMLElement>(`#drawer [data-body="${t.dataset.tab}"]`)!.hidden = t.dataset.tab !== tab;
+    });
+    if (open === !d.hidden) return;
+    $('drawer-open').setAttribute('aria-expanded', String(open));
+    if (open) {
+      d.hidden = false;
+      if (!reduceMotion) d.animate([{ transform: 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration * 0.8, easing: SPRING.easing });
+    } else if (reduceMotion) d.hidden = true;
+    else d.animate([{ opacity: 1 }, { transform: 'translateX(24px)', opacity: 0 }], { duration: 180, easing: 'ease-in' }).finished.then(() => { d.hidden = true; });
+  }
+  $('drawer-open').addEventListener('click', () => setDrawer($('drawer').hidden === true));
+  $('drawer-close').addEventListener('click', () => setDrawer(false));
+  document.querySelectorAll<HTMLElement>('#drawer [data-tab]').forEach((t) => t.addEventListener('click', () => setDrawer(true, t.dataset.tab as 'props' | 'log')));
+
+  $('reset-view').addEventListener('click', () => { closeSpaceCard(); scene?.resetView(); });
+
+  // ---- A space's card ----
+
+  /** The space whose card is open, or -1. */
+  let cardOpen = -1;
+
+  /** What a space that cannot be bought does, by slug, else by kind. */
+  const SPACE_TEXT: Record<string, [string, string, string]> = {
+    start: ['Start', `Collect ${money(SALARY)}`, 'Collect your salary every time you pass or land here.'],
+    jail: ['Junction', 'Stuck here, or just passing', `Sent here? Roll doubles to leave, pay ${money(JAIL_FINE)}, or use a green corridor pass. After three tries you pay and go.`],
+    park: ['Rest stop', 'Cubbon Park', 'A free rest. The house rules may make the park pay a bonus, or hold the pot of taxes and fines.'],
+    'go-to-jail': ['Traffic', 'Go to Silk Board', 'Straight to Silk Board. Do not pass Majestic, do not collect your salary.'],
+    'card-kismat': ['Card space', 'Draw a Kismat card', 'Fate takes you around town: mostly journeys.'],
+    'card-lottery': ['Card space', 'Draw a Lottery card', 'Wins and bills: mostly money.'],
+  };
+
+  function fillSpaceCard(i: number) {
+    const sp = SPACES[i];
+    const row = (a: string, b: string, on = false) => `<div class="r${on ? ' hl' : ''}"><span>${a}</span><b>${b}</b></div>`;
+    const o = state.owner[i], f = state.flats[i];
+    let band = '#d9c3a3', kicker = '', price = '', rows = '', note = '';
+    if (sp.kind === 'locality') {
+      const g = GROUPS[sp.group!];
+      band = g.colour; kicker = `${g.name} · Locality`; price = money(sp.price!);
+      const live = o >= 0 && !state.mortgaged[i];
+      const whole = live && [...GROUP_SPACES[g.id]].every((j) => state.owner[j] === o);
+      rows = row('Rent', money(sp.rent![0]), live && !f && !whole) + row('Whole group', money(sp.rent![0] * 2), live && !f && whole)
+        + [1, 2, 3, 4].map((n) => row(`${n} flat${n > 1 ? 's' : ''}`, money(sp.rent![n]), live && f === n)).join('')
+        + row('Tower', money(sp.rent![5]), live && f === TOWER) + row('Each flat costs', money(BUILD[i]));
+    } else if (sp.kind === 'metro') {
+      band = sp.line!; kicker = 'Namma Metro · Line'; price = money(sp.price!);
+      rows = METRO_RENT.slice(1).map((r, k) => row(k ? `${k + 1} lines owned` : 'Fare', money(r))).join('');
+    } else if (sp.kind === 'utility') {
+      band = sp.slug === 'bescom' ? '#f0a422' : '#3f8fd0'; kicker = sp.slug === 'bescom' ? 'Utility · Electricity' : 'Utility · Water'; price = money(sp.price!);
+      rows = row('One owned', `${UTILITY_FACTOR[1]} × dice`) + row('Both owned', `${UTILITY_FACTOR[2]} × dice`);
+    } else if (sp.kind === 'tax') {
+      band = '#d9a35a'; kicker = 'Tax'; price = `Pay ${money(sp.tax!)}`;
+      note = sp.slug === 'property-tax' ? 'The city sends its annual bill.' : 'Every road needs fixing. Pay the cess.';
+    } else {
+      [kicker, price, note] = SPACE_TEXT[sp.slug] ?? SPACE_TEXT[sp.kind];
+      band = ({ start: '#f2c230', jail: '#b8492f', park: '#3f8f4e', 'go-to-jail': '#e8692e', 'card-kismat': '#b8492f', 'card-lottery': '#3f8f4e' } as Record<string, string>)[sp.slug in SPACE_TEXT ? sp.slug : sp.kind] ?? band;
+    }
+    let foot = '';
+    if (o >= 0) {
+      foot = `<div class="card-foot"><span class="dot" style="background:${COLOURS[o]}"></span>Owned by ${escapeHtml(state.names[o])}${state.mortgaged[i] ? ' · mortgaged' : ` · rent now ${money(rentFor(state, i, -2, 7))}`}</div>`;
+      const btns = ownerButtons(o, i);
+      if (o === viewer() && btns) foot += `<div class="card-do">${btns}</div>`;
+    } else if (sp.price) foot = `<div class="card-foot">For sale · mortgage value ${money(sp.price / 2)}</div>`;
+    const here = state.names.filter((_, q) => !state.out[q] && state.pos[q] === i);
+    if (here.length) foot += `<div class="card-foot">Here now: ${here.map(escapeHtml).join(', ')}</div>`;
+    $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(band, 0.08)}, ${shade(band, -0.08)})`);
+    $<HTMLImageElement>('card-icon').src = iconUrl(i);
+    $('card-body').innerHTML = `<div class="card-kicker">${kicker}</div><h2 class="card-title" id="space-title">${escapeHtml(sp.name)}</h2><div class="card-price">${price}</div>`
+      + `${rows ? `<div class="rent">${rows}</div>` : ''}${note ? `<p class="card-note">${note}</p>` : ''}${foot}`;
+  }
+
+  /** Swings the camera to space `i` and springs its card out of the tapped point. */
+  function openSpaceCard(i: number, x: number, y: number) {
+    if (!scene) return;
+    cardOpen = i;
+    fillSpaceCard(i);
+    const el = $('space-card');
+    // A card still shrinking away, or the previous card, gives way to this one.
+    el.getAnimations().forEach((a) => a.cancel());
+    el.hidden = false;
+    $('game').classList.add('card-open');
+    scene.focus(i);
+    growFrom(el, x, y);
+  }
+
+  function closeSpaceCard() {
+    if (cardOpen < 0 || !scene) return;
+    const i = cardOpen;
+    cardOpen = -1;
+    $('game').classList.remove('card-open');
+    scene.unfocus();
+    const el = $('space-card');
+    if (reduceMotion) { el.hidden = true; return; }
+    const p = scene.screenOf(i), r = el.getBoundingClientRect();
+    el.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${(p.x - r.left - r.width / 2) * 0.6}px, ${(p.y - r.top - r.height / 2) * 0.6}px) scale(.4)`, opacity: 0 }], { duration: 240, easing: 'cubic-bezier(.4,0,.8,.4)' })
+      .finished.then(() => { if (cardOpen < 0) el.hidden = true; });
+  }
+  $('card-close').addEventListener('click', closeSpaceCard);
+  addEventListener('keydown', (e) => {
+    if ($('game').hidden) return;
+    if (e.key === 'Escape') { if (cardOpen >= 0) closeSpaceCard(); else setDrawer(false); }
+    // Space or Enter with nothing focused presses the main button: roll, buy, end turn.
+    if ((e.key === ' ' || e.key === 'Enter') && (document.activeElement === document.body || document.activeElement === $('scene'))) {
+      const b = document.querySelector<HTMLButtonElement>('#actions .primary:not(:disabled)');
+      if (b) { e.preventDefault(); b.click(); }
+    }
+  });
+
+  // ---- The clock of a timed game, and the profiling overlay ----
+
+  let bootMs = 0;
+  let lastFrames = 0;
+  let rulesUs = 0;
+  if (showPerf) setInterval(() => { if (state && !$('game').hidden) rulesUs = benchRules(5000); }, 5000);
+  setInterval(() => {
+    const el = $('clock');
+    if (!state || !state.endsAt || state.phase === 'over' || $('game').hidden) { el.hidden = true; }
+    else {
+      const left = Math.max(0, state.endsAt - Date.now());
+      el.hidden = false;
+      el.textContent = left ? `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}` : 'Last turn';
+    }
+    if (showPerf && scene) {
+      const s = scene.stats;
+      $('perf').hidden = false;
+      $('perf').textContent = `frames/s ${(s.frames - lastFrames) * 2}\nframe CPU ${s.avgMs.toFixed(2)} ms (last ${s.lastMs.toFixed(2)})\ndraw calls ${s.calls} · triangles ${s.triangles}\ndisplay ${s.hz} Hz · render scale ${s.pixelRatio.toFixed(2)}× of ${devicePixelRatio}×\nGPU ${scene.gpu.fast ? 'fast' : 'standard'}: ${scene.gpu.name.slice(0, 48)}\nrules ${rulesUs.toFixed(2)} µs/action\nstart ${bootMs.toFixed(0)} ms · ${bootParts}`;
+      lastFrames = s.frames;
+    }
+  }, 500);
+
+  // ---- Trading ----
+
+  /** Spaces `p` may trade: theirs, with no buildings anywhere in the group. */
+  const tradable = (p: number) => [...Array(N_SPACES).keys()].filter((i) => state.owner[i] === p
+    && (GROUP[i] < 0 || [...GROUP_SPACES[GROUP[i]]].every((j) => !state.flats[j])));
+  const checklist = (p: number, name: string) => tradable(p).map((i) =>
+    `<label class="check" style="--band:${SPACES[i].group !== undefined ? GROUPS[SPACES[i].group!].colour : SPACES[i].line ?? '#b49a7a'}"><input type="checkbox" name="${name}" value="${i}" /> ${escapeHtml(SPACES[i].name)}</label>`).join('') || '<p class="muted small">Nothing to trade.</p>';
+
+  function openTrade() {
+    const p = viewer();
+    if (p < 0) return;
+    const others = state.names.flatMap((n, q) => (q === p || state.out[q] ? [] : [`<option value="${q}">${escapeHtml(n)}</option>`]));
+    $('trade-with').innerHTML = others.join('');
+    const fill = () => {
+      const q = Number($<HTMLSelectElement>('trade-with').value);
+      $('trade-give').innerHTML = checklist(p, 'give');
+      $('trade-take').innerHTML = checklist(q, 'take');
+      $<HTMLInputElement>('give-cash').max = String(state.cash[p]);
+      $<HTMLInputElement>('take-cash').max = String(state.cash[q]);
+      $('trade-note').textContent = `You have ${money(state.cash[p])}; ${state.names[q]} has ${money(state.cash[q])}.`;
+    };
+    $('trade-with').onchange = fill;
+    fill();
+    const d = $<HTMLDialogElement>('trade-sheet');
+    d.showModal();
+    const r = $('trade-open').getBoundingClientRect();
+    growFrom(d, r.left + r.width / 2, r.top + r.height / 2);
+  }
+  $('trade-open').addEventListener('click', openTrade);
+  $('trade-cancel').addEventListener('click', () => $<HTMLDialogElement>('trade-sheet').close());
+  $('trade-send').addEventListener('click', () => {
+    const checked = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]:checked`)].map((c) => Number(c.value));
+    const give: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('give-cash').value) || 0)), spaces: checked('give'), passes: 0 };
+    const take: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('take-cash').value) || 0)), spaces: checked('take'), passes: 0 };
+    const to = Number($<HTMLSelectElement>('trade-with').value);
+    // Checked on a copy first, so a bad offer can be fixed in the sheet instead of failing silently.
+    if (!act(cloneState(state), viewer(), { type: 'propose', to, give, take }, Date.now())) {
+      $('trade-note').textContent = 'That offer does not work: check the cash amounts, and offer or ask for something.';
+      return;
+    }
+    $<HTMLDialogElement>('trade-sheet').close();
+    personDoes({ type: 'propose', to, give, take });
+  });
+
+  /**
+   * The rules engine's speed in this browser: plays computer moves on a copy of the game for
+   * `n` actions and returns microseconds per action. Single actions are far below the
+   * browser's timer resolution (about 100 µs), so only a batch can be timed.
+   */
+  function benchRules(n = 20000) {
+    let s = cloneState(state), done = 0;
+    const t0 = performance.now();
+    while (done < n) {
+      if (s.phase === 'over') s = cloneState(state);
+      const p = whoActs(s);
+      act(s, p, computerAction(s, p), 0, []);
+      done++;
+    }
+    return (performance.now() - t0) * 1000 / n;
+  }
+  if (showPerf) Object.assign(window, { silk: { get state() { return state; }, get scene() { return scene; }, get bootMs() { return bootMs; }, get bootParts() { return bootParts; }, benchRules } });
+</script>
+
+
+<style>
+  .back { margin-top: 1.5rem; font-size: .9rem; }
+  h1 { margin-bottom: .25rem; }
+  .intro { margin-top: 0; }
+  .small { font-size: .85rem; }
+  [hidden] { display: none !important; }
+
+  /* ---- Setup ---- */
+  .setup { display: grid; gap: 1.2rem; max-width: 62rem; margin-top: 1rem; }
+  .setup h2 { margin: 0 0 .6rem; font-size: 1rem; }
+  .setup-block { padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+  .setup-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.2rem; }
+  .seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .7rem; }
+  /* The seat rows are built by the script, so their styles are global within .seats. */
+  .seats :global(.seat) { display: grid; gap: .5rem; padding: .7rem .8rem; border: 1px solid var(--line); border-left: 5px solid var(--seat); border-radius: 12px; background: var(--bg); }
+  .seats :global(.seat.off) { opacity: .65; border-left-color: var(--line); }
+  .seats :global(.seat-kind), .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; width: fit-content; }
+  .segmented.stack { flex-wrap: wrap; border-radius: 14px; }
+  .seats :global(.seat-kind label), .segmented label { cursor: pointer; }
+  .seats :global(.seat-kind input), .segmented input, .seats :global(.token-pick input) { position: absolute; opacity: 0; pointer-events: none; }
+  .seats :global(.seat-kind span), .segmented span { display: block; padding: .3rem .75rem; font-size: .85rem; }
+  .seats :global(.seat-kind label:has(input:checked) span), .segmented label:has(input:checked) span { background: var(--accent); color: light-dark(#fff, #10212c); font-weight: 600; }
+  .seats :global(label:has(input:focus-visible)), .segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .seats :global(.seat-name), .minutes select, .field input, .field select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .4rem .6rem; }
+  .seats :global(.token-pick) { display: flex; gap: .25rem; flex-wrap: wrap; }
+  .seats :global(.token-pick label) { cursor: pointer; border-radius: 10px; border: 2px solid transparent; }
+  .seats :global(.token-pick label:has(input:checked)) { border-color: var(--seat); background: color-mix(in srgb, var(--seat) 12%, transparent); }
+  .seats :global(.token-pick label:has(input:disabled)) { opacity: .25; cursor: not-allowed; }
+  .seats :global(.token-pick img) { display: block; object-fit: contain; padding: .1rem; width: 2.3rem; height: 2.3rem; border-radius: 8px; }
+  .minutes { display: inline-flex; gap: .5rem; align-items: center; margin-top: .6rem; }
+  .start-btn { justify-self: start; min-height: 3rem; padding-inline: 1.6rem; font-weight: 700; }
+  .btn.primary { border-color: var(--accent); background: var(--accent); color: light-dark(#fff, #10212c); font-weight: 650; }
+
+  /* ---- The table: full screen, its own warm palette in either site theme ---- */
+  :global(html:has(#game:not([hidden]))) { overflow: hidden; }
+  .game {
+    --ink: #3b2418;
+    --ink-soft: #7a5640;
+    --terra: #b8492f;
+    --terra-deep: #8f3320;
+    --marigold: #f0a422;
+    --glass: rgb(255 249 238 / .64);
+    --glass-edge: rgb(255 255 255 / .7);
+    /** Chips and buttons on glass, the selected one, and card paper. */
+    --chip: rgb(255 255 255 / .5);
+    --chip-on: #fff;
+    --paper: #fffaf1;
+    --rule: rgb(90 55 35 / .14);
+    /** Raised lettering on cards: a light edge above, a soft shadow below. */
+    --emboss: 0 -1px 0 rgb(255 255 255 / .85), 0 1px 1px rgb(80 40 20 / .35), 0 2px 3px rgb(80 40 20 / .12);
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    color: var(--ink);
+    color-scheme: light;
+    font-family: 'Manrope Variable', system-ui, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Night: the table glows under a lamp in a dark room; glass turns smoky and type turns cream. */
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .game {
+      --ink: #f4ead9; --ink-soft: #bcae97; --terra: #ff8a62; --terra-deep: #ffb08f;
+      --glass: rgb(30 26 24 / .62); --glass-edge: rgb(255 255 255 / .12);
+      --chip: rgb(255 255 255 / .08); --chip-on: rgb(255 255 255 / .18); --paper: #2b241f; --rule: rgb(255 240 220 / .12);
+    --emboss: 0 -1px 0 rgb(0 0 0 / .7), 0 1px 0 rgb(255 255 255 / .14), 0 2px 4px rgb(0 0 0 / .45);
+      color-scheme: dark;
+      background: radial-gradient(110% 80% at 50% 34%, #2c3445 0%, #171c26 45%, #0b0d12 100%);
+    }
+  }
+  :global(:root[data-theme='dark']) .game {
+    --ink: #f4ead9; --ink-soft: #bcae97; --terra: #ff8a62; --terra-deep: #ffb08f;
+    --glass: rgb(30 26 24 / .62); --glass-edge: rgb(255 255 255 / .12);
+    --chip: rgb(255 255 255 / .08); --chip-on: rgb(255 255 255 / .18); --paper: #2b241f; --rule: rgb(255 240 220 / .12);
+    --emboss: 0 -1px 0 rgb(0 0 0 / .7), 0 1px 0 rgb(255 255 255 / .14), 0 2px 4px rgb(0 0 0 / .45);
+    color-scheme: dark;
+    background: radial-gradient(110% 80% at 50% 34%, #2c3445 0%, #171c26 45%, #0b0d12 100%);
+  }
+  /* Day: a sunlit verandah, warm sand to terracotta. */
+  .game { background: radial-gradient(120% 85% at 50% 30%, #fff4e0 0%, #f1dcbd 38%, #d9a985 72%, #a9664a 100%); }
+  #theme-cycle svg { display: none; }
+  #theme-cycle[data-choice='auto'] .t-auto, #theme-cycle[data-choice='light'] .t-light, #theme-cycle[data-choice='dark'] .t-dark { display: block; }
+  .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+  .scene:global(.pointer) { cursor: pointer; }
+  .scene:global(.grabbing) { cursor: grabbing; }
+  .loading { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 1.4rem; color: var(--ink-soft); pointer-events: none; }
+
+  .glass {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(22px) saturate(1.6);
+    backdrop-filter: blur(22px) saturate(1.6);
+    border: 1px solid var(--glass-edge);
+    box-shadow: 0 1px 0 var(--glass-edge) inset, 0 18px 50px -18px rgb(40 15 5 / .5), 0 2px 8px rgb(40 15 5 / .1);
+  }
+  .game button { font: inherit; color: inherit; }
+  .game h2, .game :global(h2) { color: var(--ink); }
+  .game svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .icon-btn { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--chip); cursor: pointer; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1), background .2s; }
+  .icon-btn:hover { background: var(--chip-on); transform: scale(1.08); }
+
+  /* ---- Top bar ---- */
+  .topbar { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none; }
+  .topbar > * { pointer-events: auto; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 18px; }
+  .brand-name { font-family: 'Fraunces Variable', Georgia, serif; font-weight: 700; font-size: 19px; letter-spacing: -.01em; }
+  .clock { font-weight: 800; font-size: 13px; color: var(--terra-deep); font-variant-numeric: tabular-nums; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .pill { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), filter .2s; }
+  .pill:hover { filter: brightness(1.04); transform: translateY(-1px); }
+  .pill:active { transform: scale(.95); }
+  #reset-view:not([hidden]) { animation: pop .45s cubic-bezier(.2, 1.6, .4, 1); }
+  @keyframes pop { from { transform: scale(.6); opacity: 0; } }
+
+  /* ---- Drawer: properties and log ---- */
+  .drawer { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 52px); right: 12px; bottom: 120px; width: min(340px, calc(100% - 24px)); display: flex; flex-direction: column; border-radius: 24px; overflow: hidden; z-index: 3; }
+  .drawer-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 10px 6px 12px; }
+  .tabs { display: flex; gap: 4px; padding: 3px; border-radius: 999px; background: var(--chip); }
+  .tab { padding: 6px 14px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 700; color: var(--ink-soft); cursor: pointer; }
+  .tab[aria-selected='true'] { background: var(--chip-on); color: var(--ink); box-shadow: 0 2px 8px -2px rgb(80 35 15 / .3); }
+  .tab-body { flex: 1; overflow: auto; padding: 4px 14px 14px; }
+  .props-head { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 8px; }
+  .props-head h2 { margin: 0; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+  .chip-btn { padding: 5px 14px; border: 0; border-radius: 999px; background: var(--ink); color: #fff8ec !important; font-size: 12px; font-weight: 800; cursor: pointer; }
+  .chip-btn:disabled { opacity: .35; cursor: default; }
+  .holdings { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .holdings :global(li) { display: grid; gap: 4px; padding: 6px 8px; border-radius: 14px; background: var(--chip); }
+  .holdings :global(li.note) { display: block; padding: 10px; font-size: 13px; color: var(--ink-soft); background: var(--chip); }
+  .holdings :global(.h-name) { display: flex; gap: 8px; align-items: center; padding: 0; border: 0; background: none; text-align: left; font-weight: 800; font-size: 14px; cursor: pointer; }
+  .holdings :global(.h-name small) { display: block; font-weight: 600; font-size: 12px; color: var(--ink-soft); }
+  .holdings :global(.h-band) { width: 6px; align-self: stretch; border-radius: 3px; background: var(--band); }
+  :global(#game) :global(.h-do), :global(#game) :global(.card-do) { display: flex; gap: 4px; flex-wrap: wrap; }
+  :global(#game) :global(.h-do button), :global(#game) :global(.card-do button) { padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font-size: 12px; font-weight: 700; cursor: pointer; transition: transform .2s; }
+  :global(#game) :global(.h-do button:hover), :global(#game) :global(.card-do button:hover) { transform: translateY(-1px); border-color: var(--terra); }
+  .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--ink-soft); }
+  .log :global(li:first-child) { color: var(--ink); font-weight: 700; }
+
+  /* ---- Bottom bar: players, prompt, actions ---- */
+  .hud {
+    position: absolute;
+    left: 50%;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    translate: -50% 0;
+    width: min(860px, calc(100% - 24px));
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 10px 10px 12px;
+    border-radius: 24px;
+    transition: opacity .35s ease, transform .5s cubic-bezier(.2, .9, .25, 1);
+  }
+  .players { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .players :global(.pchip) { display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-size: 12px; font-weight: 800; white-space: nowrap; transition: background .3s, box-shadow .3s, transform .4s cubic-bezier(.2, 1.4, .4, 1); }
+  .players :global(.pchip img) { width: 30px; height: 30px; border-radius: 50%; object-fit: contain; background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--ring) 35%, #fff), #fff 70%); box-shadow: 0 0 0 2px var(--ring); }
+  .players :global(.pchip .cash) { color: var(--ink-soft); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .players :global(.pchip.now) { background: var(--chip-on); box-shadow: 0 0 0 2px var(--marigold), 0 4px 14px -4px rgb(240 164 34 / .7); transform: translateY(-2px); }
+  .players :global(.pchip.out) { opacity: .4; }
+  /* Five or six players: only the current one shows a name, so the bar fits. */
+  .players:has(:global(li:nth-child(5))) :global(.pchip:not(.now) .pname) { display: none; }
+  .turn { flex: 1; min-width: 0; }
+  .turn-label { margin: 0; font-weight: 800; font-size: 15px; line-height: 1.25; }
+  .turn-sub { margin: 2px 0 0; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .actions :global(.act) {
+    height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--rule);
+    border-radius: 15px;
+    background: var(--chip);
+    font-weight: 800;
+    font-size: 14px;
+    cursor: pointer;
+    transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), filter .2s, opacity .2s;
+  }
+  .actions :global(.act.primary) {
+    padding: 0 24px;
+    border: 0;
+    color: #fff8ec;
+    background: linear-gradient(180deg, #d4623f 0%, var(--terra) 55%, #9e3a24 100%);
+    box-shadow: 0 1px 0 rgb(255 255 255 / .35) inset, 0 -2px 0 rgb(0 0 0 / .12) inset, 0 8px 20px -8px rgb(143 51 32 / .8);
+  }
+  .actions :global(.act:hover) { filter: brightness(1.05); }
+  .actions :global(.act:active) { transform: scale(.94); transition-duration: .08s; }
+  .actions :global(.act:disabled) { opacity: .5; cursor: default; transform: none; }
+
+  /* ---- A space's card ---- */
+  .space-card { position: absolute; right: max(5vw, 24px); top: 50%; translate: 0 -50%; width: 340px; max-height: calc(100% - 140px); overflow: auto; border-radius: 26px; z-index: 4; }
+  .card-band { position: relative; height: 72px; background: var(--band, #ccc); }
+  .card-band::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(255 255 255 / .28), transparent 60%, rgb(0 0 0 / .08)); }
+  .card-icon { position: absolute; left: 20px; bottom: -22px; width: 52px; height: 52px; padding: 9px; border-radius: 16px; background: #fffaf1; box-shadow: 0 6px 16px -6px rgb(60 25 10 / .45); z-index: 1; }
+  .card-close { position: absolute; top: 12px; right: 12px; z-index: 2; }
+  .card-body { padding: 32px 22px 20px; }
+  .card-body :global(.card-kicker) { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .card-body :global(.card-title) { margin: 6px 0 4px; font-family: 'Fraunces Variable', Georgia, serif; font-weight: 700; font-size: 30px; line-height: 1.05; letter-spacing: -.01em; text-shadow: var(--emboss); }
+  .card-body :global(.card-kicker), .card-body :global(.card-price), .card-body :global(.r b) { text-shadow: var(--emboss); }
+  .card-body :global(.card-price) { font-size: 15px; font-weight: 800; color: var(--terra); }
+  .card-body :global(.rent) { margin-top: 12px; font-size: 13.5px; }
+  .card-body :global(.r) { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--rule); }
+  .card-body :global(.r b) { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .card-body :global(.r.hl) { margin: 0 -8px; padding-inline: 8px; border-radius: 8px; background: rgb(240 164 34 / .2); color: var(--terra-deep); }
+  .card-body :global(.card-note) { margin: 12px 0 0; font-size: 13.5px; line-height: 1.45; font-weight: 500; }
+  .card-body :global(.card-foot) { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
+  .card-body :global(.card-foot .dot) { width: 14px; height: 14px; border-radius: 50%; }
+  .card-body :global(.card-do) { margin-top: 10px; }
+
+  /* ---- A drawn Kismat or Lottery card ---- */
+  .drawn {
+    position: absolute;
+    left: 50%;
+    top: 22%;
+    translate: -50% 0;
+    width: min(330px, calc(100% - 48px));
+    display: grid;
+    gap: 8px;
+    padding: 22px 22px 16px;
+    border: 0;
+    border-radius: 22px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 0 0 6px var(--deck), 0 0 0 8px rgb(255 255 255 / .8), 0 40px 80px -30px rgb(70 30 10 / .6);
+    text-align: center;
+    cursor: pointer;
+    z-index: 4;
+  }
+  .drawn.kismat { --deck: #b8492f; }
+  .drawn.lottery { --deck: #3f8f4e; }
+  .drawn :global(b) { font-family: 'Fraunces Variable', Georgia, serif; font-size: 22px; color: var(--deck); text-shadow: var(--emboss); }
+  .drawn :global(span) { text-shadow: var(--emboss); }
+  .drawn :global(span) { font-size: 16px; font-weight: 700; line-height: 1.4; }
+  .drawn :global(small) { font-size: 11px; font-weight: 700; color: var(--ink-soft); letter-spacing: .04em; }
+
+  .toast { position: absolute; left: 50%; top: max(66px, calc(env(safe-area-inset-top) + 56px)); translate: -50% -12px; max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; opacity: 0; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .3s ease, translate .5s cubic-bezier(.2, 1.5, .4, 1); z-index: 2; }
+  .toast:global(.show) { opacity: 1; translate: -50% 0; }
+  .perf { position: absolute; left: 12px; top: 70px; margin: 0; padding: 8px 10px; border-radius: 10px; background: rgb(0 0 0 / .65); color: #b8ffb0; font: 11px/1.4 ui-monospace, monospace; z-index: 9; pointer-events: none; }
+
+  /* ---- Trade sheet ---- */
+  .sheet { width: min(36rem, calc(100vw - 2rem)); padding: 1.2rem; border: 1px solid var(--line); border-radius: 24px; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(24px); color: var(--fg); box-shadow: 0 30px 80px rgb(0 0 0 / .35); }
+  .sheet::backdrop { background: rgb(20 12 4 / .35); backdrop-filter: blur(3px); }
+  .sheet h2 { margin: 0 0 .6rem; font-family: 'Fraunces Variable', Georgia, serif; }
+  .trade-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: .8rem 0; }
+  .trade-sides h3 { margin: 0 0 .4rem; font-size: .9rem; }
+  .trade-sides :global(.check) { display: flex; gap: .4rem; align-items: center; padding: .25rem .4rem; border-left: 4px solid var(--band); margin-bottom: .25rem; font-size: .88rem; }
+  .field { display: grid; gap: .3rem; font-size: .85rem; margin-top: .4rem; }
+  .sheet .field input, .sheet .field select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .4rem .6rem; }
+  .row { display: flex; gap: .5rem; justify-content: flex-end; }
+
+  /* ---- Phones: a slimmer bar, the card as a bottom sheet ---- */
+  @media (max-width: 700px) {
+    .hud { flex-wrap: wrap; gap: 8px; padding: 8px; border-radius: 22px; }
+    .players { order: 0; }
+    .players :global(.pchip) { padding: 2px; }
+    .players :global(.pchip .pname), .players :global(.pchip:not(.now) .cash) { display: none; }
+    .players :global(.pchip.now) { padding-right: 10px; }
+    .turn { order: 1; flex-basis: 100%; }
+    .turn-label { font-size: 14px; }
+    .actions { order: 2; flex-basis: 100%; justify-content: stretch; }
+    .actions :global(.act) { flex: 1; height: 44px; padding: 0 8px; }
+    .pill span { display: none; }
+    .pill { width: 40px; padding: 0; justify-content: center; }
+    #reset-view { width: auto; padding: 0 12px; }
+    .space-card { left: 12px; right: 12px; top: auto; bottom: max(12px, env(safe-area-inset-bottom)); translate: none; width: auto; max-height: 62%; }
+    .card-band { height: 48px; }
+    .card-icon { width: 44px; height: 44px; left: 16px; bottom: -18px; padding: 7px; }
+    .card-body { padding: 26px 16px 14px; }
+    .card-body :global(.card-title) { font-size: 24px; }
+    .card-body :global(.rent) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; font-size: 12.5px; }
+    .game:global(.card-open) .hud { opacity: 0; transform: translateY(30px); pointer-events: none; }
+    .drawer { bottom: 12px; top: auto; height: 62%; width: auto; left: 12px; }
+    .trade-sides { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .game *, .game *::after { transition-duration: .01s !important; animation-duration: .01s !important; }
+  }
+</style>

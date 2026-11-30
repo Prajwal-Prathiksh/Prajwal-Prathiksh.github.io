@@ -1,0 +1,699 @@
+// Silk Board's rules: the game state, every action a player can take, and what each one does.
+//
+// `act(state, player, action, now, log)` is the single entry point. It checks the action against
+// the rules and, when it is allowed, applies it to `state` in place and returns true; otherwise it
+// changes nothing and returns false. The same function runs a game on one device, on a room's
+// host phone (guests' actions arrive as commands and are checked here) and in headless games.
+//
+// Built for speed, because headless games (tests, and later training computer players) run
+// millions of actions: per-player and per-space values live in typed arrays, nothing is
+// deep-copied per action (`cloneState` copies on request, in a few array slices), and words are
+// built only when the caller passes a `log` array. Dice and card shuffles come from a seeded
+// generator kept in the state, so a game replays exactly from its seed and its actions.
+
+import {
+  BANK_FLATS, BANK_TOWERS, BUILD, DECK, GROUP, GROUP_SPACES, JAIL, JAIL_FINE, JAIL_TURNS, K, KIND, KISMAT_CARDS, LOTTERY_CARDS,
+  METROS, METRO_RENT, MORTGAGE_INTEREST, N_SPACES, PARK_BONUS, PRICE, RENT, SALARY, SPACES, START, STARTING_CASH, TAX,
+  TOWER, UTILITIES, UTILITY_FACTOR, money, type Card,
+} from './board';
+
+/** How a game ends and what Cubbon Park does, chosen at setup. */
+export interface Rules {
+  /** `last`: play until one player is left; `time`: after `minutes`, the richest player wins at the end of a turn. */
+  end: { kind: 'last' } | { kind: 'time'; minutes: number };
+  /** `none`: a free rest; `pot`: taxes and fines collect there for whoever lands on it; `bonus`: a fixed payout. */
+  park: 'none' | 'pot' | 'bonus';
+}
+
+/**
+ * Whose move it is and what they may do:
+ * - `roll`: the current player rolls (or, at Silk Board, pays or uses a pass first);
+ * - `buy`: they landed on an unowned space and buy it or send it to auction;
+ * - `auction`: players bid in turn (`auctionTurn`) until one bidder is left;
+ * - `act`: their move is done; they may build, mortgage or trade, then end the turn;
+ * - `debt`: they owe `debt` and must raise it or go bankrupt;
+ * - `over`: `winner` holds the winner.
+ * Building, mortgaging and trading are allowed in `roll` and `act`.
+ */
+export type Phase = 'roll' | 'buy' | 'auction' | 'act' | 'debt' | 'over';
+
+/** One side of a trade: what that player hands over. */
+export interface TradeSide { cash: number; spaces: number[]; passes: number }
+/** A trade proposed by `from` to `to`, waiting for `to`'s answer. */
+export interface Trade { from: number; to: number; give: TradeSide; take: TradeSide }
+
+/** The two decks, as indices: 0 Kismat, 1 Lottery. */
+export const DECKS: Card[][] = [KISMAT_CARDS, LOTTERY_CARDS];
+const PASS_CARD = DECKS.map((cards) => cards.findIndex((c) => c.effect.kind === 'pass'));
+
+export interface State {
+  rules: Rules;
+  /** Seats, fixed for the game. */
+  names: string[];
+  tokens: string[];
+  /** Per player (lakhs). */
+  cash: Int32Array;
+  /** Per player: board index. */
+  pos: Uint8Array;
+  /** Per player: -1 when free, else failed attempts so far to roll out of Silk Board. */
+  jail: Int8Array;
+  /** Per player: green corridor passes held. */
+  passes: Uint8Array;
+  /** Per player: 1 once bankrupt. */
+  out: Uint8Array;
+  /** Per space: owner, or -1 for the bank. */
+  owner: Int8Array;
+  /** Per space: flats 0–4, or 5 for a tower. */
+  flats: Uint8Array;
+  /** Per space: 1 when mortgaged. */
+  mortgaged: Uint8Array;
+  current: number;
+  phase: Phase;
+  dice: [number, number] | null;
+  /** Doubles rolled in a row this turn; the third sends the player to Silk Board. */
+  doubles: number;
+  /** The last roll was a double, so the player rolls again after this move. */
+  again: boolean;
+  /** Cubbon Park's pot (lakhs), when that rule is on. */
+  pot: number;
+  /** Per deck: card order (indices into the deck); `deckAt` is the next card. */
+  deckOrder: Uint8Array[];
+  deckAt: Uint8Array;
+  /** Per deck: 1 while its green corridor pass is held by a player (then it is skipped). */
+  passOut: Uint8Array;
+  /** The space being auctioned, or -1 with no auction. */
+  auctionSpace: number;
+  /** Highest bid so far (lakhs); 0 before the first. */
+  auctionBid: number;
+  /** Who made the highest bid, or -1. */
+  auctionLeader: number;
+  /** Bidders still in: bit p for player p. */
+  auctionIn: number;
+  /** Whose bid it is, or -1. */
+  auctionTurn: number;
+  trade: Trade | null;
+  /** What the current player owes (lakhs), 0 with no debt, and to whom (-1: the bank). */
+  debt: number;
+  debtTo: number;
+  /** The last card drawn, for the page: deck and card index, or -1. */
+  cardDeck: number;
+  cardIndex: number;
+  /** The generator's state; every roll and shuffle advances it. */
+  seed: number;
+  /** When a timed game ends (ms since the epoch); 0 for last player standing. */
+  endsAt: number;
+  /** The winner, or -1. */
+  winner: number;
+}
+
+/** Everything a player can do; `act` decides whether it is allowed now. */
+export type Action =
+  | { type: 'roll' }
+  | { type: 'pay-fine' }
+  | { type: 'use-pass' }
+  | { type: 'buy' }
+  | { type: 'decline' }
+  | { type: 'bid'; amount: number }
+  | { type: 'pass-bid' }
+  | { type: 'build'; space: number }
+  | { type: 'sell'; space: number }
+  | { type: 'mortgage'; space: number }
+  | { type: 'unmortgage'; space: number }
+  | { type: 'propose'; to: number; give: TradeSide; take: TradeSide }
+  | { type: 'accept' }
+  | { type: 'reject' }
+  | { type: 'pay-debt' }
+  | { type: 'bankrupt' }
+  | { type: 'end-turn' };
+
+// ---- Random numbers ----
+
+/** Mulberry32, advancing `s.seed`: a number in [0, 1). */
+function random(s: State): number {
+  s.seed = (s.seed + 0x6d2b79f5) | 0;
+  let t = s.seed;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+function shuffle(s: State, order: Uint8Array) {
+  for (let i = 0; i < order.length; i++) order[i] = i;
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(random(s) * (i + 1));
+    const t = order[i]; order[i] = order[j]; order[j] = t;
+  }
+}
+
+// ---- Setting up, copying and sending ----
+
+/** A new game for `players` (name and token each), seated in the given order. */
+export function newGame(players: { name: string; token: string }[], rules: Rules, seed: number, now: number): State {
+  const n = players.length;
+  const s: State = {
+    rules, names: players.map((p) => p.name), tokens: players.map((p) => p.token),
+    cash: new Int32Array(n).fill(STARTING_CASH), pos: new Uint8Array(n).fill(START), jail: new Int8Array(n).fill(-1),
+    passes: new Uint8Array(n), out: new Uint8Array(n),
+    owner: new Int8Array(N_SPACES).fill(-1), flats: new Uint8Array(N_SPACES), mortgaged: new Uint8Array(N_SPACES),
+    current: 0, phase: 'roll', dice: null, doubles: 0, again: false, pot: 0,
+    deckOrder: DECKS.map((cards) => new Uint8Array(cards.length)), deckAt: new Uint8Array(2), passOut: new Uint8Array(2),
+    auctionSpace: -1, auctionBid: 0, auctionLeader: -1, auctionIn: 0, auctionTurn: -1, trade: null,
+    debt: 0, debtTo: -1, cardDeck: -1, cardIndex: -1,
+    seed: seed | 0, endsAt: rules.end.kind === 'time' ? now + rules.end.minutes * 60_000 : 0, winner: -1,
+  };
+  for (const order of s.deckOrder) shuffle(s, order);
+  return s;
+}
+
+const ARRAYS = ['cash', 'pos', 'jail', 'passes', 'out', 'owner', 'flats', 'mortgaged', 'deckAt', 'passOut'] as const;
+
+/** An independent copy of `s` (typed arrays sliced, the rest copied), for keeping a snapshot. */
+export function cloneState(s: State): State {
+  const c = {
+    ...s, names: [...s.names], tokens: [...s.tokens], deckOrder: s.deckOrder.map((d) => d.slice()),
+    dice: s.dice && ([...s.dice] as [number, number]), trade: s.trade && structuredClone(s.trade),
+  } as State;
+  for (const key of ARRAYS) (c as unknown as Record<string, unknown>)[key] = s[key].slice();
+  return c;
+}
+
+/** `s` as plain JSON-safe data (typed arrays as number arrays), for room snapshots and saves. */
+export function toPlain(s: State): Record<string, unknown> {
+  const plain: Record<string, unknown> = { ...s, deckOrder: s.deckOrder.map((d) => Array.from(d)) };
+  for (const key of ARRAYS) plain[key] = Array.from(s[key]);
+  return plain;
+}
+
+/** A State from `toPlain`'s output. It trusts the shape: the host makes it, and guests only show it. */
+export function fromPlain(plain: Record<string, unknown>): State {
+  const p = plain as unknown as Record<string, number[]> & State;
+  return {
+    ...p,
+    cash: Int32Array.from(p.cash), pos: Uint8Array.from(p.pos), jail: Int8Array.from(p.jail), passes: Uint8Array.from(p.passes),
+    out: Uint8Array.from(p.out), owner: Int8Array.from(p.owner), flats: Uint8Array.from(p.flats),
+    mortgaged: Uint8Array.from(p.mortgaged), deckAt: Uint8Array.from(p.deckAt), passOut: Uint8Array.from(p.passOut),
+    deckOrder: (p.deckOrder as unknown as number[][]).map((d) => Uint8Array.from(d)),
+  };
+}
+
+// ---- Reading the state ----
+
+/** The owner of every locality in `group`, when one player holds them all; otherwise -1. */
+export function groupOwner(s: State, group: number): number {
+  const spaces = GROUP_SPACES[group];
+  const o = s.owner[spaces[0]];
+  for (let k = 1; k < spaces.length; k++) if (s.owner[spaces[k]] !== o) return -1;
+  return o;
+}
+function countOwned(s: State, p: number, of: Uint8Array) {
+  let n = 0;
+  for (let k = 0; k < of.length; k++) if (s.owner[of[k]] === p) n++;
+  return n;
+}
+/** Flats (towers excluded) and towers standing on the board. */
+function buildingsUsed(s: State): [number, number] {
+  let flats = 0;
+  let towers = 0;
+  for (let i = 0; i < N_SPACES; i++) { const f = s.flats[i]; if (f === TOWER) towers++; else flats += f; }
+  return [flats, towers];
+}
+function alive(s: State) {
+  let n = 0;
+  for (let p = 0; p < s.out.length; p++) if (!s.out[p]) n++;
+  return n;
+}
+
+/** Rent (lakhs) for `lander` landing on `i`, given the dice total; 0 when unowned, mortgaged or their own. */
+export function rentFor(s: State, i: number, lander: number, diceTotal: number): number {
+  const o = s.owner[i];
+  if (o < 0 || o === lander || s.mortgaged[i]) return 0;
+  const kind = KIND[i];
+  if (kind === K.metro) return METRO_RENT[countOwned(s, o, METROS)];
+  if (kind === K.utility) return diceTotal * UTILITY_FACTOR[countOwned(s, o, UTILITIES)];
+  const f = s.flats[i];
+  if (f) return RENT[i * 6 + f];
+  // A whole group, none of it mortgaged, doubles the rent with no flats.
+  const g = GROUP[i];
+  let full = groupOwner(s, g) === o;
+  if (full) for (const j of GROUP_SPACES[g]) if (s.mortgaged[j]) { full = false; break; }
+  return RENT[i * 6] * (full ? 2 : 1);
+}
+
+/** What `p` would have after selling everything: cash, properties (half when mortgaged) and buildings at half cost. */
+export function netWorth(s: State, p: number): number {
+  let worth = s.cash[p];
+  for (let i = 0; i < N_SPACES; i++) {
+    if (s.owner[i] !== p) continue;
+    worth += s.mortgaged[i] ? PRICE[i] / 2 : PRICE[i];
+    worth += s.flats[i] * BUILD[i] / 2;
+  }
+  return worth;
+}
+
+// ---- What is allowed now (shared by `act` and the page, which greys out the rest) ----
+
+/** The current player between rolls, free to build, mortgage and trade. */
+const managing = (s: State, p: number) => p === s.current && (s.phase === 'roll' || s.phase === 'act') && !s.trade;
+const inDebt = (s: State, p: number) => p === s.current && s.phase === 'debt';
+
+/** True when `p` may add a flat (or, on four flats, a tower) at `i` now. */
+export function canBuild(s: State, p: number, i: number): boolean {
+  if (KIND[i] !== K.locality || s.owner[i] !== p || s.flats[i] >= TOWER || !managing(s, p) || s.cash[p] < BUILD[i]) return false;
+  const g = GROUP[i];
+  if (groupOwner(s, g) !== p) return false;
+  let least = TOWER;
+  for (const j of GROUP_SPACES[g]) { if (s.mortgaged[j]) return false; least = Math.min(least, s.flats[j]); }
+  // Even building: never more than one flat ahead of the rest of the group.
+  if (s.flats[i] > least) return false;
+  const [flats, towers] = buildingsUsed(s);
+  return s.flats[i] === 4 ? towers < BANK_TOWERS : flats < BANK_FLATS;
+}
+
+/** True when `p` may sell one building at `i` back to the bank now. */
+export function canSell(s: State, p: number, i: number): boolean {
+  if (s.owner[i] !== p || s.flats[i] === 0 || !(managing(s, p) || inDebt(s, p))) return false;
+  let most = 0;
+  for (const j of GROUP_SPACES[GROUP[i]]) most = Math.max(most, s.flats[j]);
+  // Even selling: only from the most built-up localities; breaking a tower needs four flats in the bank.
+  if (s.flats[i] < most) return false;
+  return s.flats[i] !== TOWER || buildingsUsed(s)[0] <= BANK_FLATS - 4;
+}
+
+/** True when `p` may mortgage `i` now: theirs, not mortgaged, and no buildings anywhere in its group. */
+export function canMortgage(s: State, p: number, i: number): boolean {
+  if (s.owner[i] !== p || s.mortgaged[i] || !(managing(s, p) || inDebt(s, p))) return false;
+  const g = GROUP[i];
+  if (g >= 0) for (const j of GROUP_SPACES[g]) if (s.flats[j]) return false;
+  return true;
+}
+
+/** What paying off the mortgage on `i` costs: the loan plus interest. */
+export const unmortgageCost = (i: number) => Math.ceil(PRICE[i] / 2 * (1 + MORTGAGE_INTEREST));
+export const canUnmortgage = (s: State, p: number, i: number) =>
+  s.owner[i] === p && s.mortgaged[i] === 1 && managing(s, p) && s.cash[p] >= unmortgageCost(i);
+
+/** The player who must act next: the auction's bidder, a trade's recipient, or the current player. */
+export function whoActs(s: State): number {
+  if (s.phase === 'auction') return s.auctionTurn;
+  if (s.trade) return s.trade.to;
+  return s.current;
+}
+
+// ---- Moving money ----
+
+type Log = string[] | null | undefined;
+
+/**
+ * `p` pays `amount` to `to` (a player, or -1 for the bank; `tax` sends bank payments to Cubbon
+ * Park's pot when that rule is on). Without the cash, the game waits in `debt` for them to raise
+ * it or go bankrupt.
+ */
+function pay(s: State, p: number, amount: number, to: number, tax: boolean, log: Log) {
+  if (amount <= 0) return;
+  if (s.cash[p] >= amount) {
+    s.cash[p] -= amount;
+    if (to >= 0) s.cash[to] += amount;
+    else if (tax && s.rules.park === 'pot') s.pot += amount;
+    return;
+  }
+  s.debt = amount;
+  s.debtTo = to;
+  s.phase = 'debt';
+  log?.push(`${s.names[p]} owes ${money(amount)} and has ${money(s.cash[p])}: raise the money or go bankrupt.`);
+}
+
+/** Hands everything `p` owns to `to` (or back to the bank, -1) and takes them out of the game. */
+function goBankrupt(s: State, p: number, to: number, log: Log) {
+  for (let i = 0; i < N_SPACES; i++) {
+    if (s.owner[i] !== p) continue;
+    s.flats[i] = 0;
+    if (to < 0) { s.owner[i] = -1; s.mortgaged[i] = 0; } else s.owner[i] = to;
+  }
+  if (to >= 0) { s.cash[to] += s.cash[p]; s.passes[to] += s.passes[p]; }
+  else if (s.passes[p]) s.passOut.fill(0);
+  s.cash[p] = 0;
+  s.passes[p] = 0;
+  s.out[p] = 1;
+  s.debt = 0;
+  log?.push(`${s.names[p]} is bankrupt${to < 0 ? '' : `; ${s.names[to]} takes everything`}.`);
+  if (alive(s) === 1) finish(s, s.out.indexOf(0), log);
+}
+
+function finish(s: State, winner: number, log: Log) {
+  s.phase = 'over';
+  s.winner = winner;
+  log?.push(`${s.names[winner]} wins!`);
+}
+
+// ---- Moving around the board ----
+
+function moveTo(s: State, p: number, to: number, log: Log) {
+  if (to < s.pos[p]) {
+    s.cash[p] += SALARY;
+    log?.push(`${s.names[p]} passes Majestic and collects ${money(SALARY)}.`);
+  }
+  s.pos[p] = to;
+}
+
+function sendToJail(s: State, p: number, log: Log) {
+  s.pos[p] = JAIL;
+  s.jail[p] = 0;
+  s.again = false;
+  s.doubles = 0;
+  s.phase = 'act';
+  log?.push(`${s.names[p]} is stuck at Silk Board.`);
+}
+
+/** Resolves landing on the current player's space. `factor` doubles metro fares, or sets the utility multiplier, after a card move. */
+function land(s: State, log: Log, factor = 0) {
+  const p = s.current;
+  const i = s.pos[p];
+  const kind = KIND[i];
+  const total = s.dice ? s.dice[0] + s.dice[1] : 7;
+  s.phase = 'act';
+  if (PRICE[i]) {
+    const o = s.owner[i];
+    if (o < 0) { s.phase = 'buy'; return; }
+    let rent = rentFor(s, i, p, total);
+    if (factor && rent) rent = kind === K.metro ? rent * factor : kind === K.utility ? total * factor : rent;
+    if (rent) {
+      log?.push(`${s.names[p]} pays ${money(rent)} rent to ${s.names[o]} for ${SPACES[i].name}.`);
+      pay(s, p, rent, o, false, log);
+    }
+    return;
+  }
+  if (kind === K.tax) { log?.push(`${s.names[p]} pays ${SPACES[i].name}: ${money(TAX[i])}.`); pay(s, p, TAX[i], -1, true, log); return; }
+  if (kind === K.goToJail) { sendToJail(s, p, log); return; }
+  if (kind === K.park) {
+    const prize = s.rules.park === 'pot' ? s.pot : s.rules.park === 'bonus' ? PARK_BONUS : 0;
+    if (prize) {
+      s.cash[p] += prize;
+      if (s.rules.park === 'pot') s.pot = 0;
+      log?.push(`${s.names[p]} relaxes in Cubbon Park and collects ${money(prize)}.`);
+    }
+    return;
+  }
+  if (kind === K.card) draw(s, DECK[i], log);
+}
+
+function draw(s: State, d: number, log: Log) {
+  const order = s.deckOrder[d];
+  let index = order[s.deckAt[d]];
+  s.deckAt[d] = (s.deckAt[d] + 1) % order.length;
+  // A pass held by a player is out of the deck: draw the next card instead.
+  if (index === PASS_CARD[d] && s.passOut[d]) { index = order[s.deckAt[d]]; s.deckAt[d] = (s.deckAt[d] + 1) % order.length; }
+  const card = DECKS[d][index];
+  const p = s.current;
+  s.cardDeck = d;
+  s.cardIndex = index;
+  log?.push(`${s.names[p]} draws: ${card.text}`);
+  const e = card.effect;
+  switch (e.kind) {
+    case 'pass': s.passes[p]++; s.passOut[d] = 1; break;
+    case 'collect': s.cash[p] += e.amount; break;
+    case 'pay': pay(s, p, e.amount, -1, true, log); break;
+    case 'collect-each':
+      // Each pays what they can: a gift is not a debt that could bankrupt them.
+      for (let q = 0; q < s.out.length; q++) {
+        if (q === p || s.out[q]) continue;
+        const given = Math.min(e.amount, s.cash[q]);
+        s.cash[q] -= given;
+        s.cash[p] += given;
+      }
+      break;
+    case 'pay-each': {
+      const others = alive(s) - 1;
+      if (s.cash[p] >= e.amount * others) {
+        for (let q = 0; q < s.out.length; q++) if (q !== p && !s.out[q]) { s.cash[p] -= e.amount; s.cash[q] += e.amount; }
+      } else pay(s, p, e.amount * others, -1, false, log);
+      break;
+    }
+    case 'repairs': {
+      let cost = 0;
+      for (let i = 0; i < N_SPACES; i++) if (s.owner[i] === p) cost += s.flats[i] === TOWER ? e.perTower : s.flats[i] * e.perFlat;
+      pay(s, p, cost, -1, true, log);
+      break;
+    }
+    case 'jail': sendToJail(s, p, log); break;
+    case 'move-to': moveTo(s, p, e.to, log); land(s, log); break;
+    case 'move-by': s.pos[p] = (s.pos[p] + e.steps + N_SPACES) % N_SPACES; land(s, log); break;
+    case 'nearest-metro': case 'nearest-utility': {
+      const kind = e.kind === 'nearest-metro' ? K.metro : K.utility;
+      let to = s.pos[p];
+      do to = (to + 1) % N_SPACES; while (KIND[to] !== kind);
+      moveTo(s, p, to, log);
+      land(s, log, kind === K.metro ? 2 : 10);
+      break;
+    }
+  }
+}
+
+// ---- Turns ----
+
+/** Passes the turn on (or gives a double's extra roll), and ends a timed game whose time is up. */
+function endTurn(s: State, now: number, log: Log) {
+  const p = s.current;
+  if (s.again && !s.out[p] && s.jail[p] < 0) {
+    s.phase = 'roll';
+    s.again = false;
+    log?.push(`${s.names[p]} rolled a double and goes again.`);
+    return;
+  }
+  if (s.endsAt && now >= s.endsAt) {
+    let best = -1;
+    for (let q = 0; q < s.out.length; q++) if (!s.out[q] && (best < 0 || netWorth(s, q) > netWorth(s, best))) best = q;
+    log?.push('Time is up: the richest player wins.');
+    finish(s, best, log);
+    return;
+  }
+  do s.current = (s.current + 1) % s.out.length; while (s.out[s.current]);
+  s.phase = 'roll';
+  s.dice = null;
+  s.doubles = 0;
+  s.again = false;
+  s.cardIndex = -1;
+}
+
+/** The next bidder after `from` still in the auction, or -1 when none. */
+function nextBidder(s: State, from: number): number {
+  const n = s.out.length;
+  for (let k = 1; k <= n; k++) { const q = (from + k) % n; if (s.auctionIn & (1 << q)) return q; }
+  return -1;
+}
+
+function startAuction(s: State, space: number, log: Log) {
+  s.auctionSpace = space;
+  s.auctionBid = 0;
+  s.auctionLeader = -1;
+  s.auctionIn = 0;
+  for (let q = 0; q < s.out.length; q++) if (!s.out[q]) s.auctionIn |= 1 << q;
+  s.phase = 'auction';
+  // Bidding starts with the player after the one who declined, and they may bid too.
+  s.auctionTurn = nextBidder(s, s.current);
+  log?.push(`${SPACES[space].name} goes to auction.`);
+}
+
+/** Ends the auction when only the leader is left (or everyone passed without a bid); otherwise moves to the next bidder. */
+function advanceAuction(s: State, from: number, log: Log) {
+  const onlyLeader = s.auctionLeader >= 0 && s.auctionIn === 1 << s.auctionLeader;
+  if (s.auctionIn === 0 || onlyLeader) {
+    const i = s.auctionSpace;
+    if (s.auctionLeader >= 0) {
+      s.cash[s.auctionLeader] -= s.auctionBid;
+      s.owner[i] = s.auctionLeader;
+      log?.push(`${s.names[s.auctionLeader]} wins ${SPACES[i].name} for ${money(s.auctionBid)}.`);
+    } else log?.push(`Nobody bid; ${SPACES[i].name} stays with the bank.`);
+    s.auctionSpace = -1;
+    s.auctionTurn = -1;
+    s.phase = 'act';
+    return;
+  }
+  s.auctionTurn = nextBidder(s, from);
+}
+
+function validSide(s: State, p: number, side: TradeSide) {
+  if (!Number.isInteger(side.cash) || side.cash < 0 || side.cash > s.cash[p]) return false;
+  if (!Number.isInteger(side.passes) || side.passes < 0 || side.passes > s.passes[p]) return false;
+  if (!Array.isArray(side.spaces) || new Set(side.spaces).size !== side.spaces.length) return false;
+  for (const i of side.spaces) {
+    if (!Number.isInteger(i) || i < 0 || i >= N_SPACES || s.owner[i] !== p) return false;
+    // Buildings must be sold off a group before any of it changes hands.
+    if (GROUP[i] >= 0) for (const j of GROUP_SPACES[GROUP[i]]) if (s.flats[j]) return false;
+  }
+  return true;
+}
+const emptySide = (t: TradeSide) => !t.cash && !t.passes && !t.spaces.length;
+
+function handOver(s: State, from: number, to: number, side: TradeSide) {
+  s.cash[from] -= side.cash;
+  s.cash[to] += side.cash;
+  s.passes[from] -= side.passes;
+  s.passes[to] += side.passes;
+  for (const i of side.spaces) s.owner[i] = to;
+}
+
+/**
+ * Applies `action` by `player` to `s` in place and returns true, or returns false and changes
+ * nothing when it is not allowed now. `now` (ms since the epoch) decides whether a timed game is
+ * over at the end of a turn; `log`, when given, receives what happened in words.
+ */
+export function act(s: State, player: number, action: Action, now: number, log?: string[] | null): boolean {
+  if (s.phase === 'over' || !Number.isInteger(player) || player < 0 || player >= s.out.length || s.out[player]) return false;
+  const mine = player === s.current;
+  const name = s.names[player];
+
+  switch (action.type) {
+    case 'roll': {
+      if (!mine || s.phase !== 'roll' || s.trade) return false;
+      const d1 = 1 + Math.floor(random(s) * 6);
+      const d2 = 1 + Math.floor(random(s) * 6);
+      s.dice = [d1, d2];
+      s.cardIndex = -1;
+      const double = d1 === d2;
+      log?.push(`${name} rolls ${d1} and ${d2}.`);
+      if (s.jail[player] >= 0) {
+        if (double) {
+          s.jail[player] = -1;
+          log?.push(`${name} rolls a double and gets out of Silk Board.`);
+        } else if (++s.jail[player] >= JAIL_TURNS) {
+          // After the last failed attempt the fine is due; unpaid, it becomes a debt first.
+          s.jail[player] = -1;
+          log?.push(`${name} has waited long enough and pays ${money(JAIL_FINE)} to leave.`);
+          if (s.cash[player] < JAIL_FINE) { pay(s, player, JAIL_FINE, -1, true, log); return true; }
+          pay(s, player, JAIL_FINE, -1, true, log);
+        } else { s.phase = 'act'; return true; }
+        moveTo(s, player, (s.pos[player] + d1 + d2) % N_SPACES, log);
+        land(s, log);
+        return true;
+      }
+      if (double && ++s.doubles === 3) { sendToJail(s, player, log); return true; }
+      s.again = double;
+      moveTo(s, player, (s.pos[player] + d1 + d2) % N_SPACES, log);
+      land(s, log);
+      return true;
+    }
+    case 'pay-fine': case 'use-pass': {
+      if (!mine || s.phase !== 'roll' || s.jail[player] < 0) return false;
+      if (action.type === 'use-pass') {
+        if (!s.passes[player]) return false;
+        s.passes[player]--;
+        // The pass goes back into whichever deck is missing one.
+        s.passOut[s.passOut[0] ? 0 : 1] = 0;
+      } else {
+        if (s.cash[player] < JAIL_FINE) return false;
+        pay(s, player, JAIL_FINE, -1, true, log);
+      }
+      s.jail[player] = -1;
+      log?.push(`${name} leaves Silk Board.`);
+      return true;
+    }
+    case 'buy': {
+      const i = s.pos[player];
+      if (!mine || s.phase !== 'buy' || s.cash[player] < PRICE[i]) return false;
+      s.cash[player] -= PRICE[i];
+      s.owner[i] = player;
+      log?.push(`${name} buys ${SPACES[i].name} for ${money(PRICE[i])}.`);
+      s.phase = 'act';
+      return true;
+    }
+    case 'decline': {
+      if (!mine || s.phase !== 'buy') return false;
+      startAuction(s, s.pos[player], log);
+      return true;
+    }
+    case 'bid': {
+      const amount = action.amount;
+      if (s.phase !== 'auction' || s.auctionTurn !== player || !Number.isInteger(amount)
+        || amount <= s.auctionBid || amount > s.cash[player]) return false;
+      s.auctionBid = amount;
+      s.auctionLeader = player;
+      log?.push(`${name} bids ${money(amount)}.`);
+      advanceAuction(s, player, log);
+      return true;
+    }
+    case 'pass-bid': {
+      if (s.phase !== 'auction' || s.auctionTurn !== player) return false;
+      s.auctionIn &= ~(1 << player);
+      log?.push(`${name} passes.`);
+      advanceAuction(s, player, log);
+      return true;
+    }
+    case 'build': {
+      const i = action.space;
+      if (!Number.isInteger(i) || i < 0 || i >= N_SPACES || !canBuild(s, player, i)) return false;
+      s.cash[player] -= BUILD[i];
+      s.flats[i] = s.flats[i] === 4 ? TOWER : s.flats[i] + 1;
+      log?.push(`${name} builds ${s.flats[i] === TOWER ? 'an apartment tower' : 'a flat'} in ${SPACES[i].name}.`);
+      return true;
+    }
+    case 'sell': {
+      const i = action.space;
+      if (!Number.isInteger(i) || i < 0 || i >= N_SPACES || !canSell(s, player, i)) return false;
+      s.cash[player] += BUILD[i] / 2;
+      s.flats[i] = s.flats[i] === TOWER ? 4 : s.flats[i] - 1;
+      log?.push(`${name} sells a building in ${SPACES[i].name}.`);
+      return true;
+    }
+    case 'mortgage': {
+      const i = action.space;
+      if (!Number.isInteger(i) || i < 0 || i >= N_SPACES || !canMortgage(s, player, i)) return false;
+      s.mortgaged[i] = 1;
+      s.cash[player] += PRICE[i] / 2;
+      log?.push(`${name} mortgages ${SPACES[i].name}.`);
+      return true;
+    }
+    case 'unmortgage': {
+      const i = action.space;
+      if (!Number.isInteger(i) || i < 0 || i >= N_SPACES || !canUnmortgage(s, player, i)) return false;
+      s.mortgaged[i] = 0;
+      s.cash[player] -= unmortgageCost(i);
+      log?.push(`${name} pays off the mortgage on ${SPACES[i].name}.`);
+      return true;
+    }
+    case 'propose': {
+      const to = action.to;
+      if (!managing(s, player) || !Number.isInteger(to) || to === player || to < 0 || to >= s.out.length || s.out[to]
+        || !action.give || !action.take || !validSide(s, player, action.give) || !validSide(s, to, action.take)
+        || (emptySide(action.give) && emptySide(action.take))) return false;
+      s.trade = { from: player, to, give: structuredClone(action.give), take: structuredClone(action.take) };
+      log?.push(`${name} offers ${s.names[to]} a trade.`);
+      return true;
+    }
+    case 'accept': case 'reject': {
+      const t = s.trade;
+      if (!t || (action.type === 'accept' ? t.to !== player : t.to !== player && t.from !== player)) return false;
+      s.trade = null;
+      if (action.type === 'reject') {
+        log?.push(`${name} ${t.from === player ? 'withdraws the offer' : 'turns down the trade'}.`);
+        return true;
+      }
+      // The offer may have gone stale since it was made (cash spent); then it lapses.
+      if (!validSide(s, t.from, t.give) || !validSide(s, t.to, t.take)) return true;
+      handOver(s, t.from, t.to, t.give);
+      handOver(s, t.to, t.from, t.take);
+      log?.push(`${name} accepts the trade with ${s.names[t.from]}.`);
+      return true;
+    }
+    case 'pay-debt': {
+      if (!inDebt(s, player) || s.cash[player] < s.debt) return false;
+      const amount = s.debt;
+      s.debt = 0;
+      s.phase = 'act';
+      pay(s, player, amount, s.debtTo, s.debtTo < 0, log);
+      log?.push(`${name} pays what they owed.`);
+      return true;
+    }
+    case 'bankrupt': {
+      if (!inDebt(s, player)) return false;
+      goBankrupt(s, player, s.debtTo, log);
+      // Going bankrupt may have ended the game; TypeScript cannot see that through the call.
+      if ((s.phase as Phase) !== 'over') { s.again = false; endTurn(s, now, log); }
+      return true;
+    }
+    case 'end-turn': {
+      if (!mine || s.phase !== 'act' || s.trade) return false;
+      endTurn(s, now, log);
+      return true;
+    }
+  }
+  return false;
+}

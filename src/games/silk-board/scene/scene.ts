@@ -23,6 +23,18 @@ const V3 = THREE.Vector3;
 /** Tokens are modelled about 0.5 units long; this sizes them to the spaces (0.82 wide). */
 const TOKEN_SCALE = 1.3;
 const DIE = 0.42;
+/**
+ * Upright screens: the home view's angle from overhead (radians) and the half-width it fits
+ * across the screen. The board is 10 across and its frame 11; fitting a little inside the plinth
+ * (12.3) gives the board the narrow screen's width, and the steeper view spends the spare height
+ * on depth instead of empty table.
+ */
+const POLAR_TALL = 0.24, FIT_TALL = 5.2;
+/**
+ * Wide screens: the home view's angle from overhead (radians). A steeper slant fits a wider board
+ * into a short screen, but squashes the far row until its names are hard to read.
+ */
+const POLAR_WIDE = 0.56;
 
 /** Easing curves, progress 0–1 in and out. */
 export const ease = {
@@ -123,6 +135,10 @@ export class BoardScene {
   private width = 1;
   private height = 1;
   private insets: Insets = { top: 64, bottom: 100 };
+  /** The home pose changed while the camera was gliding; it moves there when the glide ends. */
+  private homeMoved = false;
+  /** Set while `reframe` resizes: the camera stays where it is, for the glide to start from. */
+  private holdView = false;
   private maxAniso: number;
   private lastFlats = new Uint8Array(40);
   private hoverIndex = -1;
@@ -170,7 +186,12 @@ export class BoardScene {
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.09, enablePan: false, rotateSpeed: 0.55, zoomSpeed: 0.7, minPolarAngle: 0.12, maxPolarAngle: 1.15 });
     this.controls.addEventListener('change', () => this.invalidate());
-    this.controls.addEventListener('start', () => this.setHome(false));
+    // The view leaves home only when a drag or pinch actually moves it: a tap (which also starts
+    // the controls) keeps it home, so later layout changes still re-frame the board.
+    let interacting = false;
+    this.controls.addEventListener('start', () => { interacting = true; });
+    this.controls.addEventListener('end', () => { interacting = false; });
+    this.controls.addEventListener('change', () => { if (interacting) this.setHome(false); });
 
     this.addLights();
     this.addTable();
@@ -1108,32 +1129,42 @@ export class BoardScene {
     if (i.top === insets.top && i.bottom === insets.bottom && (i.left ?? 0) === (insets.left ?? 0) && (i.right ?? 0) === (insets.right ?? 0)) return;
     this.insets = insets;
     if (glide && this.atHome && this.focused < 0) {
-      this.home = this.homePose();
+      this.setHomePose();
       this.animateCam(this.home, 650, ease.inOut);
       return;
     }
     this.resize();
   }
 
-  private isPhone() { return this.width / this.height < 0.8 || this.width < 700; }
+  /** An upright screen (a phone or a tablet held tall): the board fills the width from more overhead. */
+  private isPhone() { return this.width / this.height < 0.8; }
+
+  /** Recomputes the home pose, and the zoom limits that go with it (the controls hold the camera between them). */
+  private setHomePose() {
+    this.home = this.homePose();
+    this.controls.minDistance = this.home.r * 0.42;
+    this.controls.maxDistance = this.home.r * 1.3;
+  }
 
   /** The closest home pose at which the whole table fits between the overlays. */
   private homePose(): Pose {
-    const w = this.width, h = this.height, phone = this.isPhone();
+    const w = this.width, h = this.height;
+    const { top, bottom, left = 0, right = 0 } = this.insets;
+    // The view suits the space the overlays leave, not the whole screen: a phone on its side
+    // with a panel down the right leaves a nearly square space, which the overhead view fills best.
+    const phone = (w - left - right) / Math.max(1, h - top - bottom) < 1.1;
     this.camera.fov = phone ? 38 : 30;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     // A steeper view than a seated player's: names face the camera more and stay readable.
-    const polar = phone ? 0.5 : 0.72, target = new V3(0, -0.3, 0);
-    const mx = phone ? 0.035 : 0.05;
-    const { top, bottom, left = 0, right = 0 } = this.insets;
+    const polar = phone ? POLAR_TALL : POLAR_WIDE, target = new V3(0, -0.3, 0);
+    const mx = phone ? 0.02 : 0.05;
     const avail = (h - top - bottom) / h;
     const availW = (w - left - right) / w;
     const cam = new THREE.PerspectiveCamera(this.camera.fov, w / h, 0.5, 400);
-    const e = phone ? 5.85 : 6.3;
+    const e = phone ? FIT_TALL : 6.3;
     const pts: THREE.Vector3[] = [];
     for (const x of [-e, e]) for (const z of [-e, e]) for (const y of [-0.9, 0.2]) pts.push(new V3(x, y, z));
-    if (phone) pts.push(new V3(0, -0.9, 6.7), new V3(0, -0.9, -6.7));
     const v = new V3();
     const box = (r: number) => {
       cam.position.setFromSpherical(new THREE.Spherical(r, polar, 0)).add(target);
@@ -1179,7 +1210,17 @@ export class BoardScene {
       tgt.lerpVectors(from.target, goal.target, k);
       this.controls.target.copy(tgt);
       this.applyCam({ target: tgt, r: from.r + (goal.r - from.r) * k, polar: from.polar + (goal.polar - from.polar) * k, az: from.az + dAz * k, sx: from.sx + (goal.sx - from.sx) * k, sy: from.sy + (goal.sy - from.sy) * k });
-    }, e, true, false).then(() => { if (gen === this.camGen) this.camAnimating = false; return gen === this.camGen; });
+    }, e, true, false).then(() => {
+      if (gen !== this.camGen) return false;
+      this.camAnimating = false;
+      if (this.homeMoved && this.atHome && this.focused < 0) {
+        this.applyCam(this.home);
+        this.controls.target.copy(this.home.target);
+        this.invalidate();
+      }
+      this.homeMoved = false;
+      return true;
+    });
   }
 
   private setHome(home: boolean) {
@@ -1200,14 +1241,19 @@ export class BoardScene {
     this.invalidate();
   }
 
-  /** Swings the camera to face space `i` up close, leaving room for the page's card beside it. */
-  focus(i: number) {
+  /**
+   * Swings the camera to face space `i` up close, leaving room for the page's card beside it.
+   * @param at - where on screen (CSS pixels) the space should end up; by default beside a card on
+   *   the right, or above one at the bottom of an upright screen.
+   */
+  focus(i: number, at?: { x: number; y: number }) {
     if (this.focused < 0) this.saved = this.readCam();
     this.focused = i;
     this.controls.enabled = false;
     this.highlight(i, true);
     const f = FRAMES[i], phone = this.isPhone();
-    this.animateCam({ target: new V3(f.x * 0.94, 0.05, f.z * 0.94), r: this.home.r * (phone ? 0.42 : 0.5), polar: phone ? 0.62 : 0.74, az: f.az, sx: phone ? 0 : 0.16, sy: phone ? 0.17 : 0 }, 900);
+    const sx = at ? 0.5 - at.x / this.width : phone ? 0 : 0.16, sy = at ? 0.5 - at.y / this.height : phone ? 0.17 : 0;
+    this.animateCam({ target: new V3(f.x * 0.94, 0.05, f.z * 0.94), r: this.home.r * (phone ? 0.42 : 0.5), polar: phone ? 0.62 : 0.74, az: f.az, sx, sy }, 900);
   }
 
   /** Returns from `focus` to where the camera was before it. */
@@ -1218,6 +1264,29 @@ export class BoardScene {
     const back = this.saved ?? this.home;
     this.saved = null;
     this.animateCam(back, 750, ease.inOut).then((mine) => { if (mine) { this.controls.enabled = true; this.controls.update(); } });
+  }
+
+  /**
+   * Fits the table to a screen just laid out afresh (a phone turned), without waiting for the
+   * canvas's resize to be observed. A view at home slides in from the middle of the new screen,
+   * a little farther off and turned by `spin` (radians), to its new home over `ms`; `jump` skips
+   * that. A view the player moved keeps its angle and distance. A space in focus stays in
+   * focus, and closing its card returns to the new home.
+   */
+  reframe(jump = false, spin = 0, ms = 800) {
+    const glide = !jump && this.atHome && this.focused < 0;
+    this.holdView = glide;
+    this.resize();
+    this.holdView = false;
+    this.saved = null;
+    if (!glide) return;
+    // The home pose's view offset puts the table in the middle of the space the overlays leave;
+    // shifting it by half the difference of opposite insets puts it in the middle of the screen.
+    const h = this.home, { top, bottom, left = 0, right = 0 } = this.insets;
+    const from = { ...h, r: h.r * 1.08, az: h.az + spin, sx: h.sx + (left - right) / (2 * this.width), sy: h.sy + (top - bottom) / (2 * this.height) };
+    this.controls.target.copy(h.target);
+    this.applyCam(from);
+    this.animateCam(h, ms, ease.inOut);
   }
 
   /** Eases the camera back to the home view. */
@@ -1243,10 +1312,13 @@ export class BoardScene {
     if (!this.stats.frames && !this.gpu.fast) this.renderer.setPixelRatio(Math.max(1, Math.min(this.dprCap, Math.sqrt(START_PIXELS / (r.width * r.height)))));
     this.renderer.setSize(r.width, r.height, false);
     this.camera.aspect = r.width / r.height;
-    this.home = this.homePose();
-    this.controls.minDistance = this.home.r * 0.42;
-    this.controls.maxDistance = this.home.r * 1.3;
-    if (this.atHome && this.focused < 0) { this.applyCam(this.home); this.controls.target.copy(this.home.target); this.controls.update(); }
+    this.setHomePose();
+    // A camera gliding home (after the overlays moved) would land on the home it set out for;
+    // it takes the new one when it arrives instead.
+    if (this.atHome && this.focused < 0 && !this.holdView) {
+      if (this.camAnimating) this.homeMoved = true;
+      else { this.applyCam(this.home); this.controls.target.copy(this.home.target); this.controls.update(); }
+    }
     this.camera.updateProjectionMatrix();
     this.invalidate();
   }

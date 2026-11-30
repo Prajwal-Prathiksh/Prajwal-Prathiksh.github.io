@@ -50,20 +50,20 @@ export const DAY: Palette = {
   slotFill: 'rgba(110,70,40,.06)', slotStroke: 'rgba(110,70,40,.45)', deckInk: [TERRA, LEAF],
   decks: [['#c9553a', '#8f3320'], ['#4c9d5a', '#2a6b37']], cardPaper: '#fbf3e4', foil: MARIGOLD,
   die: '#fbf5ea', pip: ['#5a3a2a', '#24150e'], pipRed: ['#d4553a', '#8f2a18'],
-  weight: 5,
+  weight: 6,
   rail: ['#b9c0c8', '#6f7882'],
 };
 
 /** The night board: deep slate-blue paper printed in cream and marigold, like the city after dark. */
 export const NIGHT: Palette = {
   face: '#1e2633', centre: '#18202b', glow: '#253043', line: '#5b6880',
-  ink: '#f6ecda', inkSoft: '#c2b49c', price: '#f5c56f',
+  ink: '#fbf3e6', inkSoft: '#d9ccb4', price: '#f8cd7c',
   ruleA: 'rgba(240,120,80,.55)', ruleB: 'rgba(245,197,111,.6)',
   corners: { 0: '#3d3220', 10: '#3d2824', 20: '#20372b', 30: '#3d2c1f' },
   slotFill: 'rgba(245,197,111,.06)', slotStroke: 'rgba(245,197,111,.5)', deckInk: ['#ff8a62', '#74cc84'],
   decks: [['#8e2f1f', '#4d160c'], ['#25603a', '#0f3320']], cardPaper: '#16120f', foil: '#e8b65a',
   die: '#26211d', pip: ['#f7d796', '#c99a45'], pipRed: ['#ff8a62', '#c2452a'],
-  weight: 2,
+  weight: 3,
   rail: ['#e3e7ec', '#9aa3ad'],
 };
 
@@ -107,12 +107,38 @@ function wrapLines(g: G, text: string, maxW: number): string[] {
   return lines;
 }
 
-/** Wraps text to `maxW` in at most two lines, shrinking the font until every line fits. */
+/** Sets the largest font up to `size` (texture pixels, in steps of 2, at least 24) at which `text` fits on one line within `maxW`. */
+function fitFont(g: G, text: string, maxW: number, size: number, weight: number, fam = SANS) {
+  let s = size;
+  do { g.font = `${weight} ${s}px ${fam}`; s -= 2; } while (g.measureText(text).width > maxW && s >= 24);
+}
+
+/**
+ * Where long one-word place names break naturally (Bomman·ahalli, Rajaji·nagar): a word may split
+ * before one of these endings, with a hyphen, when that lets the name be printed larger.
+ */
+const ENDINGS = ['HALLI', 'NAGAR', 'GUDI', 'SHANKARI', 'MANGALA', 'WARAM', 'FIELD', 'HANKA'];
+
+/** `text` with one word split before a natural ending ("BOMMANA- HALLI"), for each such word. */
+function broken(text: string): string[] {
+  const words = text.split(' ');
+  return words.flatMap((w, k) => ENDINGS.filter((e) => w.endsWith(e) && w.length - e.length >= 3)
+    .map((e) => [...words.slice(0, k), `${w.slice(0, -e.length)}-`, e, ...words.slice(k + 1)].join(' ')));
+}
+
+/**
+ * Wraps text to `maxW` in at most two lines, shrinking the font until every line fits. A long
+ * word may break at a natural ending (see `broken`) if the name then fits at a larger size.
+ */
 function fitText(g: G, text: string, maxW: number, size: number, weight: number, fam = SANS, minSize = 22) {
+  const options = [text, ...broken(text)];
   for (let s = size; s >= minSize; s -= 2) {
     g.font = `${weight} ${s}px ${fam}`;
-    const lines = wrapLines(g, text, maxW);
-    if (lines.length <= 2 && lines.every((l) => g.measureText(l).width <= maxW)) return { lines, size: s };
+    for (const option of options) {
+      const lines = wrapLines(g, option, maxW);
+      // A hyphen must end its line: "BOMMANA- HALLI" on one line is never printed.
+      if (lines.length <= 2 && lines.every((l) => !l.includes('- ') && g.measureText(l).width <= maxW)) return { lines, size: s };
+    }
   }
   g.font = `${weight} ${minSize}px ${fam}`;
   return { lines: wrapLines(g, text, maxW), size: minSize };
@@ -371,8 +397,8 @@ const CORNER_TEXT: Record<number, { title: string; kicker: string }> = {
 };
 
 // Type sizes are in texture pixels (a side space's label is about 337 × 426 to 337 × 532), as
-// large as the longest names allow: the home view shows the board at a slant, and small type
-// blurs first.
+// large as each space allows: names wrap to two lines and every line shrinks only as far as it
+// must to fit, because the board is seen small and at a slant, where small type blurs first.
 /** One label, centred on the origin in a `w` × `h` tile; `w > h` is the wide layout. */
 function drawLabel(g: G, i: number, w: number, h: number) {
   const sp = SPACES[i];
@@ -394,9 +420,10 @@ function drawLabel(g: G, i: number, w: number, h: number) {
   }
   if (sp.kind === 'locality') {
     g.fillStyle = P.ink;
-    const t = fitText(g, sp.name.toUpperCase(), w * 0.88, 66, 800, SANS, 34);
-    drawLines(g, t.lines, 0, wide ? -h * 0.13 : -h * 0.2, t.size, 1.06);
-    g.fillStyle = P.price; g.font = `800 60px ${SANS}`;
+    const t = fitText(g, sp.name.toUpperCase(), w * 0.9, 76, 800, SANS, 36);
+    drawLines(g, t.lines, 0, wide ? -h * 0.13 : -h * 0.2, t.size, 1.04);
+    g.fillStyle = P.price;
+    fitFont(g, money(sp.price!), w * 0.9, 70, 800);
     inked(g, money(sp.price!), 0, wide ? h * 0.27 : h * 0.33);
     return;
   }
@@ -409,17 +436,18 @@ function drawLabel(g: G, i: number, w: number, h: number) {
   // Wide: the icon on the left, the words stacked on the right. Tall: words above and below the icon.
   const cx = wide ? w * 0.14 : 0, textW = wide ? w * 0.62 : w * 0.88;
   g.fillStyle = P.ink;
-  const t = fitText(g, sp.name.toUpperCase(), textW, 60, 800, SANS, 30);
+  const t = fitText(g, sp.name.toUpperCase(), textW, 68, 800, SANS, 32);
   const nameY = wide ? -h * 0.24 : -h / 2 + h * (t.lines.length > 1 ? 0.16 : 0.135);
   drawLines(g, t.lines, cx, nameY, t.size, 1.06);
   const subY = nameY + (t.lines.length - 1) * t.size * 0.53 + t.size * 0.5 + 30;
-  if (sub) { g.fillStyle = P.inkSoft; g.font = `700 36px ${SANS}`; inked(g, sub, cx, subY); }
+  if (sub) { g.fillStyle = P.inkSoft; fitFont(g, sub, textW, 40, 700); inked(g, sub, cx, subY); }
   g.save();
   if (wide) g.translate(-w * 0.3, 0); else g.translate(0, -h / 2 + h * 0.59);
   ICONS[iconOf(sp)](g, wide ? h * 0.56 : w * 0.46, sp.line);
   g.restore();
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = isCard ? P.inkSoft : P.price; g.font = `800 ${isCard ? 40 : 56}px ${SANS}`;
+  g.fillStyle = isCard ? P.inkSoft : P.price;
+  fitFont(g, foot, textW, isCard ? 46 : 64, 800);
   inked(g, foot, cx, wide ? h * 0.32 : h / 2 - h * 0.1);
 }
 

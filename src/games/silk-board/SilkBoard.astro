@@ -9,57 +9,62 @@ import Base from '../../layouts/Base.astro';
 import { money } from './board';
 import '@fontsource-variable/manrope';
 import '@fontsource-variable/fraunces';
+import '@fontsource-variable/cinzel';
 ---
 
 <Base wide title="Silk Board" description="Silk Board: buy, build and trade your way across Bengaluru, from Kengeri to Indiranagar, on a 3D board. Play against the computer or friends.">
-  <p class="back"><a href="/playroom/">← Playroom</a></p>
-  <h1>Silk Board</h1>
-  <p class="muted intro">Buy, build and trade your way across Bengaluru, from Kengeri to Indiranagar. Mind the traffic.</p>
-
-  <form id="setup" class="setup">
-    <section class="setup-block">
-      <h2>Players</h2>
-      <div id="seats" class="seats"></div>
-      <p id="seat-note" class="muted small"></p>
-    </section>
-    <div class="setup-split">
-      <section class="setup-block">
-        <h2>Game length</h2>
-        <div class="segmented" role="radiogroup" aria-label="Game length">
-          <label><input type="radio" name="end" value="last" checked /><span>Last one standing</span></label>
-          <label><input type="radio" name="end" value="time" /><span>Time limit</span></label>
-        </div>
-        <label class="minutes" id="minutes-row" hidden>Minutes
-          <select name="minutes"><option>30</option><option selected>45</option><option>60</option><option>90</option></select>
-        </label>
-        <p class="muted small">With a time limit, the richest player when time runs out wins: cash, plus property and buildings at what they would fetch.</p>
-      </section>
-      <section class="setup-block">
-        <h2>Cubbon Park</h2>
-        <div class="segmented stack" role="radiogroup" aria-label="Cubbon Park rule">
-          <label><input type="radio" name="park" value="none" checked /><span>Just a park</span></label>
-          <label><input type="radio" name="park" value="pot" /><span>Collects taxes and fines</span></label>
-          <label><input type="radio" name="park" value="bonus" /><span>Pays {money(100)}</span></label>
-        </div>
-        <p class="muted small">"Collects" puts every tax, fine and repair bill in a pot for whoever next relaxes in the park.</p>
-      </section>
-    </div>
-    <button class="btn primary start-btn" id="start" type="submit">Start game</button>
-  </form>
-
-  <div id="game" class="game" hidden>
+  <div id="game" class="game setting-up">
     <canvas id="scene" class="scene" tabindex="-1" aria-label="The board. Tap a space to see its card."></canvas>
     <p class="loading" id="loading">Setting up the board…</p>
 
+    <form id="setup" class="setup glass" aria-labelledby="setup-title">
+      <div class="setup-head">
+        <h1 id="setup-title">Silk Board</h1>
+        <p>Buy, build and trade your way across Bengaluru, from Kengeri to Indiranagar. Mind the traffic.</p>
+      </div>
+      <section class="setup-section">
+        <div class="section-head"><h2>Players</h2><button type="button" class="chip-btn" id="add-seat">+ Add player</button></div>
+        <ol class="seats" id="seats"></ol>
+      </section>
+      <section class="setup-section">
+        <h2>Game length</h2>
+        <div class="pills" role="radiogroup" aria-label="Game length">
+          <label><input type="radio" name="end" value="last" checked /><span>Last one standing</span></label>
+          <label><input type="radio" name="end" value="time" /><span>Timed</span></label>
+          <select name="minutes" id="minutes" aria-label="Minutes" hidden>
+            <option value="30">30 min</option><option value="45" selected>45 min</option><option value="60">60 min</option><option value="90">90 min</option>
+          </select>
+        </div>
+        <p class="hint" id="end-hint"></p>
+      </section>
+      <section class="setup-section">
+        <h2>Cubbon Park</h2>
+        <div class="pills" role="radiogroup" aria-label="Cubbon Park rule">
+          <label><input type="radio" name="park" value="none" checked /><span>Just a park</span></label>
+          <label><input type="radio" name="park" value="pot" /><span>Jackpot</span></label>
+          <label><input type="radio" name="park" value="bonus" /><span>Pays {money(100)}</span></label>
+        </div>
+        <p class="hint" id="park-hint"></p>
+      </section>
+      <button class="start" id="start" type="submit">Start game</button>
+    </form>
+
     <header class="topbar">
       <div class="brand glass">
-        <button type="button" class="icon-btn" id="exit" aria-label="Leave the game">
+        <button type="button" class="icon-btn" id="exit" aria-label="Back to the Playroom">
           <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
         <span class="brand-name">Silk Board</span>
         <span class="clock" id="clock" hidden></span>
       </div>
       <div class="tools">
+        <button type="button" class="pill glass icon-pill" id="stats-toggle" aria-pressed="false" title="Show frame rate and performance (F)">
+          <svg viewBox="0 0 24 24"><path d="M3 17h3l3-8 4 12 3-7 2 3h3" /></svg>
+        </button>
+        <button type="button" class="pill glass" id="label-mode" aria-pressed="true" title="Names on the board: turn to face you, or stay as printed">
+          <svg viewBox="0 0 24 24"><path d="M4 18 8.5 6 13 18M5.6 14h5.8" /><path d="M16 6.5a5 5 0 0 1 4 4.9M20 7v4h-4" /></svg>
+          <span id="label-mode-name">Face me</span>
+        </button>
         <button type="button" class="pill glass" id="theme-cycle" aria-label="Theme">
           <svg viewBox="0 0 24 24" class="t-auto"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></svg>
           <svg viewBox="0 0 24 24" class="t-light"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
@@ -101,7 +106,7 @@ import '@fontsource-variable/fraunces';
       <div class="actions" id="actions"></div>
     </div>
 
-    <div class="space-card glass" id="space-card" role="dialog" aria-labelledby="space-title" hidden>
+    <div class="space-card glass" id="space-card" role="dialog" aria-labelledby="card-title" hidden>
       <div class="card-band" id="card-band"><img class="card-icon" id="card-icon" alt="" /></div>
       <button type="button" class="icon-btn card-close" id="card-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       <div class="card-body" id="card-body"></div>
@@ -109,7 +114,14 @@ import '@fontsource-variable/fraunces';
 
     <button type="button" class="drawn" id="drawn" hidden></button>
     <div class="toast glass" id="toast" role="status"></div>
-    <pre class="perf" id="perf" hidden></pre>
+    <section class="stats glass" id="stats" aria-label="Performance" hidden>
+      <div class="stats-head">
+        <span class="fps"><b id="fps">–</b><small id="fps-unit">fps</small></span>
+        <span class="stats-hz" id="stats-hz"></span>
+      </div>
+      <canvas class="spark" id="spark" width="232" height="44" aria-hidden="true"></canvas>
+      <dl class="stats-rows" id="stats-rows"></dl>
+    </section>
   </div>
 
   <dialog class="sheet trade" id="trade-sheet" aria-labelledby="trade-title">
@@ -135,9 +147,9 @@ import '@fontsource-variable/fraunces';
    * state is always the truth and the scene only catches up. Computer players act after a short
    * pause (see `pump`).
    */
-  import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITY_FACTOR, JAIL_FINE, SALARY, money } from './board';
+  import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITIES, UTILITY_FACTOR, JAIL_FINE, SALARY, money } from './board';
   import {
-    act, canBuild, canMortgage, canSell, canUnmortgage, cloneState, newGame, rentFor, unmortgageCost, whoActs, DECKS,
+    act, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
     type Action, type Rules, type State, type TradeSide,
   } from './rules';
   import { computerAction } from './ai';
@@ -155,10 +167,28 @@ import '@fontsource-variable/fraunces';
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Markup and text last written to each element. */
+  const written = new WeakMap<Element, string>();
+  /**
+   * Writes `html` into `el` only when it differs from what was last written. The overlays sit on
+   * frosted glass, and every rewrite makes the browser redraw them over a fresh blur, which on
+   * integrated GPUs can cost a whole frame in the middle of an animation.
+   */
+  function setHTML(el: Element, html: string) {
+    if (written.get(el) === html) return false;
+    written.set(el, html);
+    el.innerHTML = html;
+    return true;
+  }
+  function setText(el: Element, text: string) {
+    if (el.textContent !== text) el.textContent = text;
+  }
   const showPerf = new URLSearchParams(location.search).has('perf');
 
+  /** The 3D table, once built (see `buildScene`). */
+  let scene: BoardScene | null = null;
   const fontsReady = () => Promise.race([
-    Promise.all([document.fonts.load('700 80px "Fraunces Variable"'), document.fonts.load('800 40px "Manrope Variable"')]),
+    Promise.all([document.fonts.load('700 80px "Fraunces Variable"'), document.fonts.load('800 40px "Manrope Variable"'), document.fonts.load('700 80px "Cinzel Variable"')]),
     new Promise((r) => setTimeout(r, 2500)),
   ]);
   // ---- Theme: the site's light, dark or automatic choice picks the day or night table ----
@@ -183,8 +213,24 @@ import '@fontsource-variable/fraunces';
   });
   new MutationObserver(showTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   systemDark.addEventListener('change', showTheme);
-  // After this script has run: `showTheme` reads `scene`, declared further down.
-  queueMicrotask(showTheme);
+  showTheme();
+
+  // ---- Labels on the spaces: turn to face the viewer, or stay as on a printed board ----
+
+  const labelKey = 'silk-board:labels';
+  let labelMode: 'face' | 'fixed' = 'face';
+  try { if (localStorage.getItem(labelKey) === 'fixed') labelMode = 'fixed'; } catch { /* the default applies */ }
+  function showLabelMode() {
+    $('label-mode-name').textContent = labelMode === 'face' ? 'Face me' : 'As printed';
+    $('label-mode').setAttribute('aria-pressed', String(labelMode === 'face'));
+  }
+  $('label-mode').addEventListener('click', () => {
+    labelMode = labelMode === 'face' ? 'fixed' : 'face';
+    try { localStorage.setItem(labelKey, labelMode); } catch { /* the choice lasts for this visit */ }
+    showLabelMode();
+    scene?.setLabelMode(labelMode);
+  });
+  showLabelMode();
 
   /** Where building the table spent its time, for the profiling overlay. */
   let bootParts = '';
@@ -198,23 +244,38 @@ import '@fontsource-variable/fraunces';
       const t0 = performance.now();
       const [{ BoardScene }] = await Promise.all([import('./scene/scene'), fontsReady()]);
       const t1 = performance.now();
-      const s = new BoardScene($<HTMLCanvasElement>('scene'), isNight());
+      const s = new BoardScene($<HTMLCanvasElement>('scene'), isNight(), labelMode);
       const t2 = performance.now();
       await s.ready();
       bootParts = `code+fonts ${(t1 - t0).toFixed(0)} · build ${(t2 - t1).toFixed(0)} · face ${(performance.now() - t2).toFixed(0)} ms`;
       // A space opens its card (moving straight from one open card to the next); anywhere else closes it.
       s.onPick = (i, x, y) => (i < 0 ? closeSpaceCard() : i !== cardOpen ? openSpaceCard(i, x, y) : undefined);
       s.onViewChange = (home) => { $('reset-view').hidden = home; };
-      new ResizeObserver(fitInsets).observe($('hud'));
+      const fit = new ResizeObserver(() => fitInsets());
+      fit.observe($('hud'));
+      fit.observe($('setup'));
       // The theme may have changed while the table was being built.
       s.setTheme(isNight());
       return s;
     })();
     return sceneBuilt;
   }
-  setTimeout(buildScene, 300);
+  // The table is the setup screen's backdrop, so it is built straight away.
+  setTimeout(() => buildScene().then((s) => {
+    scene = s;
+    // Draws the 40 card icons in idle moments, so the first tap on a space has nothing to draw.
+    const idle = (cb: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(cb) : setTimeout(cb, 50));
+    let next = 0;
+    const warmIcons = () => { const end = Math.min(40, next + 8); for (; next < end; next++) iconUrl(next); if (next < 40) idle(warmIcons); };
+    idle(warmIcons);
+    setStats(statsOn);
+    $('loading').hidden = true;
+    previewTokens();
+    fitInsets();
+    $('scene').classList.add('shown');
+  }), 0);
 
-  // ---- Setup ----
+  // ---- Setup: a glass panel on the table; the chosen tokens wait on Majestic in 3D ----
 
   const seats: Seat[] = [
     { kind: 'person', name: 'Player 1', token: 'auto' },
@@ -225,44 +286,106 @@ import '@fontsource-variable/fraunces';
     { kind: 'off', name: 'Player 6', token: 'bus' },
   ];
   const seatsEl = $('seats');
+  const active = () => seats.filter((s) => s.kind !== 'off');
 
-  /** Redraws the seat rows; a token taken by another active seat is unavailable. */
+  /**
+   * Redraws the seat rows. Each seated player shows in the colour they will play in (by seat
+   * order), with their token; a token another player holds cannot be picked.
+   */
   function renderSeats() {
+    let k = 0;
+    const seated = active().length;
     seatsEl.innerHTML = seats.map((seat, i) => {
+      if (seat.kind === 'off') return '';
+      const colour = COLOURS[k++];
       const taken = new Set(seats.filter((s, j) => j !== i && s.kind !== 'off').map((s) => s.token));
-      return `<div class="seat ${seat.kind}" style="--seat:${COLOURS[i]}">
-        <div class="seat-kind" role="radiogroup" aria-label="Seat ${i + 1}">${(['person', 'computer', 'off'] as const).map((k) =>
-          `<label><input type="radio" name="kind-${i}" value="${k}" ${k === seat.kind ? 'checked' : ''}/><span>${k === 'person' ? 'Person' : k === 'computer' ? 'Computer' : 'Empty'}</span></label>`).join('')}</div>
-        ${seat.kind === 'off' ? '<span class="seat-empty muted">Empty seat</span>' : `
-        <input class="seat-name" name="name-${i}" maxlength="18" value="${escapeHtml(seat.name)}" aria-label="Seat ${i + 1} name" />
-        <div class="token-pick" role="radiogroup" aria-label="Seat ${i + 1} token">${TOKENS.map((t) =>
-          `<label title="${TOKEN_NAMES[t]}"><input type="radio" name="token-${i}" value="${t}" ${t === seat.token ? 'checked' : ''} ${taken.has(t) ? 'disabled' : ''}/><img src="${tokenImg(t)}" alt="${TOKEN_NAMES[t]}" /></label>`).join('')}</div>`}
-      </div>`;
+      return `<li class="seat" style="--seat:${colour}">
+        <span class="seat-token"><img src="${tokenImg(seat.token)}" alt="" /></span>
+        <input class="seat-name" name="name-${i}" maxlength="18" value="${escapeHtml(seat.name)}" aria-label="Player name" autocomplete="off" />
+        <span class="kind" role="radiogroup" aria-label="Who plays">${(['person', 'computer'] as const).map((kind) =>
+          `<label><input type="radio" name="kind-${i}" value="${kind}" ${kind === seat.kind ? 'checked' : ''}/><span>${kind === 'person' ? 'Person' : 'Computer'}</span></label>`).join('')}</span>
+        <button type="button" class="seat-remove" data-remove="${i}" aria-label="Remove ${escapeHtml(seat.name)}" ${seated <= 2 ? 'hidden' : ''}><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" /></svg></button>
+        <span class="token-pick" role="radiogroup" aria-label="Token">${TOKENS.map((t) =>
+          `<label title="${TOKEN_NAMES[t]}"><input type="radio" name="token-${i}" value="${t}" ${t === seat.token ? 'checked' : ''} ${taken.has(t) ? 'disabled' : ''}/><img src="${tokenImg(t)}" alt="${TOKEN_NAMES[t]}" /></label>`).join('')}</span>
+      </li>`;
     }).join('');
-    const playing = seats.filter((s) => s.kind !== 'off').length;
-    $('seat-note').textContent = playing < 2 ? 'Seat at least two players.' : `${playing} players.`;
-    $<HTMLButtonElement>('start').disabled = playing < 2;
+    $<HTMLButtonElement>('add-seat').hidden = seated >= seats.length;
+    previewTokens();
   }
+
+  /** Puts the seated players' tokens on Majestic, so the table shows who is about to play. */
+  function previewTokens() {
+    if (!scene || !$('game').classList.contains('setting-up')) return;
+    const list = active();
+    scene.setPlayers(list.map((s) => s.token), COLOURS);
+    scene.place(list.map(() => 0), list.map(() => 0));
+  }
+
+  const HINTS: Record<string, string> = {
+    last: 'Play until everyone else is bankrupt.',
+    time: 'When time runs out, the richest player wins: cash plus what their property and buildings would fetch.',
+    none: 'A free rest, nothing more.',
+    pot: 'Taxes, fines and repair bills pile up in the park, and whoever lands there takes the lot.',
+    bonus: `Landing in the park pays ${money(100)}.`,
+  };
+  function showHints() {
+    const f = new FormData($<HTMLFormElement>('setup'));
+    $('end-hint').textContent = HINTS[String(f.get('end'))];
+    $('park-hint').textContent = HINTS[String(f.get('park'))];
+    $('minutes').hidden = f.get('end') !== 'time';
+  }
+
   $('setup').addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement;
     const [field, at] = input.name.split('-');
     const i = Number(at);
     if (field === 'kind') {
-      seats[i].kind = input.value as Seat['kind'];
-      // A seat coming back takes a free token if its own was picked meanwhile.
-      const used = new Set(seats.filter((s, j) => j !== i && s.kind !== 'off').map((s) => s.token));
-      if (used.has(seats[i].token)) seats[i].token = TOKENS.find((t) => !used.has(t))!;
+      const seat = seats[i];
+      // A default name follows the switch between person and computer; a typed one stays.
+      if (/^(Player|Computer) \d+$/.test(seat.name)) {
+        const n = seats.filter((s, j) => j < i && s.kind === input.value).length + 1;
+        seat.name = input.value === 'person' ? `Player ${n}` : `Computer ${n}`;
+      }
+      seat.kind = input.value as Seat['kind'];
       renderSeats();
     } else if (field === 'token') { seats[i].token = input.value; renderSeats(); }
     else if (field === 'name') seats[i].name = input.value.trim() || `Player ${i + 1}`;
-    else if (input.name === 'end') $('minutes-row').hidden = input.value !== 'time';
+    else showHints();
+  });
+  $('add-seat').addEventListener('click', () => {
+    const i = seats.findIndex((s) => s.kind === 'off');
+    if (i < 0) return;
+    const used = new Set(active().map((s) => s.token));
+    seats[i].kind = 'computer';
+    seats[i].name = `Computer ${seats.filter((s) => s.kind === 'computer').length}`;
+    if (used.has(seats[i].token)) seats[i].token = TOKENS.find((t) => !used.has(t))!;
+    renderSeats();
+  });
+  seatsEl.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-remove]');
+    if (!b) return;
+    seats[Number(b.dataset.remove)].kind = 'off';
+    renderSeats();
   });
   renderSeats();
+  showHints();
+
+  /** Switches the table between setting up (the panel) and playing (the bar and the drawer). */
+  function setMode(mode: 'setup' | 'play') {
+    const game = $('game');
+    const panel = $('setup');
+    game.classList.toggle('setting-up', mode === 'setup');
+    $('exit').setAttribute('aria-label', mode === 'setup' ? 'Back to the Playroom' : 'Leave the game');
+    if (!reduceMotion) {
+      const el = mode === 'setup' ? panel : $('hud');
+      el.animate([{ transform: mode === 'setup' ? 'translateX(-24px)' : 'translateY(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration, easing: SPRING.easing });
+    }
+    fitInsets(true);
+  }
 
   // ---- Game ----
 
   let state: State;
-  let scene: BoardScene | null = null;
   /** Per player: whether a computer plays them. */
   let computer: boolean[] = [];
   /** True while a move animates; buttons wait. */
@@ -294,14 +417,14 @@ import '@fontsource-variable/fraunces';
     log = [`${state.names[0]} goes first.`];
     const id = ++gameId;
     busy = false;
-    $('setup').hidden = true;
-    $('game').hidden = false;
     const t0 = performance.now();
     scene = await buildScene();
+    setStats(statsOn);
     // Time from pressing Start to a table ready to play: near zero once the background build is done.
     bootMs = performance.now() - t0;
     if (id !== gameId) return;
     $('loading').hidden = true;
+    setMode('play');
     scene.setPlayers(state.tokens, COLOURS);
     sync();
     // Compiles every shader now, so the first roll or tap does not stall on it.
@@ -311,14 +434,17 @@ import '@fontsource-variable/fraunces';
     pump();
   });
 
-  /** Leaves the table for the setup screen, after asking if a game is still on. */
+  /** From setup, back to the Playroom; from a game, back to setup, after asking if the game is still on. */
   $('exit').addEventListener('click', () => {
+    if ($('game').classList.contains('setting-up')) { location.href = '/playroom/'; return; }
     if (state && state.phase !== 'over' && !confirm('Leave this game? It will be lost.')) return;
     gameId++;
+    busy = false;
     closeSpaceCard();
     setDrawer(false);
-    $('game').hidden = true;
-    $('setup').hidden = false;
+    hideDrawn();
+    setMode('setup');
+    previewTokens();
   });
 
   const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, reduceMotion ? Math.min(ms, 60) : ms));
@@ -414,20 +540,29 @@ import '@fontsource-variable/fraunces';
 
   // ---- Overlays ----
 
-  /** Tells the scene how much of the screen the top bar and the bottom bar cover. */
-  function fitInsets() {
+  /**
+   * Tells the scene how much of the screen the overlays cover: the top bar and the bottom bar in
+   * play; while setting up, the panel (on the left of wide screens, at the bottom of phones).
+   */
+  function fitInsets(glide = false) {
     if (!scene) return;
     const top = document.querySelector('.topbar')!.getBoundingClientRect().bottom + 8;
+    if ($('game').classList.contains('setting-up')) {
+      const r = $('setup').getBoundingClientRect();
+      const side = r.height > innerHeight * 0.75;
+      scene.setInsets(side ? { top, bottom: 16, left: r.right + 12 } : { top, bottom: innerHeight - r.top + 8 }, glide);
+      return;
+    }
     const hud = $('hud').getBoundingClientRect();
-    scene.setInsets({ top, bottom: innerHeight - hud.top + 10 });
+    scene.setInsets({ top, bottom: innerHeight - hud.top + 10 }, glide);
   }
 
   function drawPlayers() {
-    $('players').innerHTML = state.names.map((name, p) => {
+    setHTML($('players'), state.names.map((name, p) => {
       const tags = [state.jail[p] >= 0 ? 'At Silk Board' : '', computer[p] ? 'Computer' : ''].filter(Boolean).join(' · ');
-      return `<li class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}" style="--ring:${COLOURS[p]}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}">
-        <img src="${tokenImg(state.tokens[p])}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${state.out[p] ? 'Out' : money(state.cash[p])}</span></li>`;
-    }).join('');
+      return `<li><button type="button" class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}" data-player="${p}" style="--ring:${COLOURS[p]}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}: see their card">
+        <img src="${tokenImg(state.tokens[p])}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${state.out[p] ? 'Out' : money(state.cash[p])}</span></button></li>`;
+    }).join(''));
   }
 
   /** The prompt and buttons: what the player whose move it is must do now. */
@@ -498,9 +633,10 @@ import '@fontsource-variable/fraunces';
       prompt = `${state.names[t.from]} offers ${state.names[t.to]} ${side(t.give)} for ${side(t.take)}`;
       buttons = computer[t.to] ? [] : [{ label: 'Accept', action: { type: 'accept' }, primary: true }, { label: 'Decline', action: { type: 'reject' } }];
     }
-    $('prompt').textContent = prompt;
-    if (!busy) $('turn-sub').textContent = log[log.length - 1] ?? '';
-    actions.innerHTML = buttons.map((b, k) => `<button type="button" class="act${b.primary ? ' primary' : ''}" data-k="${k}" ${b.disabled || busy ? 'disabled' : ''}>${b.label}</button>`).join('');
+    setText($('prompt'), prompt);
+    if (!busy) setText($('turn-sub'), log[log.length - 1] ?? '');
+    setHTML(actions, buttons.map((b, k) => `<button type="button" class="act${b.primary ? ' primary' : ''}" data-k="${k}" ${b.disabled || busy ? 'disabled' : ''}>${b.label}</button>`).join(''));
+    // Handlers are bound every time: the same buttons can stand for new actions (a bid's amount).
     actions.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((el) => {
       const b = buttons[Number(el.dataset.k)];
       el.onclick = () => (b.run ? b.run() : personDoes(b.action!));
@@ -509,19 +645,21 @@ import '@fontsource-variable/fraunces';
 
   /** The current person's properties, with build, sell and mortgage buttons. */
   function drawHoldings() {
+    // A closed drawer is drawn when it opens.
+    if ($('drawer').hidden) return;
     const p = viewer();
     const list = $('holdings');
     $('holdings-title').textContent = p >= 0 ? `${state.names[p]}'s properties` : 'Properties';
     $<HTMLButtonElement>('trade-open').disabled = p < 0 || p !== state.current || !(state.phase === 'roll' || state.phase === 'act') || !!state.trade || busy;
-    if (p < 0) { list.innerHTML = '<li class="note">Shown on a person\'s turn.</li>'; return; }
+    if (p < 0) { setHTML(list, '<li class="note">Shown on a person\'s turn.</li>'); return; }
     const mine = [...Array(N_SPACES).keys()].filter((i) => state.owner[i] === p);
-    if (!mine.length) { list.innerHTML = '<li class="note">Nothing yet. Land on a space to buy it.</li>'; return; }
-    list.innerHTML = mine.map((i) => {
+    if (!mine.length) { setHTML(list, '<li class="note">Nothing yet. Land on a space to buy it.</li>'); return; }
+    setHTML(list, mine.map((i) => {
       const sp = SPACES[i];
       const band = sp.group !== undefined ? GROUPS[sp.group].colour : sp.line ?? '#b49a7a';
       const f = state.flats[i];
       return `<li style="--band:${band}"><button type="button" class="h-name" data-show="${i}"><span class="h-band"></span><span>${escapeHtml(sp.name)}<small>${state.mortgaged[i] ? 'Mortgaged' : f === TOWER ? 'Tower' : f ? `${f} flat${f > 1 ? 's' : ''}` : money(PRICE[i])}</small></span></button><span class="h-do">${ownerButtons(p, i)}</span></li>`;
-    }).join('');
+    }).join(''));
   }
 
   /** Build, sell, mortgage and redeem buttons for space `i`, as far as the rules allow them now. */
@@ -536,7 +674,8 @@ import '@fontsource-variable/fraunces';
   }
 
   function drawLog() {
-    $('log').innerHTML = log.slice(-120).map((l) => `<li>${escapeHtml(l)}</li>`).reverse().join('');
+    if ($('drawer').hidden) return;
+    setHTML($('log'), log.slice(-120).map((l) => `<li>${escapeHtml(l)}</li>`).reverse().join(''));
   }
 
   function render() {
@@ -546,6 +685,7 @@ import '@fontsource-variable/fraunces';
     drawLog();
     if (state.cardIndex < 0) hideDrawn();
     if (cardOpen >= 0) fillSpaceCard(cardOpen);
+    if (cardPlayer >= 0) fillPlayerCard(cardPlayer);
   }
 
   // Build, sell and mortgage, from the drawer or a space's card.
@@ -620,6 +760,7 @@ import '@fontsource-variable/fraunces';
     $('drawer-open').setAttribute('aria-expanded', String(open));
     if (open) {
       d.hidden = false;
+      if (state) { drawHoldings(); drawLog(); }
       if (!reduceMotion) d.animate([{ transform: 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration * 0.8, easing: SPRING.easing });
     } else if (reduceMotion) d.hidden = true;
     else d.animate([{ opacity: 1 }, { transform: 'translateX(24px)', opacity: 0 }], { duration: 180, easing: 'ease-in' }).finished.then(() => { d.hidden = true; });
@@ -681,7 +822,7 @@ import '@fontsource-variable/fraunces';
     if (here.length) foot += `<div class="card-foot">Here now: ${here.map(escapeHtml).join(', ')}</div>`;
     $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(band, 0.08)}, ${shade(band, -0.08)})`);
     $<HTMLImageElement>('card-icon').src = iconUrl(i);
-    $('card-body').innerHTML = `<div class="card-kicker">${kicker}</div><h2 class="card-title" id="space-title">${escapeHtml(sp.name)}</h2><div class="card-price">${price}</div>`
+    $('card-body').innerHTML = `<div class="card-kicker">${kicker}</div><h2 class="card-title" id="card-title">${escapeHtml(sp.name)}</h2><div class="card-price">${price}</div>`
       + `${rows ? `<div class="rent">${rows}</div>` : ''}${note ? `<p class="card-note">${note}</p>` : ''}${foot}`;
   }
 
@@ -689,6 +830,8 @@ import '@fontsource-variable/fraunces';
   function openSpaceCard(i: number, x: number, y: number) {
     if (!scene) return;
     cardOpen = i;
+    cardPlayer = -1;
+    $('space-card').classList.remove('player');
     fillSpaceCard(i);
     const el = $('space-card');
     // A card still shrinking away, or the previous card, gives way to this one.
@@ -700,21 +843,104 @@ import '@fontsource-variable/fraunces';
   }
 
   function closeSpaceCard() {
-    if (cardOpen < 0 || !scene) return;
-    const i = cardOpen;
+    if ((cardOpen < 0 && cardPlayer < 0) || !scene) return;
+    // A player's card goes back into their token's space.
+    const i = cardOpen >= 0 ? cardOpen : state.pos[cardPlayer];
     cardOpen = -1;
+    cardPlayer = -1;
     $('game').classList.remove('card-open');
     scene.unfocus();
     const el = $('space-card');
     if (reduceMotion) { el.hidden = true; return; }
     const p = scene.screenOf(i), r = el.getBoundingClientRect();
     el.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${(p.x - r.left - r.width / 2) * 0.6}px, ${(p.y - r.top - r.height / 2) * 0.6}px) scale(.4)`, opacity: 0 }], { duration: 240, easing: 'cubic-bezier(.4,0,.8,.4)' })
-      .finished.then(() => { if (cardOpen < 0) el.hidden = true; });
+      .finished.then(() => { if (cardOpen < 0 && cardPlayer < 0) el.hidden = true; });
   }
+
+  // ---- A player's card: what they own and owe, opened from their chip in the bar ----
+
+  /** The player whose card is open, or -1. */
+  let cardPlayer = -1;
+
+  function fillPlayerCard(p: number) {
+    const row = (a: string, b: string, cls = '') => `<div class="r${cls ? ` ${cls}` : ''}"><span>${a}</span><b>${b}</b></div>`;
+    const owned = [...Array(N_SPACES).keys()].filter((i) => state.owner[i] === p);
+    let land = 0, buildings = 0, mortgageable = 0, toRedeem = 0, flats = 0, towers = 0;
+    for (const i of owned) {
+      if (state.mortgaged[i]) { land += PRICE[i] / 2; toRedeem += unmortgageCost(i); }
+      else { land += PRICE[i]; mortgageable += PRICE[i] / 2; }
+      buildings += (state.flats[i] * BUILD[i]) / 2;
+      if (state.flats[i] === TOWER) towers++; else flats += state.flats[i];
+    }
+    const worth = netWorth(state, p);
+    const rank = 1 + state.names.filter((_, q) => q !== p && !state.out[q] && netWorth(state, q) > worth).length;
+    const alive = state.names.filter((_, q) => !state.out[q]).length;
+    const owes = state.phase === 'debt' && state.current === p ? state.debt : 0;
+    // Properties by group, cheapest first, with the rent each would charge a visitor now.
+    const groups = new Map<string, number[]>();
+    for (const i of owned) {
+      const key = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities';
+      groups.set(key, [...(groups.get(key) ?? []), i]);
+    }
+    const list = [...groups].map(([name, spaces]) => {
+      const g = GROUP[spaces[0]];
+      const full = g >= 0 && [...GROUP_SPACES[g]].every((j) => state.owner[j] === p);
+      return `<div class="pc-group"><div class="pc-group-head">${escapeHtml(name)}${full ? '<span class="pc-full">Whole group</span>' : ''}</div>${spaces.map((i) => {
+        const sp = SPACES[i];
+        const band = g >= 0 ? GROUPS[g].colour : sp.line ?? '#d9a35a';
+        const f = state.flats[i];
+        const built = state.mortgaged[i] ? 'Mortgaged' : f === TOWER ? 'Tower' : f ? `${f} flat${f > 1 ? 's' : ''}` : '';
+        const rent = state.mortgaged[i] ? '–' : KIND[i] === K.utility ? `${UTILITY_FACTOR[[...UTILITIES].filter((j) => state.owner[j] === p).length]} × dice` : money(rentFor(state, i, -2, 7));
+        return `<button type="button" class="pc-prop${state.mortgaged[i] ? ' mortgaged' : ''}" data-show="${i}" style="--band:${band}"><span class="pc-swatch"></span><span class="pc-name">${escapeHtml(sp.name)}${built ? `<small>${built}</small>` : ''}</span><b>${rent}</b></button>`;
+      }).join('')}</div>`;
+    }).join('');
+    const status = [
+      p === state.current && state.phase !== 'over' ? 'Playing now' : '',
+      state.jail[p] >= 0 ? `Stuck at Silk Board (try ${state.jail[p] + 1} of 3)` : `On ${escapeHtml(SPACES[state.pos[p]].name)}`,
+      state.passes[p] ? `${state.passes[p]} green corridor pass${state.passes[p] > 1 ? 'es' : ''}` : '',
+    ].filter(Boolean).join(' · ');
+    $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(COLOURS[p], 0.1)}, ${shade(COLOURS[p], -0.08)})`);
+    $<HTMLImageElement>('card-icon').src = tokenImg(state.tokens[p]);
+    $('card-body').innerHTML = state.out[p]
+      ? `<div class="card-kicker">${computer[p] ? 'Computer' : 'Player'}</div><h2 class="card-title" id="card-title">${escapeHtml(state.names[p])}</h2><p class="card-note">Bankrupt and out of the game.</p>`
+      : `<div class="card-kicker">${computer[p] ? 'Computer' : 'Player'} · ${rank === 1 ? 'leading' : `${rank} of ${alive}`}</div>
+      <h2 class="card-title" id="card-title">${escapeHtml(state.names[p])}</h2>
+      <div class="card-price">${money(state.cash[p])} in hand</div>
+      <p class="pc-status">${status}</p>
+      <div class="pc-worth"><span>Net worth</span><b>${money(worth)}</b></div>
+      <div class="pc-cols">
+        <div class="rent pc-table"><div class="pc-sub">Assets</div>${row('Cash', money(state.cash[p]))}${row(`Property (${owned.length})`, money(land))}${row(`Buildings${flats || towers ? ` (${[flats ? `${flats} flat${flats > 1 ? 's' : ''}` : '', towers ? `${towers} tower${towers > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ')})` : ''}`, money(buildings))}</div>
+        <div class="rent pc-table"><div class="pc-sub">Liabilities</div>${row('Mortgages to redeem', toRedeem ? money(toRedeem) : '–', toRedeem ? 'neg' : '')}${row('Owed now', owes ? money(owes) : '–', owes ? 'neg' : '')}${row('Could still raise', money(mortgageable + buildings))}</div>
+      </div>
+      ${owned.length ? `<div class="pc-sub">Properties · rent a visitor pays now</div>${list}` : '<p class="card-note">No property yet.</p>'}`;
+  }
+
+  /** Opens player `p`'s card, swinging the camera to where their token stands. */
+  function openPlayerCard(p: number, from: Element) {
+    if (!scene) return;
+    cardPlayer = p;
+    cardOpen = -1;
+    const el = $('space-card');
+    el.classList.add('player');
+    fillPlayerCard(p);
+    el.getAnimations().forEach((a) => a.cancel());
+    el.hidden = false;
+    $('game').classList.add('card-open');
+    if (!state.out[p]) scene.focus(state.pos[p]);
+    const r = from.getBoundingClientRect();
+    growFrom(el, r.left + r.width / 2, r.top + r.height / 2);
+  }
+  $('players').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-player]');
+    if (!b) return;
+    const p = Number(b.dataset.player);
+    if (cardPlayer === p) closeSpaceCard(); else openPlayerCard(p, b);
+  });
   $('card-close').addEventListener('click', closeSpaceCard);
   addEventListener('keydown', (e) => {
     if ($('game').hidden) return;
-    if (e.key === 'Escape') { if (cardOpen >= 0) closeSpaceCard(); else setDrawer(false); }
+    if (e.key === 'Escape') { if (cardOpen >= 0 || cardPlayer >= 0) closeSpaceCard(); else setDrawer(false); }
+    if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement)) $('stats-toggle').click();
     // Space or Enter with nothing focused presses the main button: roll, buy, end turn.
     if ((e.key === ' ' || e.key === 'Enter') && (document.activeElement === document.body || document.activeElement === $('scene'))) {
       const b = document.querySelector<HTMLButtonElement>('#actions .primary:not(:disabled)');
@@ -722,27 +948,94 @@ import '@fontsource-variable/fraunces';
     }
   });
 
-  // ---- The clock of a timed game, and the profiling overlay ----
+  // ---- The clock of a timed game ----
 
   let bootMs = 0;
-  let lastFrames = 0;
-  let rulesUs = 0;
-  if (showPerf) setInterval(() => { if (state && !$('game').hidden) rulesUs = benchRules(5000); }, 5000);
   setInterval(() => {
     const el = $('clock');
-    if (!state || !state.endsAt || state.phase === 'over' || $('game').hidden) { el.hidden = true; }
-    else {
-      const left = Math.max(0, state.endsAt - Date.now());
-      el.hidden = false;
-      el.textContent = left ? `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}` : 'Last turn';
-    }
-    if (showPerf && scene) {
-      const s = scene.stats;
-      $('perf').hidden = false;
-      $('perf').textContent = `frames/s ${(s.frames - lastFrames) * 2}\nframe CPU ${s.avgMs.toFixed(2)} ms (last ${s.lastMs.toFixed(2)})\ndraw calls ${s.calls} · triangles ${s.triangles}\ndisplay ${s.hz} Hz · render scale ${s.pixelRatio.toFixed(2)}× of ${devicePixelRatio}×\nGPU ${scene.gpu.fast ? 'fast' : 'standard'}: ${scene.gpu.name.slice(0, 48)}\nrules ${rulesUs.toFixed(2)} µs/action\nstart ${bootMs.toFixed(0)} ms · ${bootParts}`;
-      lastFrames = s.frames;
-    }
+    if (!state || !state.endsAt || state.phase === 'over' || $('game').hidden) { el.hidden = true; return; }
+    const left = Math.max(0, state.endsAt - Date.now());
+    el.hidden = false;
+    el.textContent = left ? `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}` : 'Last turn';
   }, 500);
+
+  // ---- Performance panel: frame rate, a frame-time graph and what the table costs ----
+
+  const statsKey = 'silk-board:stats';
+  /** Start times of the last two seconds of drawn frames, and the CPU time each took. */
+  const frameAt: number[] = [];
+  const frameCpu: number[] = [];
+  let statsOn = showPerf;
+  try { statsOn ||= localStorage.getItem(statsKey) === 'on'; } catch { /* off by default */ }
+  let rulesUs = 0;
+  let statsTimer = 0;
+
+  function recordFrame(now: number, cpu: number) {
+    frameAt.push(now);
+    frameCpu.push(cpu);
+    while (frameAt.length && now - frameAt[0] > 2000) { frameAt.shift(); frameCpu.shift(); }
+  }
+
+  /** Redraws the panel; called twice a second while it is open. */
+  function drawStats() {
+    if (!scene) return;
+    const s = scene.stats;
+    const now = performance.now();
+    const recent = frameAt.filter((t) => now - t <= 1000);
+    const idle = !frameAt.length || now - frameAt[frameAt.length - 1] > 400;
+    setText($('fps'), idle ? 'Idle' : String(recent.length));
+    $('fps').parentElement!.dataset.state = idle ? 'idle' : recent.length >= s.hz * 0.9 ? 'good' : recent.length >= s.hz * 0.6 ? 'fair' : 'poor';
+    setText($('fps-unit'), idle ? 'nothing moving, nothing drawn' : 'fps');
+    setText($('stats-hz'), `${s.hz} Hz display`);
+    // Frame intervals over the last two seconds, with the display's refresh period as a guide.
+    const c = $<HTMLCanvasElement>('spark'), g = c.getContext('2d')!;
+    const W = c.width, H = c.height, budget = 1000 / s.hz;
+    g.clearRect(0, 0, W, H);
+    const y = (ms: number) => H - 2 - Math.min(1, ms / (budget * 3)) * (H - 4);
+    g.strokeStyle = 'rgba(120,200,120,.5)'; g.setLineDash([3, 3]); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, y(budget)); g.lineTo(W, y(budget)); g.stroke(); g.setLineDash([]);
+    const bars = Math.min(frameAt.length - 1, 116);
+    for (let k = 0; k < bars; k++) {
+      const j = frameAt.length - 1 - k;
+      const dt = frameAt[j] - frameAt[j - 1];
+      if (dt > 250) continue;
+      g.fillStyle = dt <= budget * 1.2 ? '#5fd18a' : dt <= budget * 2.2 ? '#f0b64a' : '#ff6b57';
+      const top = y(dt);
+      g.fillRect(W - 2 - k * 2, top, 1.5, H - 2 - top);
+    }
+    const cpu = frameCpu.length ? [...frameCpu].sort((a, b) => a - b)[frameCpu.length >> 1] : 0;
+    const px = Math.round(innerWidth * s.pixelRatio) + ' × ' + Math.round(innerHeight * s.pixelRatio);
+    const rows: [string, string][] = [
+      ['Frame time', idle ? '–' : `${(1000 / Math.max(1, recent.length)).toFixed(1)} ms`],
+      ['Scene CPU', idle ? '–' : `${cpu.toFixed(2)} ms`],
+      ['Draw calls', `${s.calls} · ${(s.triangles / 1000).toFixed(1)}k tris`],
+      ['Resolution', `${px} (${s.pixelRatio.toFixed(2)}×)`],
+      ['GPU', `${scene.gpu.fast ? 'Fast' : 'Standard'} · ${scene.gpu.name.replace(/^ANGLE \(|\)$/g, '').split(',').slice(0, 2).join(',').slice(0, 34)}`],
+      ['Rules', rulesUs ? `${rulesUs.toFixed(2)} µs / move` : '…'],
+      ['Table ready in', `${(bootMs || 0).toFixed(0)} ms after Start`],
+    ];
+    setHTML($('stats-rows'), rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join(''));
+  }
+
+  function setStats(on: boolean) {
+    statsOn = on;
+    $('stats').hidden = !on;
+    $('stats-toggle').setAttribute('aria-pressed', String(on));
+    try { localStorage.setItem(statsKey, on ? 'on' : 'off'); } catch { /* lasts for this visit */ }
+    clearInterval(statsTimer);
+    if (!scene) return;
+    scene.onFrame = on ? recordFrame : null;
+    if (!on) return;
+    if (!reduceMotion) $('stats').animate([{ transform: 'translateY(-8px) scale(.96)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration * 0.8, easing: SPRING.easing });
+    drawStats();
+    let ticks = 0;
+    statsTimer = window.setInterval(() => {
+      // The rules engine's speed, measured every 5 s on a copy of the game.
+      if (state && ticks++ % 10 === 0) rulesUs = benchRules(5000);
+      drawStats();
+    }, 500);
+  }
+  $('stats-toggle').addEventListener('click', () => setStats(!statsOn));
 
   // ---- Trading ----
 
@@ -809,40 +1102,11 @@ import '@fontsource-variable/fraunces';
 
 
 <style>
-  .back { margin-top: 1.5rem; font-size: .9rem; }
-  h1 { margin-bottom: .25rem; }
-  .intro { margin-top: 0; }
   .small { font-size: .85rem; }
   [hidden] { display: none !important; }
 
-  /* ---- Setup ---- */
-  .setup { display: grid; gap: 1.2rem; max-width: 62rem; margin-top: 1rem; }
-  .setup h2 { margin: 0 0 .6rem; font-size: 1rem; }
-  .setup-block { padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
-  .setup-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.2rem; }
-  .seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .7rem; }
-  /* The seat rows are built by the script, so their styles are global within .seats. */
-  .seats :global(.seat) { display: grid; gap: .5rem; padding: .7rem .8rem; border: 1px solid var(--line); border-left: 5px solid var(--seat); border-radius: 12px; background: var(--bg); }
-  .seats :global(.seat.off) { opacity: .65; border-left-color: var(--line); }
-  .seats :global(.seat-kind), .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; width: fit-content; }
-  .segmented.stack { flex-wrap: wrap; border-radius: 14px; }
-  .seats :global(.seat-kind label), .segmented label { cursor: pointer; }
-  .seats :global(.seat-kind input), .segmented input, .seats :global(.token-pick input) { position: absolute; opacity: 0; pointer-events: none; }
-  .seats :global(.seat-kind span), .segmented span { display: block; padding: .3rem .75rem; font-size: .85rem; }
-  .seats :global(.seat-kind label:has(input:checked) span), .segmented label:has(input:checked) span { background: var(--accent); color: light-dark(#fff, #10212c); font-weight: 600; }
-  .seats :global(label:has(input:focus-visible)), .segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .seats :global(.seat-name), .minutes select, .field input, .field select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .4rem .6rem; }
-  .seats :global(.token-pick) { display: flex; gap: .25rem; flex-wrap: wrap; }
-  .seats :global(.token-pick label) { cursor: pointer; border-radius: 10px; border: 2px solid transparent; }
-  .seats :global(.token-pick label:has(input:checked)) { border-color: var(--seat); background: color-mix(in srgb, var(--seat) 12%, transparent); }
-  .seats :global(.token-pick label:has(input:disabled)) { opacity: .25; cursor: not-allowed; }
-  .seats :global(.token-pick img) { display: block; object-fit: contain; padding: .1rem; width: 2.3rem; height: 2.3rem; border-radius: 8px; }
-  .minutes { display: inline-flex; gap: .5rem; align-items: center; margin-top: .6rem; }
-  .start-btn { justify-self: start; min-height: 3rem; padding-inline: 1.6rem; font-weight: 700; }
-  .btn.primary { border-color: var(--accent); background: var(--accent); color: light-dark(#fff, #10212c); font-weight: 650; }
-
   /* ---- The table: full screen, its own warm palette in either site theme ---- */
-  :global(html:has(#game:not([hidden]))) { overflow: hidden; }
+  :global(html:has(#game)) { overflow: hidden; }
   .game {
     --ink: #3b2418;
     --ink-soft: #7a5640;
@@ -891,15 +1155,109 @@ import '@fontsource-variable/fraunces';
   .game { background: radial-gradient(120% 85% at 50% 30%, #fff4e0 0%, #f1dcbd 38%, #d9a985 72%, #a9664a 100%); }
   #theme-cycle svg { display: none; }
   #theme-cycle[data-choice='auto'] .t-auto, #theme-cycle[data-choice='light'] .t-light, #theme-cycle[data-choice='dark'] .t-dark { display: block; }
-  .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+  .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; opacity: 0; transition: opacity .8s ease; }
+  .scene:global(.shown) { opacity: 1; }
+
+  /* ---- Setup: a glass panel beside the table (a sheet at the bottom of phones) ---- */
+  .setting-up .brand-name, .setting-up .hud, .setting-up #drawer-open, .setting-up .drawer, .setting-up .drawn, .setting-up .clock { display: none !important; }
+  .game:not(.setting-up) .setup { display: none; }
+  .setup {
+    position: absolute;
+    top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+    left: 12px;
+    bottom: 12px;
+    width: min(410px, calc(100% - 24px));
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 16px 16px;
+    border-radius: 26px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    z-index: 3;
+  }
+  .setup-head h1 { margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 34px; line-height: 1; letter-spacing: -.02em; color: var(--terra); text-shadow: var(--emboss); }
+  .setup-head p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-soft); font-weight: 600; }
+  .setup-section h2 { margin: 0 0 8px; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+  .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .section-head h2 { margin: 0; }
+  .seats { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .seats :global(.seat) {
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr) auto auto;
+    grid-template-areas: 'token name kind remove' 'token pick pick pick';
+    align-items: center;
+    gap: 6px 8px;
+    padding: 8px 8px 8px 6px;
+    border-radius: 18px;
+    background: var(--chip);
+    border: 1px solid var(--glass-edge);
+    box-shadow: inset 4px 0 0 var(--seat);
+  }
+  .seats :global(.seat-token) { grid-area: token; align-self: start; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--seat) 40%, transparent), transparent 70%); box-shadow: 0 0 0 2px var(--seat); }
+  .seats :global(.seat-token img) { width: 100%; height: 100%; object-fit: contain; }
+  .seats :global(.seat-name) { grid-area: name; min-width: 0; padding: 6px 8px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-weight: 800; font-size: 15px; }
+  .seats :global(.seat-name:hover), .seats :global(.seat-name:focus) { border-color: var(--rule); background: var(--chip); outline: none; }
+  .seats :global(.kind) { grid-area: kind; display: flex; padding: 2px; border-radius: 999px; background: var(--chip); }
+  .seats :global(.kind span) { display: block; padding: 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--ink-soft); cursor: pointer; }
+  .seats :global(.kind label:has(input:checked) span) { background: var(--chip-on); color: var(--ink); box-shadow: 0 2px 6px -2px rgb(40 15 5 / .35); }
+  .seats :global(.seat-remove) { grid-area: remove; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; }
+  .seats :global(.seat-remove:hover) { background: var(--chip-on); color: var(--terra); }
+  .seats :global(.seat-remove svg) { width: 14px; height: 14px; }
+  .seats :global(.token-pick) { grid-area: pick; display: flex; gap: 2px; flex-wrap: wrap; }
+  .seats :global(.token-pick label) { border-radius: 10px; cursor: pointer; transition: transform .25s cubic-bezier(.2, 1.6, .4, 1), background .2s; }
+  .seats :global(.token-pick label:hover) { transform: translateY(-2px); }
+  .seats :global(.token-pick label:has(input:checked)) { background: color-mix(in srgb, var(--seat) 26%, transparent); box-shadow: inset 0 0 0 2px var(--seat); }
+  .seats :global(.token-pick label:has(input:disabled)) { opacity: .22; cursor: not-allowed; transform: none; }
+  .seats :global(.token-pick img) { display: block; width: 36px; height: 36px; padding: 2px; object-fit: contain; }
+  .setup :global(input[type='radio']) { position: absolute; opacity: 0; pointer-events: none; }
+  .setup :global(label:has(input:focus-visible)) { outline: 2px solid var(--marigold); outline-offset: 2px; border-radius: 999px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pills label span { display: block; padding: 7px 13px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-size: 13px; font-weight: 700; color: var(--ink-soft); cursor: pointer; transition: background .2s, transform .3s cubic-bezier(.2, 1.6, .4, 1); }
+  .pills label:has(input:checked) span { background: var(--chip-on); color: var(--ink); box-shadow: 0 0 0 2px var(--marigold); }
+  .pills label:active span { transform: scale(.95); }
+  .pills select { padding: 6px 10px; border: 1px solid var(--glass-edge); border-radius: 999px; background: var(--chip-on); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; }
+  .hint { margin: 8px 2px 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-soft); font-weight: 500; }
+  .game .start {
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+    flex: none;
+    height: 54px;
+    border: 0;
+    border-radius: 18px;
+    color: #fff8ec;
+    font: inherit;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: .01em;
+    cursor: pointer;
+    background: linear-gradient(180deg, #d4623f 0%, #b8492f 55%, #9e3a24 100%);
+    box-shadow: 0 1px 0 rgb(255 255 255 / .35) inset, 0 -2px 0 rgb(0 0 0 / .12) inset, 0 12px 26px -10px rgb(143 51 32 / .85);
+    transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), filter .2s;
+  }
+  .game .start:hover { filter: brightness(1.06); transform: translateY(-1px); }
+  .game .start:active { transform: scale(.97); transition-duration: .08s; }
+  @media (max-width: 700px) {
+    .setup { top: auto; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-height: 60%; padding: 14px 12px 12px; gap: 12px; }
+    .setup-head h1 { font-size: 26px; }
+    .setup-head p { display: none; }
+    .seats :global(.seat) { grid-template-columns: 38px minmax(0, 1fr) auto auto; padding: 6px 6px 6px 4px; gap: 4px 6px; }
+    .seats :global(.seat-token) { width: 38px; height: 38px; }
+    .seats :global(.seat-name) { font-size: 14px; padding: 4px 6px; }
+    .seats :global(.kind span) { padding: 4px 7px; font-size: 11.5px; }
+    .seats :global(.token-pick img) { width: 30px; height: 30px; }
+  }
+
   .scene:global(.pointer) { cursor: pointer; }
   .scene:global(.grabbing) { cursor: grabbing; }
   .loading { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 1.4rem; color: var(--ink-soft); pointer-events: none; }
 
   .glass {
     background: var(--glass);
-    -webkit-backdrop-filter: blur(22px) saturate(1.6);
-    backdrop-filter: blur(22px) saturate(1.6);
+    /* The blur is redone every frame the table moves; a 16 px radius looks the same as larger ones over this soft backdrop, for much less GPU work. */
+    -webkit-backdrop-filter: blur(16px) saturate(1.45);
+    backdrop-filter: blur(16px) saturate(1.45);
     border: 1px solid var(--glass-edge);
     box-shadow: 0 1px 0 var(--glass-edge) inset, 0 18px 50px -18px rgb(40 15 5 / .5), 0 2px 8px rgb(40 15 5 / .1);
   }
@@ -931,7 +1289,8 @@ import '@fontsource-variable/fraunces';
   .tab-body { flex: 1; overflow: auto; padding: 4px 14px 14px; }
   .props-head { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 8px; }
   .props-head h2 { margin: 0; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
-  .chip-btn { padding: 5px 14px; border: 0; border-radius: 999px; background: var(--ink); color: #fff8ec !important; font-size: 12px; font-weight: 800; cursor: pointer; }
+  .chip-btn { padding: 6px 14px; border: 1px solid var(--glass-edge); border-radius: 999px; background: var(--chip-on); color: var(--ink); font-size: 12.5px; font-weight: 800; cursor: pointer; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1); }
+  .chip-btn:hover { transform: translateY(-1px); }
   .chip-btn:disabled { opacity: .35; cursor: default; }
   .holdings { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .holdings :global(li) { display: grid; gap: 4px; padding: 6px 8px; border-radius: 14px; background: var(--chip); }
@@ -960,7 +1319,7 @@ import '@fontsource-variable/fraunces';
     transition: opacity .35s ease, transform .5s cubic-bezier(.2, .9, .25, 1);
   }
   .players { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
-  .players :global(.pchip) { display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-size: 12px; font-weight: 800; white-space: nowrap; transition: background .3s, box-shadow .3s, transform .4s cubic-bezier(.2, 1.4, .4, 1); }
+  .players :global(.pchip) { cursor: pointer; font: inherit; color: inherit; display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-size: 12px; font-weight: 800; white-space: nowrap; transition: background .3s, box-shadow .3s, transform .4s cubic-bezier(.2, 1.4, .4, 1); }
   .players :global(.pchip img) { width: 30px; height: 30px; border-radius: 50%; object-fit: contain; background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--ring) 35%, #fff), #fff 70%); box-shadow: 0 0 0 2px var(--ring); }
   .players :global(.pchip .cash) { color: var(--ink-soft); font-weight: 700; font-variant-numeric: tabular-nums; }
   .players :global(.pchip.now) { background: var(--chip-on); box-shadow: 0 0 0 2px var(--marigold), 0 4px 14px -4px rgb(240 164 34 / .7); transform: translateY(-2px); }
@@ -1041,7 +1400,57 @@ import '@fontsource-variable/fraunces';
 
   .toast { position: absolute; left: 50%; top: max(66px, calc(env(safe-area-inset-top) + 56px)); translate: -50% -12px; max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; opacity: 0; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .3s ease, translate .5s cubic-bezier(.2, 1.5, .4, 1); z-index: 2; }
   .toast:global(.show) { opacity: 1; translate: -50% 0; }
-  .perf { position: absolute; left: 12px; top: 70px; margin: 0; padding: 8px 10px; border-radius: 10px; background: rgb(0 0 0 / .65); color: #b8ffb0; font: 11px/1.4 ui-monospace, monospace; z-index: 9; pointer-events: none; }
+  /* ---- Performance panel ---- */
+  .icon-pill { width: 40px; padding: 0; justify-content: center; }
+  .icon-pill[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--marigold), 0 18px 50px -18px rgb(40 15 5 / .5); }
+  /* Top left in play (cards and the drawer open on the right); top right beside the setup panel. */
+  .stats { position: absolute; left: 12px; top: calc(max(12px, env(safe-area-inset-top)) + 56px); width: 272px; padding: 10px 12px 10px; border-radius: 18px; z-index: 4; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .stats-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .fps { display: flex; align-items: baseline; gap: 6px; }
+  .fps b { font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
+  .fps small { font-size: 11px; font-weight: 700; color: var(--ink-soft); }
+  .fps[data-state='good'] b { color: #2f9e5c; }
+  .fps[data-state='fair'] b { color: #d08b16; }
+  .fps[data-state='poor'] b { color: #d6452f; }
+  .fps[data-state='idle'] b { font-size: 20px; color: var(--ink-soft); }
+  .stats-hz { font-size: 11px; font-weight: 700; color: var(--ink-soft); }
+  .spark { display: block; width: 100%; height: 44px; margin: 6px 0 4px; border-radius: 8px; background: var(--chip); }
+  .stats-rows { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 4px 0 0; font-size: 11.5px; }
+  .stats-rows :global(dt), .stats-rows :global(dd) { margin: 0; font-size: 11.5px; line-height: 1.55; }
+  .stats-rows :global(dt) { color: var(--ink-soft); font-weight: 600; }
+  .stats-rows :global(dd) { min-width: 0; text-align: right; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .setting-up .stats { left: auto; right: 12px; }
+  /* Phones: just the frame rate and the graph, in a strip under the top bar. */
+  @media (max-width: 700px) {
+    .stats { width: auto; right: 12px; padding: 6px 10px; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; }
+    .stats-rows, .stats-hz { display: none; }
+    .fps b { font-size: 22px; }
+    .spark { height: 28px; margin: 0; }
+    .card-open .stats { display: none; }
+  }
+
+  /* ---- A player's card ---- */
+  .space-card:global(.player) .card-icon { padding: 2px; object-fit: contain; }
+  .card-body :global(.pc-status) { margin: 6px 0 0; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+  .card-body :global(.pc-worth) { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 4px; padding: 10px 12px; border-radius: 14px; background: var(--chip); }
+  .card-body :global(.pc-worth span) { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+  .card-body :global(.pc-worth b) { font-size: 22px; font-weight: 800; text-shadow: var(--emboss); }
+  .card-body :global(.pc-cols) { display: grid; grid-template-columns: 1fr; gap: 4px; }
+  .card-body :global(.pc-sub) { margin: 12px 0 2px; font-size: 10.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .card-body :global(.r.neg b) { color: var(--terra); }
+  /* Single column at every size (the space card's rent grid goes two-up on phones). */
+  .card-body :global(.rent.pc-table) { display: block; }
+  .card-body :global(.r b) { white-space: nowrap; }
+  .card-body :global(.pc-group) { margin-top: 6px; }
+  .card-body :global(.pc-group-head) { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: var(--ink-soft); margin-bottom: 2px; }
+  .card-body :global(.pc-full) { color: var(--terra); }
+  .card-body :global(.pc-prop) { display: grid; grid-template-columns: 6px 1fr auto; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; margin-top: 3px; border: 0; border-radius: 10px; background: var(--chip); text-align: left; cursor: pointer; transition: transform .2s; }
+  .card-body :global(.pc-prop:hover) { transform: translateX(2px); }
+  .card-body :global(.pc-prop.mortgaged) { opacity: .55; }
+  .card-body :global(.pc-swatch) { align-self: stretch; border-radius: 3px; background: var(--band); }
+  .card-body :global(.pc-name) { font-weight: 700; font-size: 13px; }
+  .card-body :global(.pc-name small) { display: block; font-size: 11px; font-weight: 600; color: var(--ink-soft); }
+  .card-body :global(.pc-prop b) { font-size: 13px; font-weight: 800; }
 
   /* ---- Trade sheet ---- */
   .sheet { width: min(36rem, calc(100vw - 2rem)); padding: 1.2rem; border: 1px solid var(--line); border-radius: 24px; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(24px); color: var(--fg); box-shadow: 0 30px 80px rgb(0 0 0 / .35); }
@@ -1066,6 +1475,7 @@ import '@fontsource-variable/fraunces';
     .actions { order: 2; flex-basis: 100%; justify-content: stretch; }
     .actions :global(.act) { flex: 1; height: 44px; padding: 0 8px; }
     .pill span { display: none; }
+    #label-mode { width: 40px; }
     .pill { width: 40px; padding: 0; justify-content: center; }
     #reset-view { width: auto; padding: 0 12px; }
     .space-card { left: 12px; right: 12px; top: auto; bottom: max(12px, env(safe-area-inset-bottom)); translate: none; width: auto; max-height: 62%; }

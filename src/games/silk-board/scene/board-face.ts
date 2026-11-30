@@ -1,6 +1,6 @@
-// The printed face of Silk Board: every space (colour band, name, price, icon), the corners, the
-// title and the two card slots, drawn onto a square canvas that the scene uses as the board
-// texture. Also the small canvas artwork the scene and page share: icons, card backs, die faces.
+// The printed face of Silk Board: every space (colour band, name, price, icon), the corners and
+// the two card slots, drawn onto a square canvas that the scene uses as the board texture. Also
+// the other canvas artwork the scene and page use: the title plaque, icons, card backs, die faces.
 // Everything is drawn in a palette: a cream day board, or a slate-blue night board printed in
 // cream and marigold, chosen by the site's light or dark theme.
 
@@ -13,14 +13,12 @@ export const LEAF = '#3f8f4e';
 
 /** The colours a board face, its cards and dice are printed in. */
 export interface Palette {
-  /** Paper of the spaces, and of the centre (with a lighter glow behind the title). */
+  /** Paper of the spaces, and of the centre (with a lighter glow behind the plaque). */
   face: string; centre: string; glow: string;
   /** Rules between spaces. */
   line: string;
   /** Names, small print and prices. */
   ink: string; inkSoft: string; price: string;
-  /** Title gradient, top to bottom, and its shadow or glow. */
-  titleTop: string; titleBottom: string; titleShadow: string;
   /** The centre's double rule. */
   ruleA: string; ruleB: string;
   /** Corner backgrounds, by space index. */
@@ -45,7 +43,6 @@ export interface Palette {
 export const DAY: Palette = {
   face: '#f8efdc', centre: '#f2e5ca', glow: '#faf3e5', line: '#5e3d2b',
   ink: '#2b170d', inkSoft: '#5f4231', price: '#4b2a19',
-  titleTop: '#c9573a', titleBottom: '#9a3722', titleShadow: 'rgba(120,40,20,.25)',
   ruleA: 'rgba(184,73,47,.6)', ruleB: 'rgba(240,164,34,.75)',
   corners: { 0: '#fbe0a6', 10: '#f3c9b3', 20: '#d5eacb', 30: '#f6cfb0' },
   slotFill: 'rgba(110,70,40,.06)', slotStroke: 'rgba(110,70,40,.45)', deckInk: [TERRA, LEAF],
@@ -58,7 +55,6 @@ export const DAY: Palette = {
 export const NIGHT: Palette = {
   face: '#1e2633', centre: '#18202b', glow: '#253043', line: '#5b6880',
   ink: '#f6ecda', inkSoft: '#c2b49c', price: '#f5c56f',
-  titleTop: '#ff9a68', titleBottom: '#e2603c', titleShadow: 'rgba(255,140,80,.45)',
   ruleA: 'rgba(240,120,80,.55)', ruleB: 'rgba(245,197,111,.6)',
   corners: { 0: '#3d3220', 10: '#3d2824', 20: '#20372b', 30: '#3d2c1f' },
   slotFill: 'rgba(245,197,111,.06)', slotStroke: 'rgba(245,197,111,.5)', deckInk: ['#ff8a62', '#74cc84'],
@@ -74,7 +70,6 @@ export const NIGHT: Palette = {
 export const RELIEF: Palette = {
   face: '#000', centre: '#000', glow: '#000', line: '#9a9a9a',
   ink: '#fff', inkSoft: '#e6e6e6', price: '#fff',
-  titleTop: '#fff', titleBottom: '#fff', titleShadow: 'rgba(0,0,0,0)',
   ruleA: '#bbb', ruleB: '#888',
   corners: { 0: '#000', 10: '#000', 20: '#000', 30: '#000' },
   slotFill: 'rgba(0,0,0,0)', slotStroke: '#aaa', deckInk: ['#fff', '#fff'],
@@ -89,6 +84,8 @@ let P: Palette = DAY;
 /** Font stacks; the page loads Manrope and Fraunces before the face is drawn. */
 export const SANS = '"Manrope Variable", Manrope, "Segoe UI", system-ui, sans-serif';
 export const SERIF = '"Fraunces Variable", Fraunces, Georgia, serif';
+/** Roman inscriptional capitals, for lettering cut in stone. */
+export const CARVED = '"Cinzel Variable", Cinzel, "Trajan Pro", Georgia, serif';
 
 type G = CanvasRenderingContext2D;
 
@@ -279,15 +276,12 @@ export function iconUrl(i: number): string {
 export const FACE_PX = 4096;
 const PX = FACE_PX / BOARD;
 
-// Type sizes are in texture pixels (a side space is about 337 × 532), as large as the longest
-// names allow: the home view shows the board at a slant, and small type blurs first.
-function drawSpace(g: G, sp: Space, w: number, h: number) {
+/** The backdrop of a side space, drawn upright with its inner edge at the top: paper, and the colour band or metro strip. */
+function drawSpaceBack(g: G, sp: Space, w: number, h: number) {
   const top = -h / 2, left = -w / 2;
-  g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = P.face; g.fillRect(left, top, w, h);
-  const maxW = w * 0.88;
   if (sp.kind === 'locality') {
-    const col = GROUPS[sp.group!].colour, bandH = h * 0.2;
+    const col = GROUPS[sp.group!].colour, bandH = h * BAND;
     const grad = g.createLinearGradient(0, top, 0, top + bandH);
     grad.addColorStop(0, shade(col, 0.06)); grad.addColorStop(1, shade(col, -0.04));
     if (!P.relief) {
@@ -295,30 +289,70 @@ function drawSpace(g: G, sp: Space, w: number, h: number) {
       g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(left, top, w, bandH * 0.18);
     }
     g.fillStyle = P.line; g.fillRect(left, top + bandH - 3, w, 6);
-    g.fillStyle = P.ink;
-    const t = fitText(g, sp.name.toUpperCase(), maxW, 66, 800, SANS, 34);
-    drawLines(g, t.lines, 0, top + bandH + h * 0.22, t.size, 1.06);
-    g.fillStyle = P.price; g.font = `800 60px ${SANS}`; inked(g, money(sp.price!), 0, h / 2 - h * 0.11);
-    return;
-  }
-  let foot = '';
-  if (sp.kind === 'metro' || sp.kind === 'utility') foot = money(sp.price!);
-  if (sp.kind === 'tax') foot = `Pay ${money(sp.tax!)}`;
-  if (sp.kind === 'card') foot = 'Draw a card';
-  if (sp.kind === 'metro' && !P.relief) { g.fillStyle = sp.line!; g.fillRect(left, top, w, h * 0.05); }
-  g.fillStyle = P.ink;
-  const t = fitText(g, sp.name.toUpperCase(), maxW, 60, 800, SANS, 34);
-  const nameY = top + h * (t.lines.length > 1 ? 0.16 : 0.135);
-  drawLines(g, t.lines, 0, nameY, t.size, 1.06);
-  const subY = nameY + (t.lines.length - 1) * t.size * 0.53 + t.size * 0.5 + 30;
-  const sub = sp.kind === 'utility' ? (sp.slug === 'bescom' ? 'Electricity' : 'Water') : sp.kind === 'metro' ? 'Namma Metro' : '';
-  if (sub) { g.fillStyle = P.inkSoft; g.font = `700 36px ${SANS}`; inked(g, sub, 0, subY); }
-  g.save(); g.translate(0, top + h * 0.59); ICONS[iconOf(sp)](g, w * 0.46, sp.line); g.restore();
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  const isCard = sp.kind === 'card';
-  g.fillStyle = isCard ? P.inkSoft : P.price; g.font = `800 ${isCard ? 40 : 56}px ${SANS}`;
-  inked(g, foot, 0, h / 2 - h * 0.1);
+  } else if (sp.kind === 'metro' && !P.relief) { g.fillStyle = sp.line!; g.fillRect(left, top, w, h * STRIP); }
 }
+
+/** The backdrop of a corner: its colour, and for Majestic the arrow showing which way play goes (it stays put when labels turn). */
+function drawCornerBack(g: G, i: number, s: number) {
+  g.fillStyle = P.corners[i]; g.fillRect(-s / 2, -s / 2, s, s);
+  if (i === 0) { g.save(); g.translate(-s * 0.3, s * 0.3); g.rotate(-Math.PI / 4); g.scale(0.55, 0.55); ICONS.arrow(g, 170); g.restore(); }
+}
+
+// ---- Labels: what is printed on each space, drawn as tiles the scene can turn ----
+
+/** Shares of a side space's depth taken by a locality's colour band and a metro line's strip, at its inner end. */
+export const BAND = 0.2;
+export const STRIP = 0.05;
+
+/**
+ * The part of space `i` its label covers, in world units: its centre and its size along x and
+ * z. It leaves out the colour band or strip, so a label can turn without covering them.
+ */
+export function labelArea(i: number): { x: number; z: number; ex: number; ez: number } {
+  const f = FRAMES[i];
+  if (f.corner) return { x: f.x, z: f.z, ex: f.sx, ez: f.sz };
+  const k = SPACES[i].kind;
+  const cut = k === 'locality' ? BAND : k === 'metro' ? STRIP : 0;
+  const depth = CORNER * (1 - cut);
+  // Shift outward by half the cut, along the outward normal.
+  const off = (CORNER * cut) / 2;
+  return f.nx === 0
+    ? { x: f.x, z: f.z + f.nz * off, ex: f.sx, ez: depth }
+    : { x: f.x + f.nx * off, z: f.z, ex: depth, ez: f.sz };
+}
+
+/** Where one label layout sits in the atlas, in pixels. */
+export interface Tile { x: number; y: number; w: number; h: number }
+
+/** Each space's two label layouts: tall (read along the space's depth) and wide (read across it). */
+export interface LabelAtlas { width: number; height: number; tiles: { tall: Tile; wide: Tile }[] }
+
+/** Texture pixels per world unit, the same density as the board face. */
+const LPX = PX;
+/** Gap around each tile, so mipmaps do not bleed one label into the next. */
+const PAD = 12;
+
+/** Packs every label layout into one atlas, row by row: the layout is fixed, so it is computed once. */
+export const ATLAS: LabelAtlas = (() => {
+  const W = 4096;
+  const tiles: { tall: Tile; wide: Tile }[] = [];
+  let x = 0, y = 0, rowH = 0;
+  const place = (w: number, h: number): Tile => {
+    if (x + w + PAD * 2 > W) { x = 0; y += rowH; rowH = 0; }
+    const t = { x: x + PAD, y: y + PAD, w, h };
+    x += w + PAD * 2;
+    rowH = Math.max(rowH, h + PAD * 2);
+    return t;
+  };
+  for (let i = 0; i < 40; i++) {
+    const a = labelArea(i);
+    const long = Math.round(Math.max(a.ex, a.ez) * LPX), short = Math.round(Math.min(a.ex, a.ez) * LPX);
+    const tall = place(short, long);
+    // A corner is square, so one layout serves both ways.
+    tiles.push({ tall, wide: FRAMES[i].corner ? tall : place(long, short) });
+  }
+  return { width: W, height: y + rowH, tiles };
+})();
 
 const CORNER_TEXT: Record<number, { title: string; kicker: string }> = {
   0: { title: 'Majestic', kicker: 'Collect ₹2 Cr salary' },
@@ -327,23 +361,85 @@ const CORNER_TEXT: Record<number, { title: string; kicker: string }> = {
   30: { title: 'Stuck in traffic', kicker: 'Go to Silk Board' },
 };
 
-function drawCorner(g: G, i: number, s: number) {
-  const c = CORNER_TEXT[i];
-  g.fillStyle = P.corners[i]; g.fillRect(-s / 2, -s / 2, s, s);
-  g.save(); g.rotate(FRAMES[i].rot);
+// Type sizes are in texture pixels (a side space's label is about 337 × 426 to 337 × 532), as
+// large as the longest names allow: the home view shows the board at a slant, and small type
+// blurs first.
+/** One label, centred on the origin in a `w` × `h` tile; `w > h` is the wide layout. */
+function drawLabel(g: G, i: number, w: number, h: number) {
+  const sp = SPACES[i];
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = P.ink; g.font = `700 ${i === 30 ? 76 : 92}px ${SERIF}`;
-  inked(g, c.title, 0, 6);
-  g.fillStyle = P.inkSoft; g.font = `800 38px ${SANS}`; g.letterSpacing = '2px';
-  inked(g, c.kicker.toUpperCase(), 0, 88); g.letterSpacing = '0px';
-  g.save(); g.translate(0, -125);
-  // The start arrow points along the bottom row, the way play goes, so it undoes the corner's turn.
-  if (i === 0) g.rotate(-FRAMES[0].rot);
-  ICONS[iconOf(SPACES[i])](g, 170); g.restore();
+  const wide = w > h;
+  if (FRAMES[i].corner) {
+    const c = CORNER_TEXT[i];
+    // Upright, a corner's title has only the square's width (at 45° it had the diagonal), so it shrinks to fit.
+    g.fillStyle = P.ink;
+    let size = 92;
+    do { g.font = `700 ${size}px ${SERIF}`; size -= 2; } while (g.measureText(c.title).width > w * 0.9 && size > 40);
+    inked(g, c.title, 0, i === 0 ? -20 : 40);
+    g.fillStyle = P.inkSoft;
+    size = 38;
+    do { g.font = `800 ${size}px ${SANS}`; size -= 1; } while (g.measureText(c.kicker.toUpperCase()).width > w * 0.86 && size > 22);
+    inked(g, c.kicker.toUpperCase(), 0, i === 0 ? 62 : 122);
+    if (i !== 0) { g.save(); g.translate(0, -100); ICONS[iconOf(sp)](g, 160); g.restore(); }
+    return;
+  }
+  if (sp.kind === 'locality') {
+    g.fillStyle = P.ink;
+    const t = fitText(g, sp.name.toUpperCase(), w * 0.88, 66, 800, SANS, 34);
+    drawLines(g, t.lines, 0, wide ? -h * 0.13 : -h * 0.2, t.size, 1.06);
+    g.fillStyle = P.price; g.font = `800 60px ${SANS}`;
+    inked(g, money(sp.price!), 0, wide ? h * 0.27 : h * 0.33);
+    return;
+  }
+  let foot = '';
+  if (sp.kind === 'metro' || sp.kind === 'utility') foot = money(sp.price!);
+  if (sp.kind === 'tax') foot = `Pay ${money(sp.tax!)}`;
+  if (sp.kind === 'card') foot = 'Draw a card';
+  const sub = sp.kind === 'utility' ? (sp.slug === 'bescom' ? 'Electricity' : 'Water') : sp.kind === 'metro' ? 'Namma Metro' : '';
+  const isCard = sp.kind === 'card';
+  // Wide: the icon on the left, the words stacked on the right. Tall: words above and below the icon.
+  const cx = wide ? w * 0.14 : 0, textW = wide ? w * 0.62 : w * 0.88;
+  g.fillStyle = P.ink;
+  const t = fitText(g, sp.name.toUpperCase(), textW, 60, 800, SANS, 30);
+  const nameY = wide ? -h * 0.24 : -h / 2 + h * (t.lines.length > 1 ? 0.16 : 0.135);
+  drawLines(g, t.lines, cx, nameY, t.size, 1.06);
+  const subY = nameY + (t.lines.length - 1) * t.size * 0.53 + t.size * 0.5 + 30;
+  if (sub) { g.fillStyle = P.inkSoft; g.font = `700 36px ${SANS}`; inked(g, sub, cx, subY); }
+  g.save();
+  if (wide) g.translate(-w * 0.3, 0); else g.translate(0, -h / 2 + h * 0.59);
+  ICONS[iconOf(sp)](g, wide ? h * 0.56 : w * 0.46, sp.line);
   g.restore();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = isCard ? P.inkSoft : P.price; g.font = `800 ${isCard ? 40 : 56}px ${SANS}`;
+  inked(g, foot, cx, wide ? h * 0.32 : h / 2 - h * 0.1);
 }
 
-/** Draws the whole board face in `pal`. Takes about 100 ms on a laptop, so it runs once per theme. */
+/** Draws every label, both layouts, into the atlas in `pal`, on a transparent ground. */
+export function drawLabels(pal: Palette, into?: HTMLCanvasElement): HTMLCanvasElement {
+  const was = P;
+  P = pal;
+  const cv = into ?? document.createElement('canvas');
+  cv.width = ATLAS.width; cv.height = ATLAS.height;
+  const g = cv.getContext('2d')!;
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (pal.relief) { g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height); }
+  ATLAS.tiles.forEach((t, i) => {
+    for (const tile of t.tall === t.wide ? [t.tall] : [t.tall, t.wide]) {
+      g.save();
+      g.beginPath(); g.rect(tile.x - PAD / 2, tile.y - PAD / 2, tile.w + PAD, tile.h + PAD); g.clip();
+      g.translate(tile.x + tile.w / 2, tile.y + tile.h / 2);
+      drawLabel(g, i, tile.w, tile.h);
+      g.restore();
+    }
+  });
+  P = was;
+  return cv;
+}
+
+/**
+ * Draws the board face in `pal`: paper, colour bands, corners, rules and card slots. What is
+ * printed on each space is drawn separately (`drawLabels`), so the scene can turn it to the reader.
+ */
 export function drawBoardFace(pal: Palette, into?: HTMLCanvasElement): HTMLCanvasElement {
   P = pal;
   const cv = into ?? document.createElement('canvas');
@@ -368,16 +464,7 @@ export function drawBoardFace(pal: Palette, into?: HTMLCanvasElement): HTMLCanva
   for (const [x, y] of [[c0 + 70, c0 + 70], [c1 - 70, c0 + 70], [c0 + 70, c1 - 70], [c1 - 70, c1 - 70]]) { g.beginPath(); g.arc(x, y, 16, 0, 7); g.fill(); }
 
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = P.inkSoft; g.font = `800 64px ${SANS}`; g.letterSpacing = '22px';
-  g.fillText('NAMMA BENGALURU', cm + 11, 1130); g.letterSpacing = '0px';
-  g.save();
-  g.shadowColor = P.titleShadow; g.shadowBlur = 24; g.shadowOffsetY = 10;
-  const tg = g.createLinearGradient(0, 1300, 0, 1700); tg.addColorStop(0, P.titleTop); tg.addColorStop(1, P.titleBottom);
-  g.fillStyle = tg; g.font = `700 400px ${SERIF}`; g.fillText('Silk Board', cm, 1480);
-  g.restore();
-  g.fillStyle = MARIGOLD; g.fillRect(cm - 520, 1745, 400, 10); g.fillRect(cm + 120, 1745, 400, 10);
-  g.beginPath(); g.moveTo(cm, 1720); g.lineTo(cm + 30, 1750); g.lineTo(cm, 1780); g.lineTo(cm - 30, 1750); g.fill();
-  g.fillStyle = P.inkSoft; g.font = `600 70px ${SANS}`; g.fillText('Buy · Build · Beat the traffic', cm, 1880);
+  // The title is not printed: it stands on the board as a carved stone plaque (see `drawPlaque`).
 
   PILES.forEach((pile, k) => {
     g.save(); g.translate((pile.x + BOARD / 2) * PX, (pile.z + BOARD / 2) * PX); g.rotate(-pile.yaw);
@@ -392,8 +479,8 @@ export function drawBoardFace(pal: Palette, into?: HTMLCanvasElement): HTMLCanva
   for (let i = 0; i < 40; i++) {
     const f = FRAMES[i];
     g.save(); g.translate((f.x + BOARD / 2) * PX, (f.z + BOARD / 2) * PX);
-    if (f.corner) drawCorner(g, i, CORNER * PX);
-    else { g.rotate(f.rot); drawSpace(g, SPACES[i], SIDE * PX, CORNER * PX); }
+    if (f.corner) drawCornerBack(g, i, CORNER * PX);
+    else { g.rotate(f.rot); drawSpaceBack(g, SPACES[i], SIDE * PX, CORNER * PX); }
     g.restore();
   }
   g.strokeStyle = P.line; g.lineWidth = 6;
@@ -459,5 +546,108 @@ export function drawDieFace(v: number, pal: Palette, into?: HTMLCanvasElement): 
     rg.addColorStop(0, c0); rg.addColorStop(1, c1);
     g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
   }
+  return cv;
+}
+
+// ---- The title plaque ----
+
+/** Plaque texture size in pixels; its 8 : 3 shape matches the stone (5.4 × 2.0 world units). */
+export const PLAQUE_W = 2048;
+export const PLAQUE_H = 768;
+
+/** Paints `text` letter by letter, centred on `x`, with `spacing` pixels between letters (canvas letterSpacing is not everywhere yet). */
+function spaced(g: G, text: string, x: number, spacing: number, paint: (ch: string, cx: number) => void) {
+  const widths = [...text].map((ch) => g.measureText(ch).width);
+  const total = widths.reduce((a, w) => a + w, 0) + spacing * (text.length - 1);
+  let cx = x - total / 2;
+  [...text].forEach((ch, k) => { paint(ch, cx + widths[k] / 2); cx += widths[k] + spacing; });
+}
+
+/**
+ * The stone plaque in the centre of the board: "NAMMA BENGALURU" over "SILK BOARD", cut in
+ * Roman capitals like a city street sign. By day white marble with dark-filled letters; by night
+ * polished black granite with gold leaf, like a foundation stone. With `relief`, the height map
+ * instead: stone white, letters black and softened at the edges, so they read as cut in.
+ */
+export function drawPlaque(night: boolean, relief = false, into?: HTMLCanvasElement): HTMLCanvasElement {
+  const cv = into ?? document.createElement('canvas');
+  cv.width = PLAQUE_W; cv.height = PLAQUE_H;
+  const g = cv.getContext('2d')!;
+  const W = PLAQUE_W, H = PLAQUE_H;
+  if (relief) { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); }
+  else {
+    // The stone: veins or speckles drawn small and scaled up, which keeps them soft and the drawing fast.
+    const sw = 512, sh = 192;
+    const small = document.createElement('canvas');
+    small.width = sw; small.height = sh;
+    const sg = small.getContext('2d')!;
+    const img = sg.createImageData(sw, sh);
+    const hash = (x: number, y: number) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+    const noise = (x: number, y: number) => {
+      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    };
+    const fbm = (x: number, y: number) => { let t = 0, amp = 0.5, f = 1; for (let k = 0; k < 5; k++) { t += amp * noise(x * f, y * f); amp *= 0.5; f *= 2; } return t; };
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+      const u = x / sw * 8, v = y / sh * 3;
+      const o = (y * sw + x) * 4;
+      let r: number, gg: number, bb: number;
+      if (night) {
+        const n = fbm(u * 3, v * 3);
+        const k = 16 + n * 16;
+        const h = hash(x, y);
+        r = gg = k; bb = k + 3;
+        if (h > 0.985) { r = gg = bb = 70 + n * 60; }
+        if (h > 0.997) { r = 170; gg = 140; bb = 80; }
+      } else {
+        const n = fbm(u, v);
+        const vein = Math.pow(1 - Math.abs(Math.sin((u * 1.3 + v * 0.7 + n * 3.2) * Math.PI)), 14);
+        const fine = Math.pow(1 - Math.abs(Math.sin((u * 3.1 - v * 1.9 + n * 5) * Math.PI)), 30) * 0.5;
+        const k = Math.min(1, vein * 0.5 + fine);
+        r = 238 - k * 60 - n * 10; gg = 236 - k * 52 - n * 10; bb = 232 - k * 36 - n * 6;
+      }
+      img.data[o] = r; img.data[o + 1] = gg; img.data[o + 2] = bb; img.data[o + 3] = 255;
+    }
+    sg.putImageData(img, 0, 0);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(small, 0, 0, W, H);
+  }
+  // Ink: the colour the cuts are filled with. Relief: black, blurred a little so the cuts have sloped walls.
+  const ink = relief ? '#000' : night ? (() => {
+    const gold = g.createLinearGradient(0, 120, 0, H - 120);
+    gold.addColorStop(0, '#f6dc8e'); gold.addColorStop(0.5, '#d2a04a'); gold.addColorStop(1, '#f0cd78');
+    return gold;
+  })() : '#2b2724';
+  if (relief) g.filter = 'blur(3px)';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  // A cut rule inside the edge, like a sign's border.
+  g.strokeStyle = ink; g.lineWidth = 6;
+  g.strokeRect(56, 56, W - 112, H - 112);
+  const cut = (text: string, size: number, weight: number, y: number, spacing: number) => {
+    g.font = `${weight} ${size}px ${CARVED}`;
+    spaced(g, text, W / 2, spacing, (ch, cx) => {
+      if (!relief) {
+        // The lower lip of each cut catches the light; the fill sits a touch above it.
+        g.fillStyle = night ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.75)';
+        g.fillText(ch, cx + 2, y + 3);
+      }
+      g.fillStyle = ink;
+      g.fillText(ch, cx, y);
+    });
+  };
+  cut('NAMMA BENGALURU', 92, 600, 210, 26);
+  // The name is as large as the plaque allows, with the wide spacing of carved capitals.
+  let size = 330;
+  g.font = `700 ${size}px ${CARVED}`;
+  const width = (sz: number) => { g.font = `700 ${sz}px ${CARVED}`; return [...'SILK BOARD'].reduce((a, ch) => a + g.measureText(ch).width, 0) + sz * 0.12 * 9; };
+  while (width(size) > W - 260 && size > 120) size -= 6;
+  cut('SILK BOARD', size, 700, 470, size * 0.12);
+  // The area's pincode in the corner, as street signs carry a number.
+  g.font = `600 44px ${CARVED}`;
+  g.fillStyle = ink;
+  spaced(g, '560 068', W - 250, 6, (ch, cx) => g.fillText(ch, cx, H - 118));
+  g.filter = 'none';
   return cv;
 }

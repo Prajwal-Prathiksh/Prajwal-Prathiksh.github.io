@@ -13,7 +13,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BANK_FLATS, BANK_TOWERS, KIND, K, TOWER } from '../board';
-import { DAY, FACE_PX, NIGHT, RELIEF, drawBoardFace, drawCardBack, drawDieFace, type Palette } from './board-face';
+import { DAY, FACE_PX, NIGHT, RELIEF, drawBoardFace, drawCardBack, drawDieFace, drawLabels, drawPlaque, type Palette } from './board-face';
+import { BoardLabels, type LabelMode } from './labels';
 import { BOARD, CARD_D, CARD_W, FRAMES, PILES, bandSpot, spaceAt, tokenSpot } from './layout';
 import { buildToken, type TokenId } from './tokens';
 
@@ -36,7 +37,7 @@ interface Tween { t0: number; dur: number; fn: (k: number, raw: number) => void;
 interface Pose { target: THREE.Vector3; r: number; polar: number; az: number; sx: number; sy: number }
 
 /** Screen space the page's overlays cover, in CSS pixels; the home view fits the board between them. */
-export interface Insets { top: number; bottom: number }
+export interface Insets { top: number; bottom: number; left?: number; right?: number }
 
 /** Per-frame cost, for profiling: the last frame and an exponential average, in milliseconds of CPU time. */
 export interface FrameStats {
@@ -83,6 +84,11 @@ export class BoardScene {
   readonly timings: Record<string, number> = {};
   /** Called when a space is tapped or clicked (not dragged), with the pointer position. */
   onPick: (i: number, x: number, y: number) => void = () => {};
+  /**
+   * Called after each frame the scene draws, with the frame's start time and the CPU time the
+   * scene spent on it (ms). Null when nobody is watching, so frames cost nothing extra.
+   */
+  onFrame: ((now: number, cpuMs: number) => void) | null = null;
   /** Called when the camera leaves or returns to its home view. */
   onViewChange: (home: boolean) => void = () => {};
 
@@ -92,7 +98,7 @@ export class BoardScene {
   private tweens = new Set<Tween>();
   private running = false;
   private shadowsDirty = true;
-  private faceMat: THREE.MeshPhysicalMaterial;
+  private faceMat: THREE.MeshStandardMaterial;
   private pieces: Piece[] = [];
   private houses!: THREE.InstancedMesh;
   private towers!: THREE.InstancedMesh;
@@ -126,9 +132,16 @@ export class BoardScene {
   /** True for the night table (the site's dark theme). */
   private night: boolean;
 
-  /** `night` picks the dark table: black granite and ebony, a slate-blue board, lamplight. */
-  constructor(private canvas: HTMLCanvasElement, night = false) {
+  /** The names, prices and icons on the spaces, which can turn to face the camera. */
+  private labels: BoardLabels;
+
+  /**
+   * `night` picks the dark table: black granite and ebony, a slate-blue board, lamplight.
+   * `labelMode` says whether the spaces' labels stay as printed or turn to face the camera.
+   */
+  constructor(private canvas: HTMLCanvasElement, night = false, labelMode: LabelMode = 'face') {
     this.night = night;
+    this.labels = new BoardLabels(labelMode, 0);
     let t = performance.now();
     const mark = (name: string) => { const now = performance.now(); this.timings[name] = now - t; t = now; };
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -161,12 +174,15 @@ export class BoardScene {
     this.addLights();
     this.addTable();
     mark('table');
-    // Matte paper with a faint coat: a glossier face throws glare across the names.
-    this.faceMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.66, clearcoat: 0.12, clearcoatRoughness: 0.4, envMapIntensity: 0.25 });
+    // Matte paper: a glossy face throws glare across the names, and a clear coat on the whole
+    // board would double its shading cost on large screens.
+    this.faceMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.66, envMapIntensity: 0.25 });
     const face = new THREE.Mesh(new THREE.PlaneGeometry(BOARD, BOARD).rotateX(-Math.PI / 2), this.faceMat);
     face.receiveShadow = true;
     this.scene.add(face);
+    this.scene.add(this.labels.mesh);
     this.addDecks();
+    this.addPlaque();
     this.addDice();
     this.addBuildingsAndMarks();
     mark('pieces');
@@ -234,10 +250,11 @@ export class BoardScene {
     const hemi = new THREE.HemisphereLight();
     const sun = new THREE.DirectionalLight();
     sun.castShadow = true;
-    // Shadow detail follows the screen and the GPU: 4096 keeps token shadows crisp on large,
-    // sharp screens; small screens cannot show more than 2048, and slower GPUs get a quarter of it.
+    // 2048 keeps token shadows crisp at every screen size; slower GPUs on small screens get a
+    // quarter of it. A 4096 map looks no sharper on this soft-shadowed table, but it is redrawn
+    // on every frame something moves, and costs integrated GPUs whole frames.
     const big = Math.min(window.innerWidth, window.innerHeight) > 700;
-    const size = this.gpu.fast ? (big ? 4096 : 2048) : (big ? 2048 : 1024);
+    const size = this.gpu.fast || big ? 2048 : 1024;
     sun.shadow.mapSize.set(size, size);
     Object.assign(sun.shadow.camera, { left: -9.5, right: 9.5, top: 9.5, bottom: -9.5, near: 4, far: 40 });
     sun.shadow.bias = -0.0004;
@@ -377,12 +394,17 @@ export class BoardScene {
     m.brass.envMapIntensity = n ? 1.4 : 1.1;
     // By day the paper takes almost no reflection: sky glare on cream would wash out the ink.
     this.faceMat.envMapIntensity = n ? 0.3 : 0.08;
-    this.faceMat.clearcoat = n ? 0.15 : 0.04;
+    this.faceMat.roughness = n ? 0.5 : 0.66;
+    Object.assign(this.labels.material, { roughness: n ? 0.5 : 0.66, envMapIntensity: n ? 0.3 : 0.08 });
     this.renderer.toneMappingExposure = n ? 1.05 : 0.86;
     m.plinth.needsUpdate = m.frame.needsUpdate = true;
     m.ground.opacity = n ? 0.5 : 0.24;
     m.ao.opacity = n ? 0.9 : 0.55;
     m.edge.color.set(n ? 0x2a221c : 0xf3e8d4);
+    // White marble by day; polished black granite, gold-lettered, by night.
+    this.plaqueSide.color.set(n ? 0x141416 : 0xe9e6df);
+    Object.assign(this.plaqueTop, n ? { roughness: 0.18, clearcoat: 1, envMapIntensity: 0.9 } : { roughness: 0.32, clearcoat: 0.5, envMapIntensity: 0.45 });
+    Object.assign(this.plaqueSide, n ? { roughness: 0.18, clearcoat: 1, envMapIntensity: 0.9 } : { roughness: 0.32, clearcoat: 0.5, envMapIntensity: 0.45 });
     // Day: a warm, high sun and a bright sky fill. Night: a warm lamp overhead, a cool moonlit
     // rim from behind, and little fill, so the board glows out of the dark.
     L.hemi.color.set(n ? 0x8a9cc4 : 0xfff4e2);
@@ -413,6 +435,22 @@ export class BoardScene {
     this.faceMat.bumpMap = tex;
     this.faceMat.bumpScale = 4;
     this.faceMat.needsUpdate = true;
+    // The labels' relief, at half size like the board's.
+    const raised = drawLabels(RELIEF);
+    const small = document.createElement('canvas');
+    small.width = raised.width / 2; small.height = raised.height / 2;
+    small.getContext('2d')!.drawImage(raised, 0, 0, small.width, small.height);
+    raised.width = raised.height = 0;
+    const labelBump = new THREE.CanvasTexture(small);
+    labelBump.anisotropy = this.maxAniso;
+    this.labels.material.bumpMap = labelBump;
+    this.labels.material.bumpScale = 4;
+    this.labels.material.needsUpdate = true;
+    const cut = new THREE.CanvasTexture(drawPlaque(false, true));
+    cut.anisotropy = this.maxAniso;
+    this.plaqueTop.bumpMap = cut;
+    this.plaqueTop.bumpScale = 8;
+    this.plaqueTop.needsUpdate = true;
     this.deckTops.forEach((m, deck) => {
       const t = new THREE.CanvasTexture(drawCardBack(deck as 0 | 1, RELIEF));
       t.anisotropy = this.maxAniso;
@@ -433,8 +471,10 @@ export class BoardScene {
       (into) => drawCardBack(0, pal, into),
       (into) => drawCardBack(1, pal, into),
       ...BoardScene.DIE_ORDER.map((v) => (into?: HTMLCanvasElement) => drawDieFace(v, pal, into)),
+      (into) => drawPlaque(this.night, false, into),
+      (into) => drawLabels(pal, into),
     ];
-    const targets: THREE.MeshStandardMaterial[] = [this.faceMat, ...this.deckTops, ...this.dieMats];
+    const targets: THREE.MeshStandardMaterial[] = [this.faceMat, ...this.deckTops, ...this.dieMats, this.plaqueTop, this.labels.material];
     draws.forEach((draw, k) => {
       let p = this.printed[k];
       if (p) { draw(p.canvas); p.tex.needsUpdate = true; return; }
@@ -451,6 +491,20 @@ export class BoardScene {
   /** The printed tops of the two decks, and the six die faces; their maps are drawn by `drawPrinted`. */
   private deckTops: THREE.MeshPhysicalMaterial[] = [];
   private dieMats: THREE.MeshPhysicalMaterial[] = [];
+
+  /** The title plaque's carved top and its stone sides; `drawPrinted` and `emboss` give the top its maps. */
+  private plaqueTop = new THREE.MeshPhysicalMaterial({ clearcoat: 0.6, clearcoatRoughness: 0.15 });
+  private plaqueSide = new THREE.MeshPhysicalMaterial({ clearcoat: 0.6, clearcoatRoughness: 0.15 });
+
+  /** A stone slab standing on the centre of the board, between its edge and the decks, carrying the title. */
+  private addPlaque() {
+    const geo = new RoundedBoxGeometry(5.4, 0.1, 2.0, 2, 0.035);
+    const s = this.plaqueSide, t = this.plaqueTop;
+    const mesh = new THREE.Mesh(geo, [s, s, t, s, s, s]);
+    mesh.position.set(0, 0.05, -1.45);
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.scene.add(mesh);
+  }
 
   private addDecks() {
     const edge = this.mats.edge;
@@ -513,7 +567,9 @@ export class BoardScene {
     // Per-strip colours exist from the start: adding them later changes the shader, and the
     // recompile would stall the frame of the first purchase.
     for (let k = 0; k < 40; k++) this.marks.setColorAt(k, new THREE.Color(0xffffff));
-    for (const m of [this.houses, this.towers, this.marks]) { m.count = 0; m.castShadow = m.receiveShadow = true; this.scene.add(m); }
+    // Their instances spread over the whole board while their bounds are measured once, so a
+    // close-up would cull them all; three small meshes cost nothing to draw unculled.
+    for (const m of [this.houses, this.towers, this.marks]) { m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.scene.add(m); }
     this.marks.castShadow = false;
   }
 
@@ -586,8 +642,9 @@ export class BoardScene {
       if (owner[i] < 0) continue;
       const f = FRAMES[i];
       const along = f.nx === 0 ? f.sx : f.sz;
-      const edge = (f.nx === 0 ? f.sz : f.sx) / 2 - 0.1;
-      m4.compose(new V3(f.x + f.nx * edge, 0.014, f.z + f.nz * edge), q.setFromAxisAngle(up, Math.atan2(f.nx, f.nz)), new V3(along * 0.9, 1.4, 0.16));
+      // A thin line along the space's outer edge, clear of the price printed just inside it.
+      const edge = (f.nx === 0 ? f.sz : f.sx) / 2 - 0.045;
+      m4.compose(new V3(f.x + f.nx * edge, 0.012, f.z + f.nz * edge), q.setFromAxisAngle(up, Math.atan2(f.nx, f.nz)), new V3(along * 0.92, 1.2, 0.06));
       this.marks.setMatrixAt(n, m4);
       col.set(colours[owner[i]]);
       if (mortgaged[i]) col.lerp(new THREE.Color(0x8a8070), 0.7);
@@ -767,9 +824,19 @@ export class BoardScene {
 
   // ---------------------------------------------------------------- camera
 
-  /** Sets the overlays' footprint; the home view keeps the board between them. */
-  setInsets(insets: Insets) {
+  /**
+   * Sets the overlays' footprint; the home view keeps the board between them. With `glide`, a
+   * camera resting at home glides to the new home instead of jumping.
+   */
+  setInsets(insets: Insets, glide = false) {
+    const i = this.insets;
+    if (i.top === insets.top && i.bottom === insets.bottom && (i.left ?? 0) === (insets.left ?? 0) && (i.right ?? 0) === (insets.right ?? 0)) return;
     this.insets = insets;
+    if (glide && this.atHome && this.focused < 0) {
+      this.home = this.homePose();
+      this.animateCam(this.home, 650, ease.inOut);
+      return;
+    }
     this.resize();
   }
 
@@ -783,8 +850,10 @@ export class BoardScene {
     this.camera.updateProjectionMatrix();
     // A steeper view than a seated player's: names face the camera more and stay readable.
     const polar = phone ? 0.5 : 0.72, target = new V3(0, -0.3, 0);
-    const mx = phone ? 0.035 : 0.08;
-    const avail = (h - this.insets.top - this.insets.bottom) / h;
+    const mx = phone ? 0.035 : 0.05;
+    const { top, bottom, left = 0, right = 0 } = this.insets;
+    const avail = (h - top - bottom) / h;
+    const availW = (w - left - right) / w;
     const cam = new THREE.PerspectiveCamera(this.camera.fov, w / h, 0.5, 400);
     const e = phone ? 5.85 : 6.3;
     const pts: THREE.Vector3[] = [];
@@ -802,11 +871,13 @@ export class BoardScene {
     let lo = 4, hi = 300;
     for (let k = 0; k < 32; k++) {
       const mid = (lo + hi) / 2, b = box(mid);
-      if (Math.max(-b.x0, b.x1) <= 1 - mx && (b.y1 - b.y0) / 2 <= avail * 0.97) hi = mid; else lo = mid;
+      if ((b.x1 - b.x0) / 2 <= availW * (1 - mx) && (b.y1 - b.y0) / 2 <= avail * 0.97) hi = mid; else lo = mid;
     }
     const b = box(hi);
-    const cy = (1 - (b.y0 + b.y1) / 2) / 2 * h, want = this.insets.top + (h - this.insets.top - this.insets.bottom) / 2;
-    return { target, r: hi, polar, az: 0, sx: 0, sy: (cy - want) / h };
+    // The view offset moves the table into the middle of the space the overlays leave free.
+    const cx = (1 + (b.x0 + b.x1) / 2) / 2 * w, wantX = left + (w - left - right) / 2;
+    const cy = (1 - (b.y0 + b.y1) / 2) / 2 * h, want = top + (h - top - bottom) / 2;
+    return { target, r: hi, polar, az: 0, sx: (cx - wantX) / w, sy: (cy - want) / h };
   }
 
   private readCam(): Pose {
@@ -840,6 +911,18 @@ export class BoardScene {
     if (home === this.atHome) return;
     this.atHome = home;
     this.onViewChange(home);
+  }
+
+  /** The camera's angle round the board (radians; 0 looks from the +z side, at Majestic's row). */
+  private azimuth(): number {
+    const p = this.camera.position, t = this.controls.target;
+    return Math.atan2(p.x - t.x, p.z - t.z);
+  }
+
+  /** Switches the spaces' labels between printed (`fixed`) and turning to the camera (`face`). */
+  setLabelMode(mode: LabelMode) {
+    this.labels.setMode(mode, this.azimuth(), performance.now());
+    this.invalidate();
   }
 
   /** Swings the camera to face space `i` up close, leaving room for the page's card beside it. */
@@ -949,6 +1032,8 @@ export class BoardScene {
     }
     // Damping keeps the camera gliding after a drag; update() reports whether it moved.
     if (!this.camAnimating && this.controls.enabled && this.controls.update()) moving = true;
+    this.labels.setView(this.azimuth(), now);
+    if (this.labels.tick(now)) moving = true;
     const g = this.hlGoal, hl = this.hl;
     const k = 1 - Math.exp(-dt * 22);
     hl.position.x += (g.x - hl.position.x) * k;
@@ -973,6 +1058,7 @@ export class BoardScene {
     const s = this.stats;
     s.frames++;
     s.lastMs = ms;
+    this.onFrame?.(now, ms);
     s.avgMs = s.avgMs ? s.avgMs * 0.92 + ms * 0.08 : ms;
     s.calls = this.renderer.info.render.calls;
     s.triangles = this.renderer.info.render.triangles;

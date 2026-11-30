@@ -529,3 +529,9 @@ them, at about 450 turns), so the network learns little about playing one-on-one
 continues from the round-1421 weights with two players at about 30% of the setups
 (`--players=4.5:3:4:2:1.5`); candidates are now exported and judged head-to-head, two-player
 games included, rather than written by the check.
+
+After about 100 rounds with more two-player games, the round-1542 weights against round 960,
+head-to-head: two players on the same 96 fresh seeds 1.04 ± 0.13 (round 1421 had 0.81), and
+over the six check setups 1.31 ± 0.12 (four players 1.56, scarce bank 1.53, timed 20 minutes
+1.27, held-out odd bank 1.81, two players 1.08; three players 0.94 ± 0.26, level within noise).
+Stronger in larger games without losing one-on-one: it ships.

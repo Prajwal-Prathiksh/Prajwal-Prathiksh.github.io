@@ -41,13 +41,13 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@cloudflare/workers-types": "^5.20261120.1",
+    "@cloudflare/workers-types": "^5.20261129.1",
     "@types/three": "^0.187.0",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.1",
     "typescript": "^6.0.3",
     "workbox-build": "^7.4.1",
-    "wrangler": "^4.165.0"
+    "wrangler": "^4.169.1"
   },
   "overrides": {
     "workbox-build": {

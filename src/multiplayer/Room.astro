@@ -78,33 +78,37 @@ import Base from '../layouts/Base.astro';
     <section id="nearby-invite" class="nearby-steps" hidden>
       <ol>
         <li>
-          <p><strong>A friend scans this</strong> with their phone's Camera.</p>
+          <p><strong>A friend scans this</strong> with their phone's Camera, or opens the link you send them.</p>
           <div id="offer-qr" class="qr-box"><p class="muted">Making a code…</p></div>
-          <details class="paste">
-            <summary>Can't scan? Copy the link</summary>
-            <div class="code-row"><input id="offer-link" readonly aria-label="Invite link for one player" /><button class="btn" id="copy-offer" type="button">Copy</button></div>
-          </details>
+          <div class="invite-actions">
+            <button class="btn" id="share-offer" type="button">Send the link</button>
+            <button class="btn" id="copy-offer" type="button">Copy</button>
+          </div>
+          <input id="offer-link" type="hidden" />
         </li>
         <li>
-          <p><strong>Then scan the code</strong> that appears on their phone.</p>
+          <p><strong>Then take their reply:</strong> hold their screen up to this camera, or open the reply link they send back.</p>
+          <div id="reply-scan" class="viewfinder inline" hidden><video id="reply-video" playsinline muted></video><span class="frame" aria-hidden="true"></span></div>
+          <p id="reply-scan-status" class="muted small" role="status"></p>
           <button class="btn primary" id="scan-reply" type="button">Scan their code</button>
           <details class="paste">
-            <summary>Can't scan? Paste it</summary>
-            <form id="paste-reply"><textarea id="reply-text" rows="3" placeholder="CB2.…" aria-label="Their reply code"></textarea><button class="btn" type="submit">Connect</button></form>
+            <summary>Paste it instead</summary>
+            <form id="paste-reply"><textarea id="reply-text" rows="3" placeholder="Their reply code or link" aria-label="Their reply code"></textarea><button class="btn" type="submit">Connect</button></form>
           </details>
         </li>
       </ol>
-      <p class="muted note">Each code adds one player. Everyone must be on the same Wi-Fi or hotspot.</p>
+      <p class="muted note">Each code adds one player. Everyone must be on the same Wi-Fi or hotspot. With no camera handy (a laptop, say), send the links over AirDrop, Nearby Share or a messaging app.</p>
     </section>
 
     <section id="nearby-reply" class="nearby-reply" hidden>
       <label class="field">Your name <input id="reply-name" maxlength="24" autocomplete="nickname" placeholder="Player" /></label>
-      <p><strong>Show this to <span id="reply-host">the host</span></strong> so they can scan it.</p>
-      <div id="reply-qr" class="qr-box"></div>
-      <details class="paste">
-        <summary>Can't scan? Copy it</summary>
-        <div class="code-row"><input id="reply-copy" readonly aria-label="Your reply code" /><button class="btn" id="copy-reply" type="button">Copy</button></div>
-      </details>
+      <p><strong>Show this to <span id="reply-host">the host</span></strong>, or send them the link.</p>
+      <div id="reply-qr" class="qr-box reply-qr"></div>
+      <div class="invite-actions">
+        <button class="btn primary" id="share-reply" type="button">Send the link</button>
+        <button class="btn" id="copy-reply" type="button">Copy</button>
+      </div>
+      <input id="reply-copy" type="hidden" />
     </section>
 
     <section id="rescan" class="rescan" hidden>
@@ -263,6 +267,8 @@ import Base from '../layouts/Base.astro';
   .scanner { width: min(26rem, calc(100vw - 2rem)); padding: 1.1rem; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--fg); }
   .scanner::backdrop { background: rgb(0 0 0 / .6); }
   .scanner-title { margin: 0 0 .8rem; font-weight: 700; }
+  .viewfinder.inline { width: min(17rem, 100%); margin: .6rem 0 .3rem; }
+  .reply-qr { width: min(24rem, 100%); }
   .viewfinder { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 14px; background: #000; }
   .viewfinder video { width: 100%; height: 100%; object-fit: cover; }
   .viewfinder .frame { position: absolute; inset: 14%; border: 3px solid rgb(255 255 255 / .85); border-radius: 18px; box-shadow: 0 0 0 999px rgb(0 0 0 / .25); }

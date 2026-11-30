@@ -51,17 +51,43 @@ returns null outside a room, so the same page serves play on one device.
   in URL fragments, which ordinary HTTP requests do not send, though the relay sees the code in
   its WebSocket path.
 
-## Nearby
+## On the same Wi-Fi
+
+An online room also opens a direct WebRTC link between the host and each guest, negotiated
+through the relay and with no STUN server, so it connects only when both phones are on the same
+network. Messages then go over the direct link, and a person counts as present while either link
+is up: a game on the same Wi-Fi carries on if the internet drops, and the relay catches up when
+it returns. Joining still needs the internet once, for the six-character code.
+
+## Nearby, with no internet
 
 Phones on the same Wi-Fi or hotspot connect directly over WebRTC data channels, with no internet
-and no ICE servers. `src/multiplayer/nearby.ts` swaps the one-time offer and answer as QR codes:
-the host shows an invite, a guest scans it with the phone's Camera, and the host scans the guest's
-reply in the page (`src/multiplayer/qr.ts`; jsQR where the browser has no BarcodeDetector, as in
-Safari). Each code carries only the ICE credentials, DTLS fingerprint, role and addresses, about
-180 characters, and the receiver rebuilds a standard description. The service worker keeps the
-pages on the device, so everyone needs to have opened the site once while online. A player who
-drops scans a fresh code; a phone the host does not recognise takes over an away seat. Players
-can see one another's local network addresses.
+and no ICE servers. With no server to look up a short code, each phone has to hand the other its
+connection description once: `src/multiplayer/nearby.ts` packs it into a link of about 200
+characters (ICE credentials, DTLS fingerprint, role and addresses; the receiver rebuilds a
+standard description). The DTLS fingerprint alone is 32 random bytes, so no short code can carry
+it.
+
+- The host shows an invite as a QR code and a link. A guest scans it with the Camera, or opens
+  the link sent over AirDrop, Nearby Share or a messaging app.
+- The guest's page shows a reply, also as a QR code and a link. The host's camera watches for
+  reply codes the whole time the room is open, so the guest just holds up their screen; or the
+  guest sends the reply link, and opening it on the host's device hands it to the room tab over a
+  BroadcastChannel (same browser).
+- The service worker keeps the pages on the device, so everyone needs to have opened the site
+  once while online. A player who drops pairs again the same way; a phone the host does not
+  recognise takes over an away seat. Players can see one another's local network addresses.
+
+### On a flight
+
+Two phones need a network they both reach. In airplane mode with Wi-Fi on, they can both join the
+plane's Wi-Fi without paying: many airlines (Delta, Alaska, Southwest, British Airways and others)
+let messaging apps through for free, which is enough to send the invite and reply links, and the
+game itself then runs directly between the phones if the plane's network lets passengers' devices
+reach each other (many public networks block that; it needs trying). Otherwise an Android phone's
+hotspot, a laptop sharing a network, or a travel router gives the phones a network. Two iPhones
+with no network at all can reach each other only through Apple's peer-to-peer framework
+(MultipeerConnectivity), which a native app can use and a web page cannot.
 
 ## Testing locally
 
@@ -73,9 +99,9 @@ npm run signal:dev    # in another terminal: the relay on port 8787
 
 Open `http://127.0.0.1:4324/playroom/friends/` and create a room. Open the invite
 link in a private window, join with another name, let them in from the host tab, and pick a
-game: both should show the same moves, and a refreshed tab should rejoin. For Nearby,
-host a nearby room, open its "Copy the link" invite in a private window, and paste the reply code
-back. Phones need HTTPS for the camera and share sheet, so test them through an HTTPS tunnel.
+game: both should show the same moves, and a refreshed tab should rejoin. For Nearby, host a
+nearby room, open its copied invite link in a private window, and paste the reply link back into
+the host's "Paste it instead" box. Phones need HTTPS for the camera and share sheet, so test them through an HTTPS tunnel.
 
 ## Deploying the relay
 

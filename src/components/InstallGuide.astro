@@ -1,22 +1,24 @@
 ---
-// "Play offline": works out the visitor's device and browser and shows only
-// the steps for installing the site as an app there. Where the browser offers
-// its own install prompt (Chrome and Edge), a single button does it.
+// "Put the arcade in your pocket": the sheet the home page's Offline chip opens, with the steps
+// for installing the site as an app on the visitor's own device and browser. Where the browser
+// offers its own install prompt (Chrome and Edge), a single button does it. Inside the installed
+// app the chip is hidden: there is nothing left to install.
+import Sheet from './Sheet.astro';
 ---
 
-<section class="install" aria-labelledby="install-title">
-  <h2 id="install-title">Play offline</h2>
+<Sheet id="install" title="Put the arcade in your pocket" subtitle="Every game plays without Wi-Fi" tone="var(--emerald)">
+  <svg slot="icon" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M12 7.5v7m-3-3 3 3 3-3M10.5 18.5h3" /></svg>
   <p class="lead">
-    Install the Playroom as an app. It gets its own icon, opens full screen, and every game works
-    without internet.
+    Install Pocket Arcade as an app. It gets its own icon, opens full screen, and every game works
+    without internet: on a flight, in the metro, wherever the bars run out.
   </p>
   <p id="install-device" class="device muted"></p>
-  <button type="button" class="btn primary" id="install-now" hidden>Install the Playroom</button>
+  <button type="button" class="btn primary" id="install-now" hidden>Install Pocket Arcade</button>
   <p id="install-or" class="muted or" hidden>Or do it yourself:</p>
   <ol id="install-steps" class="steps"></ol>
   <p id="install-note" class="muted note"></p>
   <noscript><p>Look for "Install app" or "Add to Home Screen" in your browser's menu.</p></noscript>
-</section>
+</Sheet>
 
 <script>
   // Detects the platform from the user agent, picks the matching install instructions in
@@ -52,7 +54,7 @@
           steps: [
             `Tap the Share button (a square with an arrow pointing up) ${where} of the screen.`,
             'Scroll down and tap "Add to Home Screen".',
-            'Tap "Add". The Playroom icon appears on your home screen.',
+            'Tap "Add". The Pocket Arcade icon appears on your home screen.',
           ],
           note: offlineNote,
         };
@@ -131,6 +133,8 @@
     };
   }
 
+  // Inside the installed app there is nothing to install.
+  if (standalone) document.querySelectorAll<HTMLElement>('[data-sheet="install"]').forEach((chip) => { chip.hidden = true; });
   const g = guide();
   const deviceEl = document.getElementById('install-device')!;
   const stepsEl = document.getElementById('install-steps')!;
@@ -165,25 +169,13 @@
   });
   window.addEventListener('appinstalled', () => {
     button.hidden = true;
-    deviceEl.textContent = 'Installed. Look for the Playroom icon with your other apps.';
+    deviceEl.textContent = 'Installed. Look for the Pocket Arcade icon with your other apps.';
     stepsEl.hidden = true;
     noteEl.textContent = 'Every game works offline.';
   });
 </script>
 
 <style>
-  .install {
-    margin-top: 3rem;
-    padding: 1.25rem 1.25rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-  }
-
-  .install h2 {
-    margin-top: 0;
-  }
-
   .lead {
     margin-top: 0;
   }

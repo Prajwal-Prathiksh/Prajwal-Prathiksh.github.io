@@ -1,6 +1,6 @@
 # Play with friends
 
-`/playroom/friends/` puts two to four people's phones in one room, online or nearby, and keeps
+`/friends/` puts two to four people's phones in one room, online or nearby, and keeps
 them connected while they play game after game. Anyone in the room picks a game from those that seat the
 room's head count (the rest are greyed out); everyone's page loads it, they play, and anyone can bring everyone back to pick the next one. Each person's wins add up for the session. Room games
 are listed with their player counts in `src/games/catalog.ts` (`room`).
@@ -8,7 +8,7 @@ are listed with their player counts in `src/games/catalog.ts` (`room`).
 ## How a game runs in a room
 
 The room (`src/multiplayer/Room.astro`, `room.ts`) loads the game page on every phone as
-`/playroom/<game>/?room=1` in an iframe. The host's frame runs the real game: its own setup
+`/<game>/?room=1` in an iframe. The host's frame runs the real game: its own setup
 screen with the room's people (who plays which side, computers for the empty seats, options),
 the rules, and any computer players. Guests' frames show the host's snapshots and send their
 moves to the host's frame, which checks each one. The room carries the messages between phones
@@ -96,7 +96,7 @@ npm run preview -- --host 127.0.0.1 --port 4324
 npm run signal:dev    # in another terminal: the relay on port 8787
 ```
 
-Open `http://127.0.0.1:4324/playroom/friends/` and create a room. Open the invite
+Open `http://127.0.0.1:4324/friends/` and create a room. Open the invite
 link in a private window, join with another name, let them in from the host tab, and pick a
 game: both should show the same moves, and a refreshed tab should rejoin. For Nearby, host a
 nearby room, open its copied invite link in a private window, and paste the reply link back into

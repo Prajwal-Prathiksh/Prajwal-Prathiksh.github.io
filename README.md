@@ -30,7 +30,7 @@ Push to `main` and the [Deploy workflow](.github/workflows/deploy.yml) builds an
 | CV and resume PDFs | `public/documents/` (replace the files, keep the names) |
 | Photo | `src/assets/prajwal.jpg` (Astro makes resized AVIF/WebP copies) |
 | Colors, fonts, spacing | `src/styles/global.css` |
-| Games | one folder each in `src/games/<game>/` (the page component, logic, data, tools), listed in `src/games/catalog.ts`; `src/pages/playroom/` only maps URLs to them |
+| Games | one folder each in `src/games/<game>/` (the page component, logic, data, tools), listed in `src/games/catalog.ts`; `src/pages/<game>/` only maps URLs to them |
 | Play with friends | `src/multiplayer/` (the room page and session, the game-frame protocol, relay client, WebRTC, QR codes); relay server in `worker/` |
 | Scores, theme, offline support | `src/shared/` |
 | Tools | one folder each in `src/tools/<tool>/`, routed from `src/pages/tools/` |
@@ -39,15 +39,15 @@ Push to `main` and the [Deploy workflow](.github/workflows/deploy.yml) builds an
 ## Adding a game
 
 1. Create `src/games/<name>/` with the page as a component (`<Name>.astro`), using `src/games/tic-tac-toe/TicTacToe.astro` as a template. A small game keeps its logic in the component's `<script>`; a bigger one adds modules beside it (rules, computer player, data, tools).
-2. Add a route, `src/pages/playroom/<name>/index.astro`, that only renders the component.
+2. Add a route, `src/pages/<name>/index.astro`, that only renders the component.
 3. Add an entry to `src/games/catalog.ts`.
-4. Keep scores with `loadScores` and `saveScores` from `src/shared/scores.ts`. They stay in the visitor's `localStorage` under `pp-games:` keys; the site uses no cookies or analytics, and `/playroom/` has a button that clears them.
+4. Keep scores with `loadScores` and `saveScores` from `src/shared/scores.ts`. They stay in the visitor's `localStorage` under `pp-games:` keys; the site uses no cookies or analytics, and the home page has a button that clears them.
 
 GitHub Pages serves only static files: anything that runs in the browser works, server code and shared leaderboards do not.
 
 ## Play with friends
 
-`/playroom/friends/` connects two to four phones in one room, online through a small Cloudflare relay or nearby over direct WebRTC with no internet, and keeps them connected while they play Silk Board, Chowka Bhara, Four in a Row, Ali Guli Mane, Chopsticks and Tic-tac-toe one after another. [docs/rooms.md](docs/rooms.md) explains how a game runs in a room, how to make another game playable there, testing locally and deploying the relay.
+`/friends/` connects two to four phones in one room, online through a small Cloudflare relay or nearby over direct WebRTC with no internet, and keeps them connected while they play Silk Board, Chowka Bhara, Four in a Row, Ali Guli Mane, Chopsticks and Tic-tac-toe one after another. [docs/rooms.md](docs/rooms.md) explains how a game runs in a room, how to make another game playable there, testing locally and deploying the relay.
 
 ## Chowka Bhara
 
@@ -64,7 +64,7 @@ npm run chowka:arena -- --a=hard --b=easy     # compare two computers
 
 ## Silk Board
 
-`/playroom/silk-board/` is a Bengaluru property-trading board game on a 3D table (three.js): two to six players, people or computers, with day and night tables, a game length, the bank's building stock and the finer classic rules chosen at setup. In a Play with friends room the host's phone runs the game and sends each change to the others, who send their moves back. The rules live in `src/games/silk-board/rules.ts` (typed arrays, seeded and replayable), the table in `src/games/silk-board/scene/`.
+`/silk-board/` is a Bengaluru property-trading board game on a 3D table (three.js): two to six players, people or computers, with day and night tables, a game length, the bank's building stock and the finer classic rules chosen at setup. In a Play with friends room the host's phone runs the game and sends each change to the others, who send their moves back. The rules live in `src/games/silk-board/rules.ts` (typed arrays, seeded and replayable), the table in `src/games/silk-board/scene/`.
 
 ```sh
 npm run silk-board:smoke   # rule invariants over 300 computer games, replay, snapshots, speed

@@ -1,0 +1,71 @@
+---
+// "Nobody's watching you play": the sheet the home page's Private chip opens, on how the site
+// keeps no data on its visitors: what stays on the device, what the online room relay sees and
+// forgets, and what the host can see. It also holds the button that clears every saved score
+// (src/shared/scores.ts). It is the site's privacy statement: keep it true whenever the site
+// starts sending anything anywhere.
+import Sheet from './Sheet.astro';
+
+/** The site's source, for anyone who wants to check the claims below. */
+const SOURCE = 'https://github.com/Prajwal-Prathiksh/Prajwal-Prathiksh.github.io';
+---
+
+<Sheet id="privacy" title="Nobody's watching you play" subtitle="0 ads · 0 trackers · 0 cookies" tone="var(--marigold)">
+  <svg slot="icon" viewBox="0 0 24 24"><path d="M12 2.8 4.5 5.6v5.6c0 4.7 3.1 8.6 7.5 10 4.4-1.4 7.5-5.3 7.5-10V5.6Z" /><path d="m8.8 12.2 2.3 2.3 4.3-4.6" /></svg>
+  <ul class="facts">
+    <li>
+      <b>No ads, no analytics, no cookies.</b> Every font, picture and script comes from this site
+      itself; nothing is loaded from another company's server, so nothing can follow you here.
+    </li>
+    <li>
+      <b>Your scores never leave your device.</b> High scores and settings live in this browser's
+      local storage, and the computer players think on your own phone or laptop.
+    </li>
+    <li>
+      <b>Play with friends forgets you.</b> Online rooms pass moves through a small relay that holds
+      only the room's seats and the names you type, and deletes them when the room closes. Nearby
+      play uses no server at all: phones on the same Wi-Fi talk to each other directly.
+    </li>
+    <li>
+      <b>The one thing outside my hands:</b> GitHub Pages serves these files, and like any web
+      host it sees the requests your browser makes. I receive nothing from it.
+    </li>
+  </ul>
+  <p class="privacy-actions">
+    <button class="btn" type="button" id="clear">Clear saved scores</button>
+    <a href={SOURCE}>Don't take my word for it: read the code <span aria-hidden="true">↗</span></a>
+  </p>
+</Sheet>
+
+<script>
+  import { clearAllScores } from '../shared/scores';
+
+  const btn = document.getElementById('clear') as HTMLButtonElement;
+  btn.addEventListener('click', () => {
+    clearAllScores();
+    btn.textContent = 'Cleared';
+  });
+</script>
+
+<style>
+  .facts {
+    margin: 0;
+    padding-left: 1.1rem;
+  }
+
+  .facts li + li {
+    margin-top: 0.55rem;
+  }
+
+  .facts b {
+    color: var(--fg);
+  }
+
+  .privacy-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1.25rem;
+    margin-top: 0.9rem;
+  }
+</style>

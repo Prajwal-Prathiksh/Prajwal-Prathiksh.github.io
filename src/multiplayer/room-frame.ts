@@ -1,6 +1,6 @@
 // The protocol between the Play with friends room (room.ts) and a game page running inside it.
 //
-// The room loads a game page as `/playroom/<game>/?room=1` in an iframe on every phone. The
+// The room loads a game page as `/<game>/?room=1` in an iframe on every phone. The
 // host's frame runs the real game: its own setup screen with the room's people, the rules and
 // any computer players. Guests' frames show the host's snapshots and send their moves to the
 // host's frame, which checks them. The room carries the messages between phones, and handles

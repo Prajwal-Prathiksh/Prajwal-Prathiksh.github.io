@@ -1,6 +1,7 @@
-// Personal details for the About page (`src/pages/index.astro`) and the site-wide layout.
+// Personal details for the About page (`src/pages/about/index.astro`), the maker card at the foot
+// of the home page, and the site-wide layout.
 
-/** Name and role also make the layout's page titles and default meta description; `photoCredit` captions the About photo. */
+/** The name signs the footer and the default meta description; name and role head the About page; `photoCredit` captions its photo. */
 export const person = {
   name: 'Prajwal Prathiksh',
   role: 'Scientific computing and ML · MS CSEM at UT Austin',

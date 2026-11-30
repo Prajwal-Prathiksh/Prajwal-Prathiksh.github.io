@@ -1,5 +1,5 @@
 // Per-game scores and win/loss records kept in this browser's localStorage, used by the
-// Playroom game pages and the Playroom's "Clear saved scores" button. Nothing leaves the device.
+// Pocket Arcade game pages and the index's "Clear saved scores" button. Nothing leaves the device.
 
 // Every key shares one prefix so that clearing removes exactly what the site wrote.
 const PREFIX = 'pp-games:';

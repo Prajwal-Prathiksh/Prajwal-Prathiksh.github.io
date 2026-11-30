@@ -1,5 +1,5 @@
 ---
-// /playroom/friends/: play the Playroom's games with friends on separate phones, online through a
+// /friends/: play Pocket Arcade's games with friends on separate phones, online through a
 // room relay or nearby over direct WebRTC, staying in one room across games. This file is the
 // static markup only: the entry screen, the room (invites, join requests, people, game picker),
 // the game frame and the scanner dialogs. All behaviour lives in ./room.ts, which finds these
@@ -9,12 +9,12 @@ import CowrieSprite from '../components/CowrieSprite.astro';
 import GameCard from '../games/GameCard.astro';
 import { games } from '../games/catalog';
 
-/** The games a room can play, as the same cards as the Playroom page. */
+/** The games a room can play, as the same cards as the home page. */
 const roomGames = games.filter((g) => g.room);
 ---
 
-<Base wide title="Play with friends" description="Play the Playroom's games with friends on separate phones: online with a room code, or nearby on the same Wi-Fi or hotspot with no internet.">
-  <p class="back"><a href="/playroom/">← Playroom</a></p>
+<Base wide title="Play with friends" description="Play Pocket Arcade's games with friends on separate phones: online with a room code, or nearby on the same Wi-Fi or hotspot with no internet.">
+  <p class="back"><a href="/">← Pocket Arcade</a></p>
   <h1>Play with friends</h1>
   <p class="muted intro">Get two to four people into one room, on separate phones, then play game after game without reconnecting.</p>
 

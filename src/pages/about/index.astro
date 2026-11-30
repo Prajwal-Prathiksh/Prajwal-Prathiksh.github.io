@@ -1,10 +1,10 @@
 ---
-// The About page (/about/): photo, bio, contact links, and the experience, education and publication
-// lists from src/data/site.ts.
+// The About page (/about/): photo, bio, contact links, and the experience, education, publication
+// and open-source lists from src/data/site.ts.
 import { Picture } from 'astro:assets';
 import Base from '../../layouts/Base.astro';
 import photo from '../../assets/prajwal.jpg';
-import { person, links, experience, education, publications } from '../../data/site';
+import { person, links, experience, education, publications, projects } from '../../data/site';
 ---
 
 <Base wide title={person.name} description={`${person.name}: ${person.role}. Scientific ML, GPU computing, and numerical methods.`}>
@@ -94,6 +94,21 @@ import { person, links, experience, education, publications } from '../../data/s
           ))
         }
       </ol>
+
+      <h2 id="open-source">Open source</h2>
+      <ul class="pubs">
+        {
+          projects.map((p) => (
+            <li>
+              <a href={p.href}>{p.title}</a>
+              <span class="muted">{p.summary}</span>
+              <span class="muted">
+                <a href={p.source}>Source on GitHub</a>
+              </span>
+            </li>
+          ))
+        }
+      </ul>
     </div>
   </div>
 </Base>

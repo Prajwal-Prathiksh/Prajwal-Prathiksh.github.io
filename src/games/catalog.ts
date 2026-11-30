@@ -11,7 +11,8 @@ export const games: { slug: string; name: string; blurb: string; meta: string; r
     slug: 'silk-board',
     name: 'Silk Board',
     blurb: 'Buy, build and trade your way across Bengaluru, from Kengeri to Indiranagar. Mind the traffic.',
-    meta: '2–6 players · friends or computer',
+    meta: '2–6 players · online, nearby or vs computer',
+    room: { min: 2, max: 4 },
   },
   {
     slug: 'chowka-bhara',

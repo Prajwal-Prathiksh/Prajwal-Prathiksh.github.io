@@ -47,7 +47,7 @@ GitHub Pages serves only static files: anything that runs in the browser works, 
 
 ## Play with friends
 
-`/playroom/friends/` connects two to four phones in one room, online through a small Cloudflare relay or nearby over direct WebRTC with no internet, and keeps them connected while they play Chowka Bhara, Four in a Row, Ali Guli Mane, Chopsticks and Tic-tac-toe one after another. [docs/rooms.md](docs/rooms.md) explains how a game runs in a room, how to make another game playable there, testing locally and deploying the relay.
+`/playroom/friends/` connects two to four phones in one room, online through a small Cloudflare relay or nearby over direct WebRTC with no internet, and keeps them connected while they play Silk Board, Chowka Bhara, Four in a Row, Ali Guli Mane, Chopsticks and Tic-tac-toe one after another. [docs/rooms.md](docs/rooms.md) explains how a game runs in a room, how to make another game playable there, testing locally and deploying the relay.
 
 ## Chowka Bhara
 
@@ -64,7 +64,7 @@ npm run chowka:arena -- --a=hard --b=easy     # compare two computers
 
 ## Silk Board
 
-`/playroom/silk-board/` is a Bengaluru property-trading board game on a 3D table (three.js): two to six players, people or computers, with day and night tables, a game length, the bank's building stock and the finer classic rules chosen at setup. The rules live in `src/games/silk-board/rules.ts` (typed arrays, seeded and replayable), the table in `src/games/silk-board/scene/`.
+`/playroom/silk-board/` is a Bengaluru property-trading board game on a 3D table (three.js): two to six players, people or computers, with day and night tables, a game length, the bank's building stock and the finer classic rules chosen at setup. In a Play with friends room the host's phone runs the game and sends each change to the others, who send their moves back. The rules live in `src/games/silk-board/rules.ts` (typed arrays, seeded and replayable), the table in `src/games/silk-board/scene/`.
 
 ```sh
 npm run silk-board:smoke   # rule invariants over 300 computer games, replay, snapshots, speed

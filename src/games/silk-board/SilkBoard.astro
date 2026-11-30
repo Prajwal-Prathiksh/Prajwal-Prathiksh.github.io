@@ -22,6 +22,7 @@ import '@fontsource-variable/cinzel';
         <h1 id="setup-title">Silk Board</h1>
         <p>Buy, build and trade your way across Bengaluru, from Kengeri to Indiranagar. Mind the traffic.</p>
       </div>
+      <p class="room-note" id="room-note" hidden></p>
       <section class="setup-section">
         <div class="section-head"><h2>Players</h2><button type="button" class="chip-btn" id="add-seat">+ Add player</button></div>
         <ol class="seats" id="seats"></ol>
@@ -120,8 +121,8 @@ import '@fontsource-variable/cinzel';
           <svg viewBox="0 0 24 24" class="t-dark"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>
           <span id="theme-name">Auto</span>
         </button>
-        <button type="button" class="pill glass" id="reset-view" hidden>
-          <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" /></svg>Reset view
+        <button type="button" class="pill glass" id="reset-view" aria-label="Reset view" hidden>
+          <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" /></svg><span>Reset view</span>
         </button>
         <button type="button" class="pill glass" id="drawer-open" aria-expanded="false" aria-controls="drawer">
           <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" /></svg><span>Menu</span>
@@ -156,6 +157,10 @@ import '@fontsource-variable/cinzel';
         <div class="set-row">
           <div><b>Names on the board</b><small id="label-mode-name">Turn to face you as the board turns</small></div>
           <button type="button" class="switch" id="label-mode" role="switch" aria-pressed="true" aria-label="Names turn to face you"></button>
+        </div>
+        <div class="set-row" id="fs-row" hidden>
+          <div><b>Full screen</b><small>Hide the browser's bars and tabs</small></div>
+          <button type="button" class="switch" id="fs-toggle" role="switch" aria-pressed="false" aria-label="Full screen"></button>
         </div>
         <div class="set-row">
           <div><b>Performance monitor</b><small>Frame rate and what the table costs to draw. Shortcut: F</small></div>
@@ -279,7 +284,7 @@ import '@fontsource-variable/cinzel';
    */
   import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITIES, UTILITY_FACTOR, JAIL_FINE, SALARY, MAX_FLATS, MAX_TOWERS, money } from './board';
   import {
-    CLASSIC_BANK, act, bankLeft, mortgageFee, taxDue, taxWorth, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
+    CLASSIC_BANK, act, bankLeft, toPlain, fromPlain, mortgageFee, taxDue, taxWorth, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
     type Action, type Rules, type State, type TradeSide,
   } from './rules';
   import { computerAction } from './ai';
@@ -287,12 +292,32 @@ import '@fontsource-variable/cinzel';
   import { iconUrl, shade } from './scene/board-face';
   import { CREDITS } from './credits';
   import type { BoardScene } from './scene/scene';
+  import { inRoom, roomLink, type RoomLink, type RoomPerson } from '../../multiplayer/room-frame';
 
-  type Seat = { kind: 'person' | 'computer' | 'off'; name: string; token: string };
+  /** A setup row. `owner` is the room person who plays it (Play with friends only). */
+  type Seat = { kind: 'person' | 'computer' | 'off'; name: string; token: string; owner?: string };
   const TOKENS = ['auto', 'bike', 'convertible', 'mpv', 'sedan', 'bus'];
   const TOKEN_NAMES: Record<string, string> = { auto: 'Auto', bike: 'Bike', convertible: 'Convertible', mpv: 'MPV', sedan: 'Sedan', bus: 'Bus' };
   /** Player colours, in seat order: token bases, owner strips and the player chips. */
   const COLOURS = ['#e2513b', '#2f7fd8', '#2ea05a', '#e0a21b', '#8e4fc9', '#17a3a3'];
+  // ---- Play with friends (see the room section at the end) ----
+
+  /** The room this page plays in, or null on one device; set at the end of the script. */
+  let room: RoomLink | null = null;
+  /** This phone runs the room's game; a guest's phone shows the host's snapshots. */
+  let hosting = false;
+  /** This phone's room person id. */
+  let self = '';
+  /** Per player: the room person who plays them, empty for a computer. All empty on one device. */
+  let owners: string[] = [];
+  /** A player in the room's match is away; the host holds computer turns and moves. */
+  let paused = false;
+  /** Names the game being played, so a guest knows when the host starts a new one. */
+  let match = '';
+  /** Whether a tap on this phone may act for player `p`: on one device every person, in a room only this phone's person. */
+  const controls = (p: number) => p >= 0 && (room ? owners[p] === self && !!self : !computer[p]);
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
   /** A token's picture (its 3D model rendered on a transparent background), for the 2D chips. */
   const tokenImg = (id: string) => `/games/silk-board/pieces/${id}.avif`;
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -305,6 +330,19 @@ import '@fontsource-variable/cinzel';
    * frosted glass, and every rewrite makes the browser redraw them over a fresh blur, which on
    * integrated GPUs can cost a whole frame in the middle of an animation.
    */
+  /**
+   * Runs an entry animation, then repaints the element. iOS WebKit can leave an element drawn
+   * from the scaled bitmap it animated, so its text stays blurry until something repaints it.
+   */
+  function enter(el: HTMLElement, frames: Keyframe[], options: KeyframeAnimationOptions) {
+    const a = el.animate(frames, options);
+    a.finished.then(() => {
+      el.style.opacity = '0.999';
+      requestAnimationFrame(() => { el.style.opacity = ''; });
+    }, () => { /* cancelled */ });
+    return a;
+  }
+
   function setHTML(el: Element, html: string) {
     if (written.get(el) === html) return false;
     written.set(el, html);
@@ -368,7 +406,7 @@ import '@fontsource-variable/cinzel';
     if (open === !m.hidden) return;
     $('speed-cycle').setAttribute('aria-expanded', String(open));
     m.hidden = !open;
-    if (open && !reduceMotion) m.animate([{ opacity: 0, transform: 'translateY(-6px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: SPRING.easing });
+    if (open && !reduceMotion) enter(m, [{ opacity: 0, transform: 'translateY(-6px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: SPRING.easing });
   }
   $('speed-cycle').addEventListener('click', () => speedMenu($('speed-menu').hidden === true));
   document.querySelectorAll<HTMLElement>('[data-speed]').forEach((b) => b.addEventListener('click', () => { setPace(Number(b.dataset.speed)); speedMenu(false); }));
@@ -447,6 +485,53 @@ import '@fontsource-variable/cinzel';
     $('scene').classList.add('shown');
   }), 0);
 
+  // ---- Full screen ----
+  // Where the browser allows it (not iPhone Safari, which offers the Fullscreen API only to videos;
+  // there the installed web app has no bars), the page asks for full screen when a touch-screen
+  // player starts a game, and Settings has a switch.
+
+  type WebkitDoc = Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+  type WebkitEl = HTMLElement & { webkitRequestFullscreen?: () => void };
+  const doc = document as WebkitDoc;
+  const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const canFullscreen = !inRoom && !standalone && !!(document.fullscreenEnabled || doc.webkitFullscreenEnabled);
+  const isFullscreen = () => !!(document.fullscreenElement || doc.webkitFullscreenElement);
+  /** Enters or leaves full screen; must run inside a tap or key press. Failures (a refused request) are ignored. */
+  function setFullscreen(on: boolean) {
+    if (on === isFullscreen()) return;
+    const root = document.documentElement as WebkitEl;
+    try {
+      if (on) {
+        if (root.requestFullscreen) root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+        else root.webkitRequestFullscreen?.();
+      } else if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else doc.webkitExitFullscreen?.();
+    } catch { /* not allowed here */ }
+  }
+  const showFullscreen = () => $('fs-toggle').setAttribute('aria-pressed', String(isFullscreen()));
+  if (canFullscreen) {
+    $('fs-row').hidden = false;
+    $('fs-toggle').addEventListener('click', () => setFullscreen(!isFullscreen()));
+    document.addEventListener('fullscreenchange', showFullscreen);
+    document.addEventListener('webkitfullscreenchange', showFullscreen);
+  }
+
+  // An iPhone home-screen app's viewport can stop short of the home-indicator strip (an iOS 26
+  // WebKit bug that no CSS viewport unit avoids), leaving a band under the table. The app has
+  // the whole screen, so there the table takes the screen's height; elsewhere this does nothing.
+  const tableHeight = () => $('game').getBoundingClientRect().height || innerHeight;
+  if ((navigator as Navigator & { standalone?: boolean }).standalone === true) {
+    const fill = () => {
+      const h = matchMedia('(orientation: portrait)').matches ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+      const game = $('game');
+      if (h > innerHeight) { game.style.bottom = 'auto'; game.style.height = `${h}px`; }
+      else { game.style.bottom = ''; game.style.height = ''; }
+      fitInsets();
+    };
+    fill();
+    addEventListener('resize', fill);
+  }
+
   // ---- Setup: a glass panel on the table; the chosen tokens wait on Majestic in 3D ----
 
   const seats: Seat[] = [
@@ -471,12 +556,18 @@ import '@fontsource-variable/cinzel';
       if (seat.kind === 'off') return '';
       const colour = COLOURS[k++];
       const taken = new Set(seats.filter((s, j) => j !== i && s.kind !== 'off').map((s) => s.token));
+      // In a room, each person's row is theirs: their name, always a person, never removed; the
+      // other rows can only be computers.
+      const held = !!seat.owner;
+      const who = room
+        ? `<span class="kind room-kind">${held ? (seat.owner === self ? 'You' : 'Friend') : 'Computer'}</span>`
+        : `<span class="kind" role="radiogroup" aria-label="Who plays">${(['person', 'computer'] as const).map((kind) =>
+          `<label><input type="radio" name="kind-${i}" value="${kind}" ${kind === seat.kind ? 'checked' : ''}/><span>${kind === 'person' ? 'Person' : 'Computer'}</span></label>`).join('')}</span>`;
       return `<li class="seat" style="--seat:${colour}">
         <span class="seat-token"><img src="${tokenImg(seat.token)}" alt="" /></span>
-        <input class="seat-name" name="name-${i}" maxlength="18" value="${escapeHtml(seat.name)}" aria-label="Player name" autocomplete="off" />
-        <span class="kind" role="radiogroup" aria-label="Who plays">${(['person', 'computer'] as const).map((kind) =>
-          `<label><input type="radio" name="kind-${i}" value="${kind}" ${kind === seat.kind ? 'checked' : ''}/><span>${kind === 'person' ? 'Person' : 'Computer'}</span></label>`).join('')}</span>
-        <button type="button" class="seat-remove" data-remove="${i}" aria-label="Remove ${escapeHtml(seat.name)}" ${seated <= 2 ? 'hidden' : ''}><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" /></svg></button>
+        <input class="seat-name" name="name-${i}" maxlength="18" value="${escapeHtml(seat.name)}" aria-label="Player name" autocomplete="off" ${held ? 'readonly' : ''} />
+        ${who}
+        <button type="button" class="seat-remove" data-remove="${i}" aria-label="Remove ${escapeHtml(seat.name)}" ${seated <= 2 || held ? 'hidden' : ''}><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" /></svg></button>
         <span class="token-pick" role="radiogroup" aria-label="Token">${TOKENS.map((t) =>
           `<label title="${TOKEN_NAMES[t]}"><input type="radio" name="token-${i}" value="${t}" ${t === seat.token ? 'checked' : ''} ${taken.has(t) ? 'disabled' : ''}/><img src="${tokenImg(t)}" alt="${TOKEN_NAMES[t]}" /></label>`).join('')}</span>
       </li>`;
@@ -488,7 +579,8 @@ import '@fontsource-variable/cinzel';
   /** Puts the seated players' tokens on Majestic, so the table shows who is about to play. */
   function previewTokens() {
     if (!scene || !$('game').classList.contains('setting-up')) return;
-    const list = active();
+    // A guest's table stays empty until the host starts: the host's choices are not known yet.
+    const list = room && !hosting ? [] : active();
     scene.setPlayers(list.map((s) => s.token), COLOURS);
     scene.place(list.map(() => 0), list.map(() => 0));
   }
@@ -580,7 +672,7 @@ import '@fontsource-variable/cinzel';
     $('exit').setAttribute('aria-label', mode === 'setup' ? 'Back to the Playroom' : 'Leave the game');
     if (!reduceMotion) {
       const el = mode === 'setup' ? panel : $('hud');
-      el.animate([{ transform: mode === 'setup' ? 'translateX(-24px)' : 'translateY(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration, easing: SPRING.easing });
+      enter(el, [{ transform: mode === 'setup' ? 'translateX(-24px)' : 'translateY(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration, easing: SPRING.easing });
     }
     fitInsets(true);
   }
@@ -601,6 +693,7 @@ import '@fontsource-variable/cinzel';
    */
   const viewer = () => {
     if (!state) return -1;
+    if (room) return owners.indexOf(self);
     if (!computer[state.current]) return state.current;
     const people = computer.flatMap((c, p) => (c || state.out[p] ? [] : [p]));
     return people.length === 1 ? people[0] : -1;
@@ -608,6 +701,8 @@ import '@fontsource-variable/cinzel';
 
   $('setup').addEventListener('submit', async (e) => {
     e.preventDefault();
+    // Pressing Start is the tap full screen needs; only on touch screens, where the browser's bars cost the most.
+    if (canFullscreen && matchMedia('(pointer: coarse)').matches) setFullscreen(true);
     const f = new FormData($<HTMLFormElement>('setup'));
     const rules: Rules = {
       end: f.get('end') === 'time' ? { kind: 'time', minutes: Number(f.get('minutes')) } : { kind: 'last' },
@@ -620,7 +715,17 @@ import '@fontsource-variable/cinzel';
     const playing = seats.filter((s) => s.kind !== 'off');
     state = newGame(playing.map((s) => ({ name: s.name, token: s.token })), rules, (Math.random() * 2 ** 31) | 0, Date.now());
     computer = playing.map((s) => s.kind === 'computer');
+    owners = playing.map((s) => (s.kind === 'person' && s.owner) || '');
     log = [`${state.names[0]} goes first.`];
+    match = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    beginPlay(true);
+  });
+
+  /**
+   * Shows the table for `state` (new, restored or a host's snapshot) and, when `run`, lets
+   * computers start. Builds the scene first if setup has not finished building it.
+   */
+  async function beginPlay(run: boolean) {
     const id = ++gameId;
     busy = false;
     const t0 = performance.now();
@@ -637,8 +742,9 @@ import '@fontsource-variable/cinzel';
     await scene.warm();
     fitInsets();
     render();
-    pump();
-  });
+    broadcast();
+    if (run) pump();
+  }
 
   /** From setup, back to the Playroom; from a game, back to setup, after asking if the game is still on. */
   $('exit').addEventListener('click', () => {
@@ -651,6 +757,7 @@ import '@fontsource-variable/cinzel';
     hideDrawn();
     setMode('setup');
     previewTokens();
+    broadcast();
   });
 
   /** Sleeps `ms` at Normal speed, scaled by the game speed. */
@@ -669,6 +776,8 @@ import '@fontsource-variable/cinzel';
     const lines: string[] = [];
     if (!act(state, player, action, Date.now(), lines)) return false;
     log.push(...lines);
+    // Guests get the move at once, so their dice and tokens move alongside the host's.
+    broadcast(action.type === 'roll' ? { player, before, wasJailed } : undefined);
     if (action.type === 'roll' && scene) {
       busy = true;
       render();
@@ -726,6 +835,8 @@ import '@fontsource-variable/cinzel';
       const p = whoActs(state);
       if (!computer[p]) break;
       await wait(state.phase === 'auction' ? 380 : 600);
+      // A room holds play while someone in the match is away.
+      while (paused && id === gameId) await sleep(250);
       if (id !== gameId) return;
       await perform(p, computerAction(state, p));
     }
@@ -736,11 +847,23 @@ import '@fontsource-variable/cinzel';
   async function personDoes(action: Action) {
     if (busy) return;
     const p = whoActs(state);
-    if (computer[p]) return;
+    if (!controls(p)) return;
+    if (paused) { toast('Waiting for everyone to be back'); return; }
+    // A guest's move is applied by the host, whose snapshot brings it back here.
+    if (room && !hosting) { room.send({ type: 'command', command: { action } }); return; }
     if (await perform(p, action)) pump();
   }
 
+  /** The game that last reported its end, so a finished game is counted once. */
+  let finished = -1;
   function finishGame() {
+    if (finished === gameId) return;
+    finished = gameId;
+    if (room) {
+      const winner = owners[state.winner];
+      if (hosting) room.send({ type: 'result', winners: winner ? [winner] : [] });
+      return;
+    }
     const people = computer.flatMap((c, p) => (c ? [] : [p]));
     if (people.length === 1) recordResult('silk-board', state.winner === people[0] ? 'win' : 'loss');
   }
@@ -756,12 +879,13 @@ import '@fontsource-variable/cinzel';
     const top = document.querySelector('.topbar')!.getBoundingClientRect().bottom + 8;
     if ($('game').classList.contains('setting-up')) {
       const r = $('setup').getBoundingClientRect();
-      const side = r.height > innerHeight * 0.75;
-      scene.setInsets(side ? { top, bottom: 16, left: r.right + 12 } : { top, bottom: innerHeight - r.top + 8 }, glide);
+      // A panel down the left of a wide screen; across the bottom of a phone.
+      const side = r.width < innerWidth * 0.6;
+      scene.setInsets(side ? { top, bottom: 16, left: r.right + 12 } : { top, bottom: tableHeight() - r.top + 8 }, glide);
       return;
     }
     const hud = $('hud').getBoundingClientRect();
-    scene.setInsets({ top, bottom: innerHeight - hud.top + 10 }, glide);
+    scene.setInsets({ top, bottom: tableHeight() - hud.top + 10 }, glide);
   }
 
   /** Buildings left in the bank, at the top of the table; hidden when the bank never runs out. */
@@ -775,7 +899,7 @@ import '@fontsource-variable/cinzel';
       const b = el.querySelector('b')!;
       if (b.textContent !== String(n)) {
         b.textContent = String(n);
-        if (!reduceMotion) b.animate([{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 380, easing: SPRING.easing });
+        if (!reduceMotion) enter(b, [{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 380, easing: SPRING.easing });
       }
       el.title = `${n} of ${total} left in the bank`;
       el.classList.toggle('low', n <= 3);
@@ -798,17 +922,18 @@ import '@fontsource-variable/cinzel';
     const actions = $('actions');
     const p = whoActs(state);
     const name = state.names[p];
-    const person = !computer[p];
+    const person = controls(p);
     let prompt = '';
     let buttons: { label: string; action?: Action; primary?: boolean; disabled?: boolean; run?: () => void }[] = [];
     switch (state.phase) {
       case 'over':
         prompt = `${state.names[state.winner]} wins!`;
-        buttons = [{ label: 'New game', primary: true, run: () => $('exit').click() }];
+        // In a room only the host sets up the next game.
+        buttons = room && !hosting ? [] : [{ label: 'New game', primary: true, run: () => $('exit').click() }];
         break;
       case 'roll':
         if (state.trade) break;
-        prompt = person ? `${name}, your turn` : `${name} is rolling…`;
+        prompt = person ? `${name}, your turn` : computer[p] ? `${name} is rolling…` : `Waiting for ${name} to roll`;
         if (person && state.jail[p] >= 0) {
           prompt = `${name}, stuck at Silk Board (try ${state.jail[p] + 1} of 3)`;
           buttons = [
@@ -833,7 +958,7 @@ import '@fontsource-variable/cinzel';
         break;
       case 'act':
         if (state.trade) break;
-        prompt = person ? `${name}: build, trade or end your turn` : `${name} is finishing the turn…`;
+        prompt = person ? `${name}: build, trade or end your turn` : computer[p] ? `${name} is finishing the turn…` : `${name} is building, trading or ending the turn…`;
         if (person) buttons = [{ label: state.again ? 'Roll again' : 'End turn', action: { type: 'end-turn' }, primary: true }];
         break;
       case 'debt':
@@ -849,7 +974,7 @@ import '@fontsource-variable/cinzel';
       const t = state.trade;
       const side = (s: TradeSide) => [s.cash ? money(s.cash) : '', ...s.spaces.map((i) => SPACES[i].name), s.passes ? `${s.passes} pass` : ''].filter(Boolean).join(', ') || 'nothing';
       prompt = `${state.names[t.from]} offers ${state.names[t.to]} ${side(t.give)} for ${side(t.take)}`;
-      buttons = computer[t.to] ? [] : [{ label: 'Accept', action: { type: 'accept' }, primary: true }, { label: 'Decline', action: { type: 'reject' } }];
+      buttons = !controls(t.to) ? [] : [{ label: 'Accept', action: { type: 'accept' }, primary: true }, { label: 'Decline', action: { type: 'reject' } }];
     }
     setText($('prompt'), prompt);
     if (!busy) setText($('turn-sub'), log[log.length - 1] ?? '');
@@ -983,7 +1108,7 @@ import '@fontsource-variable/cinzel';
   function growFrom(el: HTMLElement, x: number, y: number) {
     if (reduceMotion) return;
     const r = el.getBoundingClientRect();
-    el.animate([{ transform: `translate(${x - (r.left + r.width / 2)}px, ${y - (r.top + r.height / 2)}px) scale(.08)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration, easing: SPRING.easing });
+    enter(el, [{ transform: `translate(${x - (r.left + r.width / 2)}px, ${y - (r.top + r.height / 2)}px) scale(.08)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration, easing: SPRING.easing });
   }
 
   /** Shows the drawn card's text, springing out of the card the scene lifted off its deck. */
@@ -1023,7 +1148,7 @@ import '@fontsource-variable/cinzel';
     if (open) {
       d.hidden = false;
       if (state) { drawHoldings(); drawLog(); }
-      if (!reduceMotion) d.animate([{ transform: 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration * 0.8, easing: SPRING.easing });
+      if (!reduceMotion) enter(d, [{ transform: 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration * 0.8, easing: SPRING.easing });
     } else if (reduceMotion) d.hidden = true;
     else d.animate([{ opacity: 1 }, { transform: 'translateX(24px)', opacity: 0 }], { duration: 180, easing: 'ease-in' }).finished.then(() => { d.hidden = true; });
   }
@@ -1309,7 +1434,7 @@ import '@fontsource-variable/cinzel';
     if (!scene) return;
     scene.onFrame = on ? recordFrame : null;
     if (!on) return;
-    if (!reduceMotion) $('stats').animate([{ transform: 'translateY(-8px) scale(.96)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration * 0.8, easing: SPRING.easing });
+    if (!reduceMotion) enter($('stats'), [{ transform: 'translateY(-8px) scale(.96)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration * 0.8, easing: SPRING.easing });
     drawStats();
     let ticks = 0;
     statsTimer = window.setInterval(() => {
@@ -1418,7 +1543,7 @@ import '@fontsource-variable/cinzel';
     const bid = state.auctionBid, lead = state.auctionLeader, turn = state.auctionTurn;
     setText($('auc-bid'), bid ? money(bid) : lot ? `Opens at ${money(state.auctionMin)}` : 'No bids yet');
     setHTML($('auc-leader'), lead >= 0 ? `<img src="${tokenImg(state.tokens[lead])}" alt="" />${escapeHtml(state.names[lead])} leads` : 'Opening bid is yours to make');
-    if (bid !== auctionBidShown && auctionBidShown >= 0 && !reduceMotion) $('auc-bid').animate([{ transform: 'scale(1.18)', color: 'var(--marigold)' }, { transform: 'none' }], { duration: 420, easing: SPRING.easing });
+    if (bid !== auctionBidShown && auctionBidShown >= 0 && !reduceMotion) enter($('auc-bid'), [{ transform: 'scale(1.18)', color: 'var(--marigold)' }, { transform: 'none' }], { duration: 420, easing: SPRING.easing });
     auctionBidShown = bid;
     setHTML($('auc-bidders'), state.names.map((n, q) => {
       if (state.out[q]) return '';
@@ -1426,7 +1551,7 @@ import '@fontsource-variable/cinzel';
       const status = q === lead ? 'Leading' : !inIt ? 'Out' : q === turn ? (computer[q] ? 'Thinking…' : 'Bidding') : 'Waiting';
       return `<li class="${q === turn ? 'turn' : ''}${inIt ? '' : ' out'}${q === lead ? ' lead' : ''}" style="--ring:${COLOURS[q]}"><img src="${tokenImg(state.tokens[q])}" alt="" /><span>${escapeHtml(n)}<small>${status} · ${money(state.cash[q])}</small></span></li>`;
     }).join(''));
-    const person = turn >= 0 && !computer[turn];
+    const person = turn >= 0 && controls(turn);
     $('auc-controls').hidden = !person;
     $('auc-wait').hidden = person;
     if (!person) $('auc-wait').textContent = turn >= 0 ? `${state.names[turn]} is thinking…` : '';
@@ -1606,6 +1731,195 @@ import '@fontsource-variable/cinzel';
     }
     return (performance.now() - t0) * 1000 / n;
   }
+  // ---- Play with friends ----
+  // In a room (src/multiplayer/room-frame.ts) the host's phone runs the game: its setup seats the
+  // room's people, its rules engine applies every move, and its computers play the empty seats.
+  // After each change it sends a snapshot: the whole state (a few kilobytes), the seat owners, the
+  // end of the log, and for a roll where the token started, so guests animate the same dice and
+  // walk. A guest's tap becomes a `command` the host checks: it counts only from the person whose
+  // seat is to act, and the rules engine refuses anything else it does not allow.
+
+  /** What the host sends after every change; `state` is null while the host is setting up. */
+  interface Snapshot {
+    v: 1;
+    match: string;
+    state: Record<string, unknown> | null;
+    owners: string[];
+    /** The last lines of the log, and how many lines the whole log has (to spot new ones). */
+    log: string[];
+    logLength: number;
+    /** Set when the change is a roll: who rolled, from which space, and whether from Silk Board. */
+    roll?: { player: number; before: number; wasJailed: boolean };
+    host: string;
+  }
+  const isSnapshot = (x: unknown): x is Snapshot => !!x && typeof x === 'object' && (x as Snapshot).v === 1 && Array.isArray((x as Snapshot).owners);
+  /** Log lines a snapshot carries: the drawer shows the last 120. */
+  const SNAPSHOT_LOG = 120;
+  let hostName = '';
+
+  /** Host: sends the game (or that setup is open) to the guests. No-op outside a room or on a guest. */
+  function broadcast(roll?: Snapshot['roll']) {
+    if (!room || !hosting) return;
+    const playing = !$('game').classList.contains('setting-up') && !!state;
+    const snapshot: Snapshot = {
+      v: 1, match, host: hostName,
+      state: playing ? toPlain(state) : null,
+      owners: playing ? owners : [],
+      log: playing ? log.slice(-SNAPSHOT_LOG) : [],
+      logLength: playing ? log.length : 0,
+      roll,
+    };
+    room.send({ type: 'snapshot', snapshot, playing: playing ? [...new Set(owners.filter(Boolean))] : [] });
+  }
+
+  /** Host: the setup rows for the room's people (host first), then nothing else; computers can be added. */
+  function seatRoom(people: RoomPerson[]) {
+    seats.forEach((seat, i) => {
+      const person = people[i];
+      seat.kind = person ? 'person' : 'off';
+      seat.owner = person?.id;
+      seat.name = person ? person.name.slice(0, 18) : `Player ${i + 1}`;
+      seat.token = TOKENS[i];
+    });
+    renderSeats();
+  }
+
+  /** Host: a guest's move. Waits out the host's own animation so a quick tap is not lost. */
+  async function hostCommand(from: string, command: unknown) {
+    const action = (command as { action?: Action } | null)?.action;
+    if (!state || !action || typeof action.type !== 'string' || $('game').classList.contains('setting-up')) return;
+    const id = gameId;
+    while (busy && id === gameId) await sleep(50);
+    if (id !== gameId || paused || state.phase === 'over') return;
+    const p = whoActs(state);
+    if (p < 0 || owners[p] !== from) return;
+    if (await perform(p, action)) pump();
+  }
+
+  /** Guest: snapshots in arrival order, played one at a time so each roll animates in turn. */
+  const inbox: Snapshot[] = [];
+  let draining = false;
+  let logSeen = 0;
+  async function drainInbox() {
+    if (draining) return;
+    draining = true;
+    while (inbox.length) {
+      const snap = inbox.shift()!;
+      // Behind by more than a snapshot (a slow phone, a tab back from the background): skip
+      // straight to the newest without animating, so the table never lags the game.
+      if (inbox.length) continue;
+      await showSnapshot(snap);
+    }
+    draining = false;
+  }
+
+  /** Guest: brings the table to a snapshot, animating its roll when the game was already showing. */
+  async function showSnapshot(snap: Snapshot) {
+    hostName = snap.host || hostName;
+    if (!snap.state) {
+      if (!$('game').classList.contains('setting-up')) {
+        gameId++;
+        closeSpaceCard();
+        setDrawer(false);
+        hideDrawn();
+        setMode('setup');
+      }
+      match = '';
+      showRoomNote();
+      return;
+    }
+    const fresh = snap.match !== match || !state;
+    state = fromPlain(snap.state);
+    owners = snap.owners;
+    computer = owners.map((o) => !o);
+    log = snap.log;
+    const added = snap.logLength - logSeen;
+    logSeen = snap.logLength;
+    if (fresh) {
+      match = snap.match;
+      await beginPlay(false);
+      return;
+    }
+    if (snap.roll && scene) {
+      const id = gameId;
+      busy = true;
+      render();
+      await animateRoll(snap.roll.player, snap.roll.before, snap.roll.wasJailed);
+      if (id !== gameId) return;
+      busy = false;
+    }
+    sync();
+    render();
+    if (added > 0 && log.length) toast(log[log.length - 1]);
+    if (state.phase === 'over') finishGame();
+  }
+
+  /** The line under the setup heading: who sets up, for a guest; who plays, for the host. */
+  function showRoomNote() {
+    const note = $('room-note');
+    note.hidden = false;
+    note.textContent = hosting
+      ? 'Choose everyone’s token and the rules. Add computers for more players.'
+      : `Waiting for ${hostName || 'the host'} to choose the tokens and rules…`;
+  }
+
+  room = roomLink({
+    init(message) {
+      hosting = message.hosting;
+      self = message.self;
+      hostName = message.people[0]?.name ?? '';
+      $('game').classList.toggle('guest', !hosting);
+      const restore = message.restore;
+      if (hosting && isSnapshot(restore) && restore.state) {
+        // The host's tab reloaded mid-game: carry on from its last snapshot.
+        state = fromPlain(restore.state);
+        owners = restore.owners;
+        computer = owners.map((o) => !o);
+        log = restore.log;
+        match = restore.match;
+        seatRoom(message.people);
+        beginPlay(true);
+      } else if (hosting) seatRoom(message.people);
+      showRoomNote();
+    },
+    command(message) { if (hosting) hostCommand(message.from, message.command); },
+    snapshot(message) {
+      if (hosting || !isSnapshot(message.snapshot)) return;
+      inbox.push(message.snapshot);
+      drainInbox();
+    },
+    pause() { paused = true; },
+    resume() { paused = false; },
+    replace(message) {
+      // Gone for good: a computer takes over their seat.
+      seats.forEach((seat) => { if (seat.owner === message.id) { seat.owner = undefined; seat.kind = 'computer'; } });
+      renderSeats();
+      if (!state) return;
+      owners = owners.map((o) => (o === message.id ? '' : o));
+      computer = owners.map((o) => !o);
+      broadcast();
+      render();
+      if (!$('game').classList.contains('setting-up')) pump();
+    },
+    reseat(message) {
+      seats.forEach((seat) => { if (seat.owner === message.from) seat.owner = message.to; });
+      owners = owners.map((o) => (o === message.from ? message.to : o));
+      broadcast();
+    },
+    end() { gameId++; },
+  });
+  if (room) {
+    // The room sizes the frame to the page's height; the table fills a fixed height that fits
+    // the room's screen (the parent window is same-origin), so the two never chase each other.
+    const fit = () => {
+      const h = Math.round(Math.max(480, Math.min(1200, window.parent.innerHeight - 24)));
+      document.body.style.height = `${h}px`;
+    };
+    fit();
+    window.parent.addEventListener('resize', fit);
+    renderSeats();
+  }
+
   if (showPerf) Object.assign(window, { silk: { get state() { return state; }, get scene() { return scene; }, get bootMs() { return bootMs; }, get bootParts() { return bootParts; }, benchRules, render } });
 </script>
 
@@ -1662,6 +1976,10 @@ import '@fontsource-variable/cinzel';
   }
   /* Day: a sunlit verandah, warm sand to terracotta. */
   .game { background: radial-gradient(120% 85% at 50% 30%, #fff4e0 0%, #f1dcbd 38%, #d9a985 72%, #a9664a 100%); }
+  /* Whatever shows around the table (under a browser's see-through bars) takes its edge colour. */
+  :global(html:has(#game)), :global(html:has(#game) body) { background: #a9664a; }
+  @media (prefers-color-scheme: dark) { :global(html:not([data-theme='light']):has(#game)), :global(html:not([data-theme='light']):has(#game) body) { background: #0b0d12; } }
+  :global(html[data-theme='dark']:has(#game)), :global(html[data-theme='dark']:has(#game) body) { background: #0b0d12; }
   #theme-cycle svg { display: none; }
   #theme-cycle[data-choice='auto'] .t-auto, #theme-cycle[data-choice='light'] .t-light, #theme-cycle[data-choice='dark'] .t-dark { display: block; }
   .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; opacity: 0; transition: opacity .8s ease; }
@@ -1687,6 +2005,14 @@ import '@fontsource-variable/cinzel';
   }
   .setup-head h1 { margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 34px; line-height: 1; letter-spacing: -.02em; color: var(--terra); text-shadow: var(--emboss); }
   .setup-head p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-soft); font-weight: 600; }
+  .room-note { margin: 0; padding: 10px 12px; border-radius: 14px; background: var(--chip); font-size: 13.5px; line-height: 1.45; font-weight: 700; color: var(--ink); }
+  .room-note[hidden] { display: none; }
+  /* A guest waits while the host sets up: only the heading and the note show. */
+  .game:global(.guest) .setup-section, .game:global(.guest) .advanced, .game:global(.guest) #start { display: none; }
+  @media (min-width: 701px) { .game:global(.guest) .setup { bottom: auto; } }
+  /* The room has its own way back, so the back button goes; the brand stays only for a clock. */
+  :global(html[data-room]) #exit { display: none; }
+  :global(html[data-room]) .brand:not(:has(.clock:not([hidden]))) { display: none; }
   .setup-section h2 { margin: 0 0 8px; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
   .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   .section-head h2 { margin: 0; }
@@ -1706,16 +2032,18 @@ import '@fontsource-variable/cinzel';
   .seats :global(.seat-token) { grid-area: token; align-self: start; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--seat) 40%, transparent), transparent 70%); box-shadow: 0 0 0 2px var(--seat); }
   .seats :global(.seat-token img) { width: 100%; height: 100%; object-fit: contain; }
   .seats :global(.seat-name) { grid-area: name; min-width: 0; padding: 6px 8px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-weight: 800; font-size: 15px; }
-  .seats :global(.seat-name:hover), .seats :global(.seat-name:focus) { border-color: var(--rule); background: var(--chip); outline: none; }
+  @media (hover: hover) { .seats :global(.seat-name:hover), .seats :global(.seat-name:focus) { border-color: var(--rule); background: var(--chip); outline: none; } }
   .seats :global(.kind) { grid-area: kind; display: flex; padding: 2px; border-radius: 999px; background: var(--chip); }
   .seats :global(.kind span) { display: block; padding: 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--ink-soft); cursor: pointer; }
   .seats :global(.kind label:has(input:checked) span) { background: var(--chip-on); color: var(--ink); box-shadow: 0 2px 6px -2px rgb(40 15 5 / .35); }
+  /* In a room the row says who plays it instead of offering the choice. */
+  .seats :global(.kind.room-kind) { padding: 5px 12px; font-size: 12px; line-height: 1.2; font-weight: 700; color: var(--ink-soft); white-space: nowrap; }
   .seats :global(.seat-remove) { grid-area: remove; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; }
-  .seats :global(.seat-remove:hover) { background: var(--chip-on); color: var(--terra); }
+  @media (hover: hover) { .seats :global(.seat-remove:hover) { background: var(--chip-on); color: var(--terra); } }
   .seats :global(.seat-remove svg) { width: 14px; height: 14px; }
   .seats :global(.token-pick) { grid-area: pick; display: flex; gap: 2px; flex-wrap: wrap; }
   .seats :global(.token-pick label) { border-radius: 10px; cursor: pointer; transition: transform .25s cubic-bezier(.2, 1.6, .4, 1), background .2s; }
-  .seats :global(.token-pick label:hover) { transform: translateY(-2px); }
+  @media (hover: hover) { .seats :global(.token-pick label:hover) { transform: translateY(-2px); } }
   .seats :global(.token-pick label:has(input:checked)) { background: color-mix(in srgb, var(--seat) 26%, transparent); box-shadow: inset 0 0 0 2px var(--seat); }
   .seats :global(.token-pick label:has(input:disabled)) { opacity: .22; cursor: not-allowed; transform: none; }
   .seats :global(.token-pick img) { display: block; width: 36px; height: 36px; padding: 2px; object-fit: contain; }
@@ -1745,7 +2073,7 @@ import '@fontsource-variable/cinzel';
     box-shadow: 0 1px 0 rgb(255 255 255 / .35) inset, 0 -2px 0 rgb(0 0 0 / .12) inset, 0 12px 26px -10px rgb(143 51 32 / .85);
     transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), filter .2s;
   }
-  .game .start:hover { filter: brightness(1.06); transform: translateY(-1px); }
+  @media (hover: hover) { .game .start:hover { filter: brightness(1.06); transform: translateY(-1px); } }
   .game .start:active { transform: scale(.97); transition-duration: .08s; }
   @media (max-width: 700px) {
     .setup { top: auto; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-height: 60%; padding: 14px 12px 12px; gap: 12px; }
@@ -1774,7 +2102,7 @@ import '@fontsource-variable/cinzel';
   .game h2, .game :global(h2) { color: var(--ink); }
   .game svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .icon-btn { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--chip); cursor: pointer; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1), background .2s; }
-  .icon-btn:hover { background: var(--chip-on); transform: scale(1.08); }
+  @media (hover: hover) { .icon-btn:hover { background: var(--chip-on); transform: scale(1.08); } }
 
   /* ---- Top bar ---- */
   .topbar { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none; }
@@ -1792,7 +2120,7 @@ import '@fontsource-variable/cinzel';
   .speed-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 170px; display: grid; gap: 2px; padding: 6px; border-radius: 16px; z-index: 8; transform-origin: top right; }
   .speed-menu button { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; }
   .speed-menu button small { font-size: 12px; font-weight: 700; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-  .speed-menu button:hover { background: var(--chip); }
+  @media (hover: hover) { .speed-menu button:hover { background: var(--chip); } }
   .speed-menu button[aria-pressed='true'] { background: var(--chip-on); box-shadow: inset 3px 0 0 var(--marigold); }
   .bank { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 14px; border-radius: 999px; font-variant-numeric: tabular-nums; }
   .bank-item { display: flex; align-items: center; gap: 5px; font-size: 13px; }
@@ -1818,9 +2146,9 @@ import '@fontsource-variable/cinzel';
   .bank-custom input { height: 40px; min-width: 0; padding: 0 12px; border-radius: 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 800; text-align: center; }
   .bank-custom .step { height: 40px; }
   .clock { font-weight: 800; font-size: 13px; color: var(--terra-deep); font-variant-numeric: tabular-nums; }
-  .tools { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .tools { display: flex; gap: 8px; justify-content: flex-end; }
   .pill { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), filter .2s; }
-  .pill:hover { filter: brightness(1.04); transform: translateY(-1px); }
+  @media (hover: hover) { .pill:hover { filter: brightness(1.04); transform: translateY(-1px); } }
   .pill:active { transform: scale(.95); }
   #reset-view:not([hidden]) { animation: pop .45s cubic-bezier(.2, 1.6, .4, 1); }
   @keyframes pop { from { transform: scale(.6); opacity: 0; } }
@@ -1835,7 +2163,7 @@ import '@fontsource-variable/cinzel';
   .props-head { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 8px; }
   .props-head h2 { margin: 0; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
   .chip-btn { padding: 6px 14px; border: 1px solid var(--glass-edge); border-radius: 999px; background: var(--chip-on); color: var(--ink); font-size: 12.5px; font-weight: 800; cursor: pointer; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1); }
-  .chip-btn:hover { transform: translateY(-1px); }
+  @media (hover: hover) { .chip-btn:hover { transform: translateY(-1px); } }
   .chip-btn:disabled { opacity: .35; cursor: default; }
   .drawer { width: min(380px, calc(100% - 24px)); }
   .props-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
@@ -1860,7 +2188,7 @@ import '@fontsource-variable/cinzel';
   :global(#game) :global(button.do b) { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
   :global(#game) :global(button.do.gain b) { color: #2f9e5c; }
   :global(#game) :global(button.do.spend b) { color: var(--terra); }
-  :global(#game) :global(button.do:hover) { transform: translateY(-1px); border-color: var(--marigold); }
+  @media (hover: hover) { :global(#game) :global(button.do:hover) { transform: translateY(-1px); border-color: var(--marigold); } }
   .card-body :global(.card-do) { padding: 0; margin-top: 10px; }
 
   /* Settings */
@@ -1908,7 +2236,9 @@ import '@fontsource-variable/cinzel';
   /* The prompt keeps a readable width; the buttons wrap under it rather than crush it. */
   .turn { flex: 1 1 220px; min-width: 200px; }
   .turn-label { margin: 0; font-weight: 800; font-size: 15px; line-height: 1.25; overflow-wrap: normal; word-break: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .turn-sub { margin: 2px 0 0; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The latest event in full: two lines are kept free for it so the bar (and with it the board's
+     framing) does not jump as messages come and go. */
+  .turn-sub { margin: 2px 0 0; min-height: calc(2 * 1.3em); font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   .game :global(.act) {
     height: 44px;
@@ -1928,7 +2258,7 @@ import '@fontsource-variable/cinzel';
     background: linear-gradient(180deg, #d4623f 0%, var(--terra) 55%, #9e3a24 100%);
     box-shadow: 0 1px 0 rgb(255 255 255 / .35) inset, 0 -2px 0 rgb(0 0 0 / .12) inset, 0 8px 20px -8px rgb(143 51 32 / .8);
   }
-  .game :global(.act:hover) { filter: brightness(1.05); }
+  @media (hover: hover) { .game :global(.act:hover) { filter: brightness(1.05); } }
   .game :global(.act:active) { transform: scale(.94); transition-duration: .08s; }
   .game :global(.act:disabled) { opacity: .5; cursor: default; transform: none; }
 
@@ -1985,7 +2315,7 @@ import '@fontsource-variable/cinzel';
   .drawn :global(span) { font-size: 16px; font-weight: 700; line-height: 1.4; }
   .drawn :global(small) { font-size: 11px; font-weight: 700; color: var(--ink-soft); letter-spacing: .04em; }
 
-  .toast { position: absolute; left: 50%; top: max(66px, calc(env(safe-area-inset-top) + 56px)); translate: -50% -12px; max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; opacity: 0; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .3s ease, translate .5s cubic-bezier(.2, 1.5, .4, 1); z-index: 2; }
+  .toast { position: absolute; left: 50%; top: max(66px, calc(env(safe-area-inset-top) + 56px)); translate: -50% -12px; width: max-content; max-width: min(560px, calc(100% - 32px)); padding: 9px 16px; border-radius: 20px; font-size: 13px; line-height: 1.35; font-weight: 700; text-align: center; text-wrap: balance; opacity: 0; pointer-events: none; transition: opacity .3s ease, translate .5s cubic-bezier(.2, 1.5, .4, 1); z-index: 2; }
   .toast:global(.show) { opacity: 1; translate: -50% 0; }
   /* ---- Performance panel ---- */
   .icon-pill { width: 40px; padding: 0; justify-content: center; }
@@ -2032,7 +2362,7 @@ import '@fontsource-variable/cinzel';
   .card-body :global(.pc-group-head) { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: var(--ink-soft); margin-bottom: 2px; }
   .card-body :global(.pc-full) { color: var(--terra); }
   .card-body :global(.pc-prop) { display: grid; grid-template-columns: 6px 1fr auto; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; margin-top: 3px; border: 0; border-radius: 10px; background: var(--chip); text-align: left; cursor: pointer; transition: transform .2s; }
-  .card-body :global(.pc-prop:hover) { transform: translateX(2px); }
+  @media (hover: hover) { .card-body :global(.pc-prop:hover) { transform: translateX(2px); } }
   .card-body :global(.pc-prop.mortgaged) { opacity: .55; }
   .card-body :global(.pc-swatch) { align-self: stretch; border-radius: 3px; background: var(--band); }
   .card-body :global(.pc-name) { font-weight: 700; font-size: 13px; }
@@ -2121,7 +2451,7 @@ import '@fontsource-variable/cinzel';
   .tr-props :global(.tg-head)::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--band); }
   .tr-props :global(.tg-grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
   .tr-props :global(.tile) { position: relative; display: grid; grid-template-rows: auto auto; border-radius: 14px; background: var(--paper); border: 1px solid var(--rule); overflow: hidden; cursor: pointer; transition: transform .2s, box-shadow .2s; }
-  .tr-props :global(.tile:hover) { transform: translateY(-2px); }
+  @media (hover: hover) { .tr-props :global(.tile:hover) { transform: translateY(-2px); } }
   .tr-props :global(.tile input) { position: absolute; opacity: 0; pointer-events: none; }
   .tr-props :global(.tile img) { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 3px solid var(--band); }
   .tr-props :global(.tile.mortgaged img) { filter: grayscale(1); }
@@ -2160,7 +2490,11 @@ import '@fontsource-variable/cinzel';
     .bank-item small { display: none; }
     #label-mode { width: 40px; }
     .pill { width: 40px; padding: 0; justify-content: center; }
-    #reset-view { width: auto; padding: 0 12px; }
+    /* One row of round buttons on a phone. The theme switch moves to Menu → Settings during
+       play (setup has no Menu, so it stays there). */
+    .topbar, .tools { gap: 6px; }
+    .game:not(.setting-up) #theme-cycle { display: none; }
+    #speed-cycle .chev { display: none; }
     .space-card { left: 12px; right: 12px; top: auto; bottom: max(12px, env(safe-area-inset-bottom)); translate: none; width: auto; max-height: 62%; }
     .card-band { height: 48px; }
     .card-band.with-art { height: auto; aspect-ratio: 16 / 7; }

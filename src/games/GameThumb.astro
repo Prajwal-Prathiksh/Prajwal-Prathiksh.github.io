@@ -1,8 +1,8 @@
 ---
 // A small illustration of each game for the Playroom cards, drawn to match the
-// game's own board. The Ali Guli Mane and Chowka Bhara pictures use the cowrie
-// shells from <CowrieSprite />, which the page includes once. An unknown slug
-// renders an empty SVG.
+// game's own board; Silk Board shows a render of its 3D table instead. The Ali Guli
+// Mane and Chowka Bhara pictures use the cowrie shells from <CowrieSprite />, which
+// the page includes once. An unknown slug renders an empty SVG.
 import { boardFor } from './chowka-bhara/rules';
 
 interface Props {
@@ -67,6 +67,14 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
 ---
 
 <svg class="thumb" viewBox="0 0 320 200" role="img" aria-hidden="true">
+  {slug === 'silk-board' && (
+    // The game's own 3D table mid-game, rendered once per theme (day and night tables differ in
+    // materials, not just colour, so one picture cannot be recoloured).
+    <g>
+      <image class="sb-day" href="/games/silk-board/thumb-light.avif" width="320" height="200" preserveAspectRatio="xMidYMid slice" />
+      <image class="sb-night" href="/games/silk-board/thumb-dark.avif" width="320" height="200" preserveAspectRatio="xMidYMid slice" />
+    </g>
+  )}
   {slug === 'filmi-phuljhadi' && (
     <g>
       <rect width="320" height="200" fill="#fff2da" />
@@ -373,6 +381,14 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
     width: 100%;
     height: 100%;
     overflow: visible;
+  }
+
+  .sb-night { display: none; }
+  :global(:root[data-theme='dark']) .sb-night { display: inline; }
+  :global(:root[data-theme='dark']) .sb-day { display: none; }
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .sb-night { display: inline; }
+    :global(:root:not([data-theme='light'])) .sb-day { display: none; }
   }
 
   /* Theme-aware fills follow each game's own palette in light and dark. */

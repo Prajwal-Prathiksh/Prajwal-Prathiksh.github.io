@@ -542,3 +542,23 @@ the six setups (four players 1.31, scarce bank 1.53, held-out odd bank 1.47), tw
 fresh seeds 1.16 ± 0.14, and three players, which came out 0.81 in the six-setup run, 1.08 ±
 0.15 on 96 fresh seeds (held-out timed three players 0.99 ± 0.15). Better overall and one-on-one,
 level with three: it ships.
+
+## Where training stands
+
+Training stopped at round 1868. The shipped network (`src/games/silk-board/data/net.json`) is
+round 1802. Every network that won its head-to-head on the way is kept in
+`src/games/silk-board/data/league/` (rounds 260, 480, 660, 700, 960, 1542 and 1802). They form
+the league pool, and the page never loads them. Training continues from the shipped network
+with:
+
+```sh
+npm run silk-board:train -- --from=src/games/silk-board/data/league/round-1802.json --best=99 \
+  --players=4.5:3:4:2:1.5 --rate=0.0001 --league=0.3 --pool=0.5 --snapshot-every=1000000 \
+  --pool-files=$(ls src/games/silk-board/data/league/*.json | paste -sd,) \
+  --rounds=6000 --games=240 --keep=0.1 --check-every=20 --check-seeds=48
+```
+
+A candidate ships only after it beats the shipped network head-to-head over the six check setups
+(`npm run silk-board:arena -- --a=net:<candidate> --b=net:src/games/silk-board/data/net.json
+--seeds=48 --only=classic-4,classic-2,classic-3,scarce-4,timed-20,odd-bank-5`) and no player
+count comes out worse on 96 fresh seeds.

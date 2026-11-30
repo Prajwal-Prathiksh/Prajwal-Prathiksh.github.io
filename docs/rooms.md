@@ -1,9 +1,8 @@
 # Play with friends
 
 `/playroom/friends/` puts two to four people's phones in one room, online or nearby, and keeps
-them connected while they play game after game. The host picks a game from those that seat the
-room's head count (the rest are greyed out); everyone's page loads it, they play, and the host
-brings everyone back to pick the next one. Each person's wins add up for the session. Room games
+them connected while they play game after game. Anyone in the room picks a game from those that seat the
+room's head count (the rest are greyed out); everyone's page loads it, they play, and anyone can bring everyone back to pick the next one. Each person's wins add up for the session. Room games
 are listed with their player counts in `src/games/catalog.ts` (`room`).
 
 ## How a game runs in a room

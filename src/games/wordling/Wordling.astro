@@ -1,7 +1,7 @@
 ---
-// Wordling page: the guess grid, an on-screen keyboard and the client script that runs rounds,
-// with a separate win record per mode in localStorage. Rules and word lists live in
-// src/games/wordling/game.ts.
+// Wordling page: the guess grid on its tray, an on-screen keyboard, the end-of-round panel that
+// takes the keyboard's place, and the client script that runs rounds, with a separate win record
+// per mode in localStorage. Rules and word lists live in src/games/wordling/game.ts.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 
@@ -12,58 +12,91 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
 <Base title="Wordling" description="Guess the five-letter word in six tries. Play as many rounds as you like.">
   <p class="back"><a href="/playroom/">← Playroom</a></p>
   <h1>Wordling</h1>
+  <p class="muted intro">Find the hidden five-letter word in six guesses.</p>
 
   <div class="game-area" data-zen>
-  <div class="controls">
-    <label>
-      Mode
-      <select id="mode">
-        <option value="easy">Easy</option>
-        <option value="hard">Hard</option>
-      </select>
-    </label>
-    <button class="btn" type="button" id="reset">New word</button>
-    <ZenToggle />
-  </div>
-
-  <div class="game">
-    <p id="toast" class="toast" aria-live="assertive"></p>
-
-    <div id="board" class="board" role="grid" aria-label="Guesses">
-      {
-        Array.from({ length: 6 }, () => (
-          <div class="row" role="row">
-            {Array.from({ length: 5 }, (_, i) => (
-              <div class="tile" role="gridcell" style={`--i: ${i}`} />
-            ))}
-          </div>
-        ))
-      }
+    <div class="controls">
+      <label class="mode">
+        <span class="muted">Mode</span>
+        <span class="select">
+          <select id="mode">
+            <option value="easy">Easy</option>
+            <option value="hard">Hard</option>
+          </select>
+        </span>
+      </label>
+      <button class="btn" type="button" id="reset">New word</button>
+      <ZenToggle />
     </div>
 
-    <div id="keyboard" class="keyboard" aria-label="Keyboard">
-      {
-        ROWS.map((row) => (
-          <div class="keys">
-            {row.split('').map((k) =>
-              k === '+' ? (
-                <button type="button" class="key wide" data-key="enter">Enter</button>
-              ) : k === '-' ? (
-                <button type="button" class="key wide" data-key="backspace" aria-label="Delete">⌫</button>
-              ) : (
-                <button type="button" class="key" data-key={k}>{k}</button>
-              ),
-            )}
+    <div class="game">
+      <p id="toast" class="toast" aria-live="assertive"></p>
+
+      <div id="board" class="board" role="grid" aria-label="Guesses">
+        {
+          Array.from({ length: 6 }, () => (
+            <div class="row" role="row">
+              {Array.from({ length: 5 }, (_, i) => (
+                <div class="tile" role="gridcell" style={`--i: ${i}`} />
+              ))}
+            </div>
+          ))
+        }
+      </div>
+
+      <div id="dock" class="dock">
+        <div id="keyboard" class="keyboard" aria-label="Keyboard">
+          {
+            ROWS.map((row) => (
+              <div class="keys">
+                {row.split('').map((k) =>
+                  k === '+' ? (
+                    <button type="button" class="key wide" data-key="enter">Enter</button>
+                  ) : k === '-' ? (
+                    <button type="button" class="key wide" data-key="backspace" aria-label="Delete">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                        <path d="M11 9l6 6M17 9l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                      </svg>
+                    </button>
+                  ) : (
+                    <button type="button" class="key" data-key={k}>{k}</button>
+                  ),
+                )}
+              </div>
+            ))
+          }
+        </div>
+
+        <section id="result" class="result" aria-labelledby="result-title" hidden>
+          <h2 id="result-title" class="result-title"></h2>
+          <div id="result-word" class="result-word">
+            <span class="muted">The word was</span>
+            <span class="answer" aria-hidden="true">
+              {Array.from({ length: 5 }, (_, i) => <span class="tile mini" data-state="correct" style={`--i: ${i}`} />)}
+            </span>
           </div>
-        ))
-      }
+          <div class="tries">
+            <span class="pips" aria-hidden="true">
+              {Array.from({ length: 6 }, () => <span class="pip" />)}
+            </span>
+            <span id="tries-label" class="muted"></span>
+          </div>
+          <dl class="result-stats">
+            <div><dd id="r-streak"></dd><dt>Streak</dt></div>
+            <div><dd id="r-best"></dd><dt>Best streak</dt></div>
+            <div><dd id="r-rate"></dd><dt>Win %</dt></div>
+            <div><dd id="r-played"></dd><dt>Played</dt></div>
+          </dl>
+          <button type="button" class="next" id="next">Next word</button>
+        </section>
+      </div>
     </div>
-  </div>
   </div>
 
   <dl id="stats" class="stats"></dl>
 
-  <details>
+  <details class="how">
     <summary>How to play</summary>
     <p>Guess the hidden five-letter word in six tries. Each guess must be a real word. After each guess, the tiles show how close you were:</p>
     <ul class="legend">
@@ -72,7 +105,7 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
       <li><span class="tile mini" data-state="absent">c</span> not in the word</li>
     </ul>
     <p>In hard mode, every hint you've found has to be used in your next guesses.</p>
-    <p>There's no daily limit. Press New word whenever you want another.</p>
+    <p>There's no daily limit. Press New word whenever you want another, or Enter once a round is over.</p>
   </details>
 
   <p class="muted note">Scores are saved on this device only.</p>
@@ -80,23 +113,35 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
 
 <script>
   // Round flow: typing into the current row, submitting a guess (validation, tile flip, key
-  // colours, win or loss), and starting a new word. Input from the on-screen keys and a physical
-  // keyboard both go through `press`.
+  // colours, win or loss and the end-of-round panel), and starting a new word. Input from the
+  // on-screen keys and a physical keyboard both go through `press`.
   import { LENGTH, TRIES, evaluate, hardModeError, isValid, randomAnswer, type Mark } from './game';
   import { loadRecord, recordResult } from '../../shared/scores';
 
-  /** Flip delay between neighbouring tiles; it must match the 250ms step in the `.flip` CSS. */
-  const REVEAL_MS = 250;
+  /** Delay between neighbouring tiles' flips; it must match the 260ms step in the `.flip` CSS. */
+  const STEP_MS = 260;
+  /** One tile's whole flip; it must match the `flip` animation's 520ms. A tile takes its colour halfway. */
+  const FLIP_MS = 520;
   /** Key colours only ever upgrade: a key once shown `correct` stays so after later guesses. */
   const RANK: Record<Mark, number> = { absent: 0, present: 1, correct: 2 };
+  /** Spoken (and shown in the panel's title) when a round is won, indexed by guesses used minus one. */
+  const SOLVED = ['First try!', 'Solved in 2.', 'Solved in 3.', 'Solved in 4.', 'Solved in 5.', 'Phew, solved in 6.'];
+  /** Spark colours for a solved row; the custom properties are set on `.game-area`. */
+  const SPARKS = ['var(--correct)', 'var(--present)', 'color-mix(in srgb, var(--correct) 40%, #fff)'];
 
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
   const modeEl = document.getElementById('mode') as HTMLSelectElement;
   const toastEl = document.getElementById('toast')!;
   const statsEl = document.getElementById('stats')!;
+  const dockEl = document.getElementById('dock')!;
+  const resultEl = document.getElementById('result')!;
   const rows = [...document.querySelectorAll<HTMLElement>('.board .row')];
   const keys = new Map(
     [...document.querySelectorAll<HTMLButtonElement>('.key')].map((k) => [k.dataset.key!, k]),
   );
+  const pips = [...resultEl.querySelectorAll<HTMLElement>('.pip')];
+  const answerTiles = [...resultEl.querySelectorAll<HTMLElement>('.answer .tile')];
+  const byId = (id: string) => document.getElementById(id)!;
 
   let answer = '';
   /** The letters typed into the current row. */
@@ -106,17 +151,34 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
   /** True while a submitted row is still flipping; input is ignored until it finishes. */
   let busy = false;
   let toastTimer = 0;
+  /** Pending reveal steps of the current round, cancelled by `reset` so a flip from an abandoned word never paints the next one. */
+  let timers: number[] = [];
   /** Answers already used this visit, avoided for new words; cleared once it passes 200. */
   const recent = new Set<string>();
 
   const recordKey = () => `wordling-${modeEl.value}`;
   const tiles = (row: number) => [...rows[row].querySelectorAll<HTMLElement>('.tile')];
+  const later = (fn: () => void, ms: number) => timers.push(window.setTimeout(fn, ms));
 
-  const toast = (text: string, sticky = false) => {
+  /** Replays a one-shot CSS animation class on `el`, even if it is already set. */
+  const replay = (el: HTMLElement, cls: string) => {
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  };
+
+  const toast = (text: string) => {
     clearTimeout(toastTimer);
     toastEl.textContent = text;
     toastEl.classList.add('show');
-    if (!sticky) toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 1800);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 1800);
+  };
+
+  /** Puts `text` in the live region for screen readers without showing the toast; the result panel shows it instead. */
+  const announce = (text: string) => {
+    clearTimeout(toastTimer);
+    toastEl.classList.remove('show');
+    toastEl.textContent = text;
   };
 
   const renderStats = () => {
@@ -132,40 +194,78 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
       .join('');
   };
 
+  /** Draws the letters typed so far into the open row, with a caret on the next empty tile once no flip is running. */
   const renderCurrent = () => {
     const row = history.length;
     if (row >= TRIES) return;
     tiles(row).forEach((t, i) => {
       const letter = current[i] ?? '';
-      if (t.textContent !== letter && letter) {
-        t.classList.remove('pop');
-        void t.offsetWidth;
-        t.classList.add('pop');
-      }
+      if (t.textContent !== letter && letter) replay(t, 'pop');
       t.textContent = letter;
       t.dataset.state = letter ? 'typed' : '';
+      t.toggleAttribute('data-cursor', !over && !busy && i === current.length);
     });
   };
 
-  const shake = () => {
-    const row = rows[history.length];
-    row.classList.remove('shake');
-    void row.offsetWidth;
-    row.classList.add('shake');
-  };
+  const shake = () => replay(rows[history.length], 'shake');
 
   const paintKeys = (word: string, marks: Mark[]) => {
     word.split('').forEach((c, i) => {
       const key = keys.get(c)!;
       const prev = key.dataset.state as Mark | undefined;
-      if (!prev || RANK[marks[i]] > RANK[prev]) key.dataset.state = marks[i];
+      if (!prev || RANK[marks[i]] > RANK[prev]) {
+        key.dataset.state = marks[i];
+        replay(key, 'lit');
+      }
     });
   };
 
-  const LABEL: Record<Mark, string> = {
-    correct: 'right spot',
-    present: 'wrong spot',
-    absent: 'not in word',
+  /** Coloured flecks that burst from a solved row; skipped when the reader prefers less motion. */
+  const burst = (row: HTMLElement) => {
+    if (still.matches) return;
+    for (let n = 0; n < 22; n++) {
+      const s = document.createElement('span');
+      const angle = (-160 + Math.random() * 140) * (Math.PI / 180);
+      const dist = 50 + Math.random() * 70;
+      s.className = 'spark';
+      s.setAttribute('aria-hidden', 'true');
+      s.style.cssText = [
+        `left: ${10 + Math.random() * 80}%`,
+        `--dx: ${(Math.cos(angle) * dist).toFixed(1)}px`,
+        `--dy: ${(Math.sin(angle) * dist).toFixed(1)}px`,
+        `--spin: ${Math.round(Math.random() * 540 - 270)}deg`,
+        `--delay: ${Math.round(Math.random() * 260)}ms`,
+        `background: ${SPARKS[n % SPARKS.length]}`,
+      ].join(';');
+      row.append(s);
+    }
+    later(() => row.querySelectorAll('.spark').forEach((s) => s.remove()), 1600);
+  };
+
+  /**
+   * Fills and shows the end-of-round panel in place of the keyboard, from the record already
+   * updated for this round.
+   * @param solvedIn - guesses used to find the word, or 0 when the round was lost.
+   */
+  const showResult = (solvedIn: number) => {
+    const r = loadRecord(recordKey());
+    const played = r.wins + r.losses;
+    byId('result-title').textContent = solvedIn ? SOLVED[solvedIn - 1].replace(/\.$/, '') : 'Out of tries';
+    byId('result-word').hidden = solvedIn > 0;
+    answerTiles.forEach((t, i) => (t.textContent = answer[i]));
+    pips.forEach((p, i) => {
+      p.dataset.state = i >= history.length ? '' : i === solvedIn - 1 ? 'correct' : 'absent';
+    });
+    byId('tries-label').textContent = `${history.length} of ${TRIES} guesses`;
+    byId('r-streak').textContent = String(r.streak);
+    byId('r-streak').classList.toggle('hot', solvedIn > 0 && r.streak > 1);
+    byId('r-best').textContent = String(r.bestStreak);
+    byId('r-rate').textContent = String(played ? Math.round((100 * r.wins) / played) : 0);
+    byId('r-played').textContent = String(played);
+    resultEl.hidden = false;
+    // The result panel shows the same numbers, so the stats row below steps aside meanwhile.
+    statsEl.hidden = true;
+    dockEl.classList.add('done');
   };
 
   /** Checks the typed word, reveals its marks and, once the flip ends, records a win or loss in localStorage. */
@@ -180,35 +280,59 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     const word = current;
     const marks = evaluate(word, answer);
     const row = history.length;
+    const motion = !still.matches;
     history.push({ word, marks });
     current = '';
     busy = true;
 
     tiles(row).forEach((t, i) => {
-      t.dataset.state = marks[i];
-      t.classList.add('flip');
+      t.removeAttribute('data-cursor');
       t.setAttribute('aria-label', `${word[i].toUpperCase()}, ${LABEL[marks[i]]}`);
+      if (!motion) {
+        t.dataset.state = marks[i];
+        return;
+      }
+      t.classList.add('flip');
+      later(() => (t.dataset.state = marks[i]), i * STEP_MS + FLIP_MS / 2);
     });
 
-    setTimeout(() => {
-      busy = false;
-      paintKeys(word, marks);
-      if (word === answer) {
-        over = true;
-        rows[row].classList.add('win');
-        toast(['First try!', 'Solved in 2.', 'Solved in 3.', 'Solved in 4.', 'Solved in 5.', 'Phew, solved in 6.'][row], true);
-        recordResult(recordKey(), 'win');
-      } else if (history.length === TRIES) {
-        over = true;
-        toast(`The word was ${answer.toUpperCase()}.`, true);
-        recordResult(recordKey(), 'loss');
-      }
-      renderStats();
-    }, REVEAL_MS * LENGTH + 300);
+    // Keys change colour only after the last tile has turned, so they never give the row away early.
+    later(
+      () => {
+        busy = false;
+        paintKeys(word, marks);
+        if (word === answer) {
+          over = true;
+          rows[row].classList.add('win');
+          burst(rows[row]);
+          recordResult(recordKey(), 'win');
+          announce(SOLVED[row]);
+          showResult(row + 1);
+        } else if (history.length === TRIES) {
+          over = true;
+          recordResult(recordKey(), 'loss');
+          announce(`The word was ${answer.toUpperCase()}.`);
+          showResult(0);
+        }
+        renderStats();
+        renderCurrent();
+      },
+      motion ? (LENGTH - 1) * STEP_MS + FLIP_MS + 80 : 0,
+    );
+  };
+
+  const LABEL: Record<Mark, string> = {
+    correct: 'right spot',
+    present: 'wrong spot',
+    absent: 'not in word',
   };
 
   const press = (key: string) => {
-    if (over || busy) return;
+    if (busy) return;
+    if (over) {
+      if (key === 'enter') reset();
+      return;
+    }
     if (key === 'enter') submit();
     else if (key === 'backspace') current = current.slice(0, -1);
     else if (/^[a-z]$/.test(key) && current.length < LENGTH) current += key;
@@ -228,31 +352,56 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     const key = e.key.toLowerCase();
     if (key === 'enter' || key === 'backspace' || /^[a-z]$/.test(key)) {
       e.preventDefault();
+      // Mirror the physical press on the on-screen key, unless the panel covers the keyboard.
+      const el = keys.get(key);
+      if (el && !over) {
+        replay(el, 'pressed');
+        window.setTimeout(() => el.classList.remove('pressed'), 120);
+      }
       press(key);
     }
   });
 
   const reset = () => {
     if (recent.size > 200) recent.clear();
+    timers.forEach(clearTimeout);
+    timers = [];
     answer = randomAnswer(recent);
     recent.add(answer);
     current = '';
     history = [];
     over = false;
     busy = false;
+    clearTimeout(toastTimer);
     toastEl.classList.remove('show');
-    rows.forEach((r) => r.classList.remove('win', 'shake'));
+    toastEl.textContent = '';
+    resultEl.hidden = true;
+    statsEl.hidden = false;
+    dockEl.classList.remove('done');
+    rows.forEach((r) => {
+      r.classList.remove('win', 'shake');
+      r.querySelectorAll('.spark').forEach((s) => s.remove());
+    });
     document.querySelectorAll<HTMLElement>('.board .tile').forEach((t) => {
       t.textContent = '';
       t.dataset.state = '';
       t.classList.remove('flip', 'pop');
       t.removeAttribute('aria-label');
+      t.removeAttribute('data-cursor');
     });
-    keys.forEach((k) => delete k.dataset.state);
+    keys.forEach((k) => {
+      delete k.dataset.state;
+      k.classList.remove('lit', 'pressed');
+    });
     renderStats();
+    renderCurrent();
   };
 
   document.getElementById('reset')!.addEventListener('click', (e) => {
+    reset();
+    (e.currentTarget as HTMLElement).blur();
+  });
+  document.getElementById('next')!.addEventListener('click', (e) => {
     reset();
     (e.currentTarget as HTMLElement).blur();
   });
@@ -269,40 +418,90 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     font-size: 0.9rem;
   }
 
+  h1 {
+    margin-bottom: 0.25rem;
+  }
+
+  .intro {
+    margin-top: 0;
+  }
+
+  /* Colour meanings, shared by the board, keys, result panel and the rules' legend. */
+  .game-area,
+  .how {
+    --correct: var(--accent);
+    --present: light-dark(#c47f17, #d9a441);
+    --absent: light-dark(#8f959c, #2b3036);
+    --on-absent: light-dark(#fff, #8a919a);
+    --on-mark: light-dark(#fff, #121417);
+    --edge-mix: light-dark(#0d2638, #000);
+  }
+
+  /* ---- Controls ---- */
   .controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem 1rem;
+    gap: 0.6rem 0.75rem;
+    margin-top: 1.25rem;
+  }
+
+  .mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.9rem;
+  }
+
+  .select {
+    position: relative;
+    display: inline-block;
+  }
+
+  /* A chevron drawn in CSS so it takes the text colour in either theme. */
+  .select::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 0.8rem;
+    width: 0.4rem;
+    height: 0.4rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    translate: 0 -70%;
+    rotate: 45deg;
+    pointer-events: none;
   }
 
   select {
+    appearance: none;
     font: inherit;
-    margin-left: 0.4rem;
-    padding: 0.3rem 0.5rem;
-    border-radius: 6px;
+    font-weight: 600;
+    padding: 0.35rem 2rem 0.35rem 0.9rem;
+    border-radius: 999px;
     border: 1px solid var(--line);
     background: var(--surface);
     color: var(--fg);
+    cursor: pointer;
   }
 
+  select:hover {
+    border-color: var(--accent);
+  }
+
+  /* ---- Layout ---- */
   .game {
-    --correct: var(--accent);
-    --present: light-dark(#c47f17, #d9a441);
-    --absent: light-dark(#a3a8ae, #22262b);
-    --on-absent: light-dark(#fff, #6b727b);
-    --on-mark: light-dark(#fff, #121417);
     position: relative;
     display: grid;
     justify-items: center;
-    gap: 1.25rem;
+    gap: 1.1rem;
     width: min(100%, 30rem);
-    margin-top: 1.5rem;
+    margin-top: 1.25rem;
   }
 
   .game-area:global(.zen-on) .game {
     width: min(100%, 32rem);
-    margin-top: 0.5rem;
+    margin-top: 0.25rem;
   }
 
   .game-area:global(.zen-on) .board {
@@ -313,78 +512,118 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     height: clamp(2.8rem, 7dvh, 4rem);
   }
 
+  /* ---- Toast: errors are shown here; results are only spoken from it ---- */
   .toast {
     position: absolute;
-    top: -0.5rem;
+    top: 0.4rem;
     left: 50%;
     z-index: 3;
     margin: 0;
-    padding: 0.45rem 0.9rem;
-    border-radius: 8px;
+    padding: 0.45rem 1rem;
+    border-radius: 999px;
     background: var(--fg);
     color: var(--bg);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 0.9rem;
     white-space: nowrap;
-    translate: -50% 0;
+    box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.6);
+    translate: -50% -0.4rem;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.2s ease;
+    transition:
+      opacity 0.18s ease,
+      translate 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.3);
   }
 
   .toast:global(.show) {
     opacity: 1;
+    translate: -50% 0;
   }
 
+  /* ---- Board: a raised tray of recessed slots ---- */
   .board {
+    --gap: 0.4rem;
     display: grid;
-    gap: 0.35rem;
-    width: min(100%, 18.5rem);
+    gap: var(--gap);
+    width: min(100%, 19.5rem);
+    padding: 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background:
+      radial-gradient(120% 70% at 50% 0%, light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.04)), transparent 70%),
+      light-dark(#f1eee8, #181b1f);
+    box-shadow:
+      inset 0 1px 0 light-dark(#fff, rgb(255 255 255 / 0.05)),
+      0 20px 34px -24px rgb(0 0 0 / 0.55);
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   .row {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 0.35rem;
+    gap: var(--gap);
+    perspective: 600px;
   }
 
   .tile {
+    --c: var(--absent);
     position: relative;
     display: grid;
     place-items: center;
     aspect-ratio: 1;
-    border: 2px solid var(--line);
-    border-radius: 6px;
-    font-size: clamp(1.4rem, 7vw, 1.9rem);
-    font-weight: 700;
+    border-radius: 9px;
+    background: light-dark(#e6e2da, #111316);
+    box-shadow:
+      inset 0 2px 3px light-dark(rgb(60 45 20 / 0.16), rgb(0 0 0 / 0.55)),
+      inset 0 0 0 1px light-dark(rgb(60 45 20 / 0.06), rgb(255 255 255 / 0.03)),
+      0 1px 0 light-dark(#fff, rgb(255 255 255 / 0.04));
+    color: var(--fg);
+    font-size: clamp(1.45rem, 7.5vw, 2rem);
+    font-weight: 800;
+    line-height: 1;
     text-transform: uppercase;
-    user-select: none;
   }
 
+  /* A typed letter sits on a raised cream tile above the slot. */
   .tile[data-state='typed'] {
-    border-color: var(--muted);
-  }
-
-  .tile[data-state='correct'],
-  .tile[data-state='present'],
-  .tile[data-state='absent'] {
-    color: var(--on-mark);
+    background: linear-gradient(180deg, light-dark(#fff, #353b43), light-dark(#f6f3ee, #2a2f36));
+    box-shadow:
+      inset 0 0 0 1.5px light-dark(rgb(40 36 30 / 0.28), rgb(255 255 255 / 0.12)),
+      inset 0 1px 0 light-dark(#fff, rgb(255 255 255 / 0.1)),
+      0 3px 0 light-dark(#cfc8bc, #0b0c0e),
+      0 8px 12px -8px rgb(0 0 0 / 0.5);
   }
 
   .tile[data-state='correct'] {
-    background: var(--correct);
-    border-color: var(--correct);
+    --c: var(--correct);
   }
 
   .tile[data-state='present'] {
-    background: var(--present);
-    border-color: var(--present);
+    --c: var(--present);
+  }
+
+  /* Revealed tiles: glossy face lit from above, a darker edge of the same colour below. */
+  .tile:is([data-state='correct'], [data-state='present'], [data-state='absent']) {
+    color: var(--on-mark);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--c) 78%, #fff) 0%,
+      var(--c) 42%,
+      color-mix(in srgb, var(--c) 86%, var(--edge-mix)) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      inset 0 0 0 1px color-mix(in srgb, var(--c) 70%, var(--edge-mix)),
+      0 3px 0 color-mix(in srgb, var(--c) 55%, var(--edge-mix)),
+      0 9px 12px -8px rgb(0 0 0 / 0.55);
+    text-shadow: 0 1px 0 light-dark(rgb(0 0 0 / 0.22), rgb(255 255 255 / 0.25));
   }
 
   .tile[data-state='absent'] {
-    background: var(--absent);
-    border-color: var(--absent);
     color: var(--on-absent);
+    text-shadow: 0 1px 0 rgb(0 0 0 / 0.2);
   }
 
   /* A dot marks "wrong spot" so the hint doesn't rely on colour alone. */
@@ -392,68 +631,183 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
   .key[data-state='present']::after {
     content: '';
     position: absolute;
-    top: 4px;
-    right: 4px;
+    top: 5px;
+    right: 5px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: currentColor;
   }
 
-  .tile:global(.pop) {
-    animation: pop 0.1s ease;
+  /* Caret on the next empty slot of the open row. */
+  .tile[data-cursor]::before {
+    content: '';
+    position: absolute;
+    left: 32%;
+    right: 32%;
+    bottom: 20%;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    animation: caret 1.1s ease-in-out infinite;
   }
 
-  /* Each tile turns its colour halfway through its own flip. */
+  .tile:global(.pop) {
+    animation: pop 0.14s ease-out;
+  }
+
+  /* Each tile turns its colour halfway, when the script sets its mark (see STEP_MS and FLIP_MS). */
   .tile:global(.flip) {
-    animation: flip 0.25s ease calc(var(--i) * 250ms) both;
-    transition:
-      background-color 0s linear calc(var(--i) * 250ms + 125ms),
-      border-color 0s linear calc(var(--i) * 250ms + 125ms),
-      color 0s linear calc(var(--i) * 250ms + 125ms);
+    animation: flip 520ms linear calc(var(--i) * 260ms) both;
   }
 
   .row:global(.shake) {
-    animation: shake 0.35s ease;
+    animation: shake 0.45s ease;
   }
 
   .row:global(.win) .tile {
-    animation: bounce 0.4s ease calc(var(--i) * 80ms) both;
+    animation: hop 0.8s ease calc(var(--i) * 90ms) both;
+  }
+
+  /* A light sweep across the solved row, following the hop. */
+  .row:global(.win) .tile::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(115deg, transparent 38%, rgb(255 255 255 / 0.6) 50%, transparent 62%) no-repeat;
+    background-size: 300% 100%;
+    animation: sweep 0.9s ease calc(var(--i) * 90ms + 200ms) both;
+    pointer-events: none;
+  }
+
+  .row :global(.spark) {
+    position: absolute;
+    top: 30%;
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    pointer-events: none;
+    z-index: 2;
+    animation: spark 1.1s cubic-bezier(0.15, 0.7, 0.3, 1) var(--delay) both;
+  }
+
+  @keyframes caret {
+    50% {
+      opacity: 0.25;
+    }
   }
 
   @keyframes pop {
-    50% {
-      scale: 1.08;
+    0% {
+      scale: 0.86;
+    }
+    55% {
+      scale: 1.1;
     }
   }
 
   @keyframes flip {
+    0% {
+      rotate: x 0deg;
+      animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+    }
     50% {
       rotate: x 90deg;
+      animation-timing-function: cubic-bezier(0, 0.55, 0.45, 1);
+    }
+    100% {
+      rotate: x 0deg;
     }
   }
 
   @keyframes shake {
-    20%,
-    60% {
+    10% {
+      translate: -9px 0;
+    }
+    25% {
+      translate: 8px 0;
+    }
+    40% {
       translate: -6px 0;
     }
-    40%,
-    80% {
-      translate: 6px 0;
+    55% {
+      translate: 5px 0;
+    }
+    70% {
+      translate: -3px 0;
+    }
+    85% {
+      translate: 2px 0;
     }
   }
 
-  @keyframes bounce {
-    40% {
-      translate: 0 -10px;
+  @keyframes hop {
+    0% {
+      translate: 0 0;
+      scale: 1;
     }
+    28% {
+      translate: 0 -30%;
+      scale: 0.96 1.06;
+    }
+    50% {
+      translate: 0 0;
+      scale: 1.07 0.92;
+    }
+    66% {
+      translate: 0 -9%;
+      scale: 1;
+    }
+    82% {
+      translate: 0 0;
+    }
+  }
+
+  @keyframes sweep {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0% 0;
+    }
+  }
+
+  @keyframes spark {
+    0% {
+      translate: 0 0;
+      scale: 0.3;
+      opacity: 1;
+    }
+    70% {
+      opacity: 1;
+    }
+    100% {
+      translate: var(--dx) calc(var(--dy) + 40px);
+      rotate: var(--spin);
+      scale: 1;
+      opacity: 0;
+    }
+  }
+
+  /* ---- Keyboard and the result panel share one slot ---- */
+  .dock {
+    display: grid;
+    width: 100%;
+  }
+
+  .dock > * {
+    grid-area: 1 / 1;
+  }
+
+  .dock:global(.done) .keyboard {
+    visibility: hidden;
   }
 
   .keyboard {
     display: grid;
-    gap: 0.4rem;
-    width: 100%;
+    align-content: start;
+    gap: 0.5rem;
     touch-action: manipulation;
   }
 
@@ -463,47 +817,268 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     gap: 0.3rem;
   }
 
+  /* Indent the middle row by half a key, as on a real keyboard. */
+  .keys:nth-child(2) {
+    padding-inline: calc((100% - 9 * 0.3rem) / 20);
+  }
+
   .key {
+    --key: light-dark(#e3e6ea, #3a4048);
+    --key-edge: light-dark(#b9c0c8, #1c1f24);
     position: relative;
-    flex: 1;
-    max-width: 2.6rem;
-    height: 3.2rem;
+    display: grid;
+    place-items: center;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 2.85rem;
+    height: 3.4rem;
     padding: 0;
     border: 0;
-    border-radius: 6px;
-    background: light-dark(#dfe2e6, #2f343b);
-    font-size: 1rem;
-    font-weight: 600;
+    border-radius: 8px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--key) 88%, #fff), var(--key));
+    box-shadow:
+      0 3px 0 var(--key-edge),
+      0 6px 8px -6px rgb(0 0 0 / 0.45);
+    color: var(--fg);
+    font-size: 1.05rem;
+    font-weight: 700;
     text-transform: uppercase;
     user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      translate 0.07s ease,
+      box-shadow 0.07s ease;
+  }
+
+  .key:active,
+  .key:global(.pressed) {
+    translate: 0 2px;
+    box-shadow:
+      0 1px 0 var(--key-edge),
+      0 2px 4px -3px rgb(0 0 0 / 0.45);
+  }
+
+  @media (hover: hover) {
+    .key:hover {
+      filter: brightness(1.04);
+    }
   }
 
   .key.wide {
-    flex: 1.6;
-    max-width: 4.2rem;
-    font-size: 0.8rem;
+    flex: 1.55 1 0;
+    max-width: 4.4rem;
+    --key: light-dark(#cfd4da, #4b525c);
+    --key-edge: light-dark(#a3abb5, #23272d);
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+  }
+
+  .key svg {
+    width: 1.45rem;
+    height: 1.45rem;
   }
 
   .key[data-state='correct'] {
-    background: var(--correct);
+    --key: var(--correct);
+    --key-edge: color-mix(in srgb, var(--correct) 55%, var(--edge-mix));
     color: var(--on-mark);
   }
 
   .key[data-state='present'] {
-    background: var(--present);
+    --key: var(--present);
+    --key-edge: color-mix(in srgb, var(--present) 55%, var(--edge-mix));
     color: var(--on-mark);
   }
 
-  /* Ruled-out letters fade back so the keys still worth trying stand out. */
+  /* Ruled-out letters sink flat into the page so the keys still worth trying stand out. */
   .key[data-state='absent'] {
-    background: transparent;
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
     box-shadow: inset 0 0 0 1px var(--line);
-    color: light-dark(#b4b8be, #4a5058);
+    translate: 0 2px;
+    color: light-dark(#b0b5bb, #50565e);
     text-decoration: line-through;
     text-decoration-thickness: 2px;
   }
 
-  details {
+  .key:global(.lit) {
+    animation: lit 0.35s ease-out;
+  }
+
+  @keyframes lit {
+    45% {
+      scale: 1.14;
+    }
+  }
+
+  /* ---- End-of-round panel ---- */
+  .result {
+    display: grid;
+    justify-self: center;
+    width: min(100%, 24rem);
+    justify-items: center;
+    align-content: center;
+    gap: 0.7rem;
+    padding: 1rem 1rem 1.1rem;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background:
+      radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--correct) 14%, transparent), transparent 70%),
+      var(--surface);
+    box-shadow: 0 20px 34px -24px rgb(0 0 0 / 0.55);
+    text-align: center;
+    animation: rise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  }
+
+  .result[hidden],
+  .result-word[hidden] {
+    display: none;
+  }
+
+  .result:has(.result-word:not([hidden])) {
+    background:
+      radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--present) 14%, transparent), transparent 70%),
+      var(--surface);
+  }
+
+  .result-title {
+    margin: 0;
+    color: var(--fg);
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    text-transform: none;
+  }
+
+  .result-word {
+    display: grid;
+    justify-items: center;
+    gap: 0.35rem;
+    font-size: 0.85rem;
+  }
+
+  .answer {
+    display: flex;
+    gap: 0.3rem;
+    perspective: 400px;
+  }
+
+  .answer .tile {
+    animation: deal 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) calc(0.15s + var(--i) * 80ms) both;
+  }
+
+  .tries {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.85rem;
+  }
+
+  .pips {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  .pip {
+    width: 1.1rem;
+    height: 0.45rem;
+    border-radius: 999px;
+    background: var(--line);
+  }
+
+  .pip[data-state='absent'] {
+    background: color-mix(in srgb, var(--muted) 60%, transparent);
+  }
+
+  .pip[data-state='correct'] {
+    background: var(--correct);
+  }
+
+  .result-stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.25rem;
+    width: min(100%, 22rem);
+    margin: 0;
+  }
+
+  .result-stats div {
+    display: grid;
+  }
+
+  .result-stats dd {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 800;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .result-stats dd.hot {
+    color: var(--present);
+    animation: pop 0.4s ease-out 0.3s both;
+  }
+
+  .result-stats dt {
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.3;
+  }
+
+  .next {
+    margin-top: 0.15rem;
+    padding: 0.6rem 1.8rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 700;
+    box-shadow:
+      0 3px 0 color-mix(in srgb, var(--accent) 55%, var(--edge-mix)),
+      0 8px 14px -8px rgb(0 0 0 / 0.5);
+    transition:
+      translate 0.07s ease,
+      box-shadow 0.07s ease;
+  }
+
+  .next:active {
+    translate: 0 2px;
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 55%, var(--edge-mix));
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 1rem;
+      scale: 0.97;
+    }
+  }
+
+  @keyframes deal {
+    from {
+      opacity: 0;
+      rotate: x -90deg;
+    }
+  }
+
+  /* Phones: let the keyboard and panel use most of the side margin for wider keys. */
+  @media (max-width: 30rem) {
+    .dock {
+      width: calc(100% + 1.5rem);
+      margin-inline: -0.75rem;
+    }
+
+    .keys {
+      gap: 0.25rem;
+    }
+
+    .keys:nth-child(2) {
+      padding-inline: calc((100% - 9 * 0.25rem) / 20);
+    }
+  }
+
+  /* ---- Rules and record ---- */
+  .how {
     margin-top: 2rem;
   }
 
@@ -516,7 +1091,7 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     list-style: none;
     padding: 0;
     display: grid;
-    gap: 0.5rem;
+    gap: 0.6rem;
   }
 
   .legend li {
@@ -525,9 +1100,17 @@ const ROWS = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     gap: 0.6rem;
   }
 
-  .legend .mini {
-    width: 1.9rem;
+  .tile.mini {
+    width: 2rem;
+    border-radius: 6px;
     font-size: 1rem;
+  }
+
+  .tile.mini[data-state='present']::after {
+    top: 3px;
+    right: 3px;
+    width: 4px;
+    height: 4px;
   }
 
   .note {

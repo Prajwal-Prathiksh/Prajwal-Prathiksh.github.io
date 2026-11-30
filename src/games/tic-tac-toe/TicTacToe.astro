@@ -2,14 +2,54 @@
 // Tic-tac-toe page: a 3x3 board against the computer (easy or a perfect minimax player), between
 // two people on one device, or between two phones in a Play with friends room (`?room=1`, see
 // src/multiplayer/room-frame.ts). The client script below holds the whole game; results against
-// the computer are kept per level in localStorage.
+// the computer are kept per level in localStorage. The frontmatter only builds the chalkboard's
+// static artwork: the hand-drawn grid, the X and O strokes the script copies into squares, and
+// the chalk filters.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
+
+// Grid lines in the slate's 300 x 300 viewBox, a little off straight so they read as drawn by hand.
+const gridLines = [
+  'M101 15C98 90 103 205 99 286',
+  'M200 13C203 100 197 208 201 287',
+  'M14 99C100 103 192 96 286 101',
+  'M13 201C110 197 198 204 287 199',
+];
+// A slight, fixed tilt per square, so the marks do not look stamped.
+const tilts = [-4, 3, -2, 2, -3, 4, 3, -4, 1];
 ---
 
 <Base title="Tic-tac-toe" description="Tic-tac-toe against the computer or a friend.">
   <p class="back"><a href="/playroom/">← Playroom</a></p>
   <h1>Tic-tac-toe</h1>
+
+  <svg class="sprite" aria-hidden="true">
+    <defs>
+      <!-- Chalk: ragged edges from displacement, and grain where the noise leaves gaps. -->
+      <filter id="ttt-chalk" x="-15%" y="-15%" width="130%" height="130%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="noise" />
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G" result="rough" />
+        <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3 2.3" result="grain" />
+        <feComposite in="rough" in2="grain" operator="in" />
+      </filter>
+      <filter id="ttt-dust" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="3" seed="3" />
+        <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.1 -0.52" />
+      </filter>
+      <!-- Marks in a 100 x 100 square; each stroke has pathLength 1 so the script can draw it in. -->
+      <symbol id="ttt-x" viewBox="0 0 100 100">
+        <g filter="url(#ttt-chalk)" fill="none" stroke-width="9" stroke-linecap="round">
+          <path class="s1" pathLength="1" d="M25 23C41 40 58 59 77 78" />
+          <path class="s2" pathLength="1" d="M76 24C60 38 43 59 24 77" />
+        </g>
+      </symbol>
+      <symbol id="ttt-o" viewBox="0 0 100 100">
+        <g filter="url(#ttt-chalk)" fill="none" stroke-width="8.5" stroke-linecap="round">
+          <path class="s1" pathLength="1" d="M55 21C34 17 20 34 22 53C24 72 41 82 58 78C75 74 83 57 79 41C75 27 63 20 46 24" />
+        </g>
+      </symbol>
+    </defs>
+  </svg>
 
   <div class="game-area" data-zen>
   <div class="controls">
@@ -31,12 +71,29 @@ import ZenToggle from '../../components/ZenToggle.astro';
 
   <p id="status" class="status" aria-live="polite"></p>
 
-  <div id="board" class="board" role="grid" aria-label="Tic-tac-toe board">
-    {
-      Array.from({ length: 9 }, (_, i) => (
-        <button type="button" class="cell" data-i={i} aria-label={`Square ${i + 1}`} />
-      ))
-    }
+  <!-- A slate in a wooden frame: dust, the chalk grid, the squares (buttons), then the win line on top. -->
+  <div id="board" class="board" role="group" aria-label="Tic-tac-toe board" data-turn="X">
+    <div class="slate">
+      <svg class="dust" aria-hidden="true"><rect width="100%" height="100%" filter="url(#ttt-dust)" /></svg>
+      <svg class="grid" viewBox="0 0 300 300" aria-hidden="true">
+        <g filter="url(#ttt-chalk)">{gridLines.map((d) => <path d={d} pathLength="1" />)}</g>
+      </svg>
+      <div class="cells">
+        {
+          Array.from({ length: 9 }, (_, i) => (
+            <button type="button" class="cell" data-i={i} style={`--tilt: ${tilts[i]}deg`}
+              aria-label={`Row ${Math.floor(i / 3) + 1}, column ${(i % 3) + 1}, empty`}>
+              <svg class="ghost" viewBox="0 0 100 100" aria-hidden="true">
+                <use class="gx" href="#ttt-x" />
+                <use class="go" href="#ttt-o" />
+              </svg>
+            </button>
+          ))
+        }
+      </div>
+      <svg id="win-line" class="win-line" viewBox="0 0 300 300" aria-hidden="true"></svg>
+    </div>
+    <div class="ledge" aria-hidden="true"><span class="chalk x"></span><span class="chalk o"></span></div>
   </div>
   </div>
 
@@ -142,13 +199,107 @@ import ZenToggle from '../../components/ZenToggle.astro';
     if (game) recordResult(game, mark === 'X' ? 'win' : mark === 'O' ? 'loss' : 'draw');
   };
 
+  // ---- Drawing on the slate ----
+  const boardEl = document.getElementById('board')!;
+  const winLineEl = document.getElementById('win-line')!;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  /** How long each mark takes to draw, in ms; keep in step with the `.mark` animations in the styles. */
+  const DRAW_MS = { X: 520, O: 480 };
+  /** How long the strike-through takes to draw, in ms; keep in step with `.win-line path`. */
+  const LINE_MS = 450;
+  /** The finished game the slate shows (`win:<squares>` or `draw`), or '' while play goes on. */
+  let shownEnd = '';
+
+  /** Rubs out a mark or the win line: fades it, then removes it (at once under reduced motion). */
+  const rubOut = (el: Element) => {
+    if (reducedMotion.matches) return el.remove();
+    el.classList.add('erase');
+    el.addEventListener('animationend', () => el.remove(), { once: true });
+    setTimeout(() => el.remove(), 600);
+  };
+
+  /**
+   * Brings the slate in line with `board`: chalks in marks that are new since the last call, rubs
+   * out ones that went, and draws the strike-through or the draw effect once per finished game.
+   * It compares against what each square shows (`data-mark`), so calling it again with nothing
+   * new (a room snapshot, a pause) animates nothing. That makes a guest, who only receives
+   * snapshots, see the same drawing as the host.
+   */
+  const paint = (result: ReturnType<typeof winner>) => {
+    const added = board.flatMap((m, i) => (m && cells[i].dataset.mark !== m ? [i] : []));
+    // A move and the computer's reply arrive in one render. The reply is the mark played last,
+    // the opposite of the side to move now, so it waits for the other mark to finish drawing.
+    const last = turn === 'X' ? 'O' : 'X';
+    const both = new Set(added.map((i) => board[i])).size > 1;
+    const first = last === 'X' ? 'O' : 'X';
+    let settle = 0;
+    cells.forEach((cell, i) => {
+      const m = board[i];
+      if ((cell.dataset.mark ?? '') === (m ?? '')) return;
+      cell.querySelectorAll('.mark').forEach(rubOut);
+      if (m) {
+        const at = both && m === last ? DRAW_MS[first] + 160 : 0;
+        settle = Math.max(settle, at + DRAW_MS[m]);
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 100 100');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.classList.add('mark', m.toLowerCase());
+        svg.style.setProperty('--at', `${at}ms`);
+        svg.innerHTML = document.getElementById(m === 'X' ? 'ttt-x' : 'ttt-o')!.innerHTML;
+        cell.append(svg);
+        cell.dataset.mark = m;
+      } else {
+        delete cell.dataset.mark;
+      }
+      cell.setAttribute('aria-label', `Row ${Math.floor(i / 3) + 1}, column ${(i % 3) + 1}, ${m ?? 'empty'}`);
+    });
+    if (reducedMotion.matches) settle = 0;
+
+    const end = !result ? '' : result.mark ? `win:${result.line.join()}` : 'draw';
+    if (end !== shownEnd) {
+      shownEnd = end;
+      winLineEl.querySelectorAll('g').forEach(rubOut);
+      boardEl.style.setProperty('--line-at', `${settle}ms`);
+      boardEl.style.setProperty('--end-at', `${settle + (result?.mark ? LINE_MS : 0)}ms`);
+      winLineEl.classList.remove('x', 'o');
+      if (result?.mark) {
+        winLineEl.classList.add(result.mark.toLowerCase());
+        winLineEl.append(strike(result.line));
+      }
+    }
+    boardEl.classList.toggle('won', Boolean(result?.mark));
+    boardEl.classList.toggle('drawn', Boolean(result && !result.mark));
+    boardEl.classList.toggle('over', over);
+    boardEl.dataset.turn = turn;
+    cells.forEach((cell, i) => cell.classList.toggle('win', Boolean(result?.line.includes(i))));
+  };
+
+  /**
+   * The strike-through for a winning line, in the slate's 300 x 300 viewBox: from just before the
+   * first square's centre to just past the last, bowed a touch so it looks drawn by hand.
+   */
+  const strike = (line: number[]) => {
+    const centre = (i: number) => [50 + (i % 3) * 100, 50 + Math.floor(i / 3) * 100];
+    const [x1, y1] = centre(line[0]);
+    const [x2, y2] = centre(line[2]);
+    const length = Math.hypot(x2 - x1, y2 - y1);
+    const [ux, uy] = [(x2 - x1) / length, (y2 - y1) / length];
+    const reach = 38;
+    const bow = 5;
+    const d = `M${x1 - ux * reach} ${y1 - uy * reach}`
+      + `Q${(x1 + x2) / 2 - uy * bow} ${(y1 + y2) / 2 + ux * bow} ${x2 + ux * reach} ${y2 + uy * reach}`;
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('filter', 'url(#ttt-chalk)');
+    g.innerHTML = `<path pathLength="1" d="${d}" />`;
+    return g;
+  };
+
   const render = () => {
     const result = winner(board);
     cells.forEach((cell, i) => {
-      cell.textContent = board[i] ?? '';
       cell.disabled = over || Boolean(board[i]);
-      cell.classList.toggle('win', Boolean(result?.line.includes(i)));
     });
+    paint(result);
     if (seats) {
       // Only the player whose mark is to move can tap, and nobody while the room is paused.
       const mine = seatOf(turn).id === self;
@@ -304,6 +455,11 @@ import ZenToggle from '../../components/ZenToggle.astro';
     gap: 0.5rem 0.75rem;
   }
 
+  /* `display: flex` above would otherwise show the room prompt outside a room. */
+  .room-setup[hidden] {
+    display: none;
+  }
+
   .room-choices {
     display: flex;
     gap: 0.5rem;
@@ -331,44 +487,315 @@ import ZenToggle from '../../components/ZenToggle.astro';
     font-weight: 600;
   }
 
+  .sprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+  }
+
+  /* ---- The chalkboard ----
+     A slate in a wooden frame, with a ledge holding one stick of chalk per side (the side to
+     move has theirs lifted). Inside the slate, bottom to top: chalk dust, the drawn grid, the
+     nine square buttons with their marks, and the win line. The chalk colours stay the same in
+     both themes; the slate is schoolroom green in the light theme and charcoal in the dark. */
   .board {
-    display: grid;
-    grid-template: repeat(3, 1fr) / repeat(3, 1fr);
-    gap: 0.5rem;
-    width: min(100%, 22rem);
-    aspect-ratio: 1;
+    --x-chalk: #ff8b6b;
+    --o-chalk: #ffd45e;
+    --chalk: #f6f2e6;
+    --slate: light-dark(#31503f, #272d31);
+    --slate-deep: light-dark(#243e31, #1b1f22);
+    --wood: light-dark(#bf8045, #94603a);
+    --wood-dark: light-dark(#9c602c, #6e4424);
+    position: relative;
+    width: min(100%, 24rem);
+    padding: 4.5% 4.5% 0;
+    border-radius: 16px;
+    background:
+      linear-gradient(180deg, rgb(255 230 190 / 0.28), transparent 4%, transparent 92%, rgb(0 0 0 / 0.2)),
+      repeating-linear-gradient(92deg, rgb(255 255 255 / 0.05) 0 2px, transparent 2px 13px),
+      repeating-linear-gradient(87deg, rgb(60 25 0 / 0.1) 0 1px, transparent 1px 27px),
+      linear-gradient(100deg, var(--wood-dark), var(--wood) 30%, var(--wood-dark) 58%, var(--wood) 82%, var(--wood-dark));
+    box-shadow:
+      inset 0 2px 0 rgb(255 225 180 / 0.35),
+      inset 0 -2px 0 rgb(40 14 2 / 0.35),
+      0 18px 30px -14px rgb(0 0 0 / 0.55);
+    user-select: none;
+    -webkit-user-select: none;
     touch-action: manipulation;
   }
 
-  .game-area:global(.zen-on) .board {
-    width: min(100%, calc(100dvh - 11rem), 36rem);
+  .slate {
+    position: relative;
+    aspect-ratio: 1;
+    border-radius: 6px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 45% 28% at 30% 24%, rgb(255 255 255 / 0.08), transparent 70%),
+      radial-gradient(ellipse 50% 32% at 72% 72%, rgb(255 255 255 / 0.06), transparent 70%),
+      radial-gradient(ellipse 28% 20% at 82% 16%, rgb(255 255 255 / 0.05), transparent 70%),
+      linear-gradient(165deg, var(--slate), var(--slate-deep));
+    box-shadow:
+      inset 0 3px 8px rgb(0 0 0 / 0.5),
+      inset 0 0 0 1px rgb(0 0 0 / 0.35);
   }
 
-  .game-area:global(.zen-on) .cell {
-    font-size: min(16vw, 11dvh);
+  .dust,
+  .grid,
+  .cells,
+  .win-line {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .dust {
+    opacity: 0.45;
+  }
+
+  .grid,
+  .win-line {
+    fill: none;
+    stroke-linecap: round;
+    pointer-events: none;
+  }
+
+  .grid {
+    stroke: var(--chalk);
+    stroke-width: 5;
+    opacity: 0.85;
+  }
+
+  /* Strokes are drawn in by moving a one-path-long dash ("1 2", so no round cap peeks out at
+     the start) from just past the start to 0. The resting state is the finished stroke, so
+     with animations off (reduced motion) everything shows complete at once. */
+  .grid path {
+    stroke-dasharray: 1 2;
+    animation: chalk-in 0.32s ease-out backwards;
+  }
+
+  .grid path:nth-child(2) {
+    animation-delay: 0.12s;
+  }
+
+  .grid path:nth-child(3) {
+    animation-delay: 0.24s;
+  }
+
+  .grid path:nth-child(4) {
+    animation-delay: 0.36s;
+  }
+
+  @keyframes chalk-in {
+    from {
+      stroke-dashoffset: 1.05;
+    }
+  }
+
+  /* ---- Squares and marks ---- */
+  .cells {
+    display: grid;
+    grid-template: repeat(3, 1fr) / repeat(3, 1fr);
   }
 
   .cell {
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
-    font-size: clamp(2rem, 10vw, 3.25rem);
-    font-weight: 600;
-    line-height: 1;
-  }
-
-  .cell:not(:disabled):hover {
-    border-color: var(--accent);
+    display: grid;
+    place-items: center;
+    padding: 9%;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .cell:disabled {
     cursor: default;
-    color: var(--fg);
   }
 
-  .cell.win {
-    background: color-mix(in srgb, var(--accent) 18%, var(--surface));
-    border-color: var(--accent);
+  .cell:focus-visible {
+    outline: 2px dashed rgb(246 242 230 / 0.75);
+    outline-offset: -6px;
+    border-radius: 14px;
+  }
+
+  .cell > :global(svg) {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    rotate: var(--tilt);
+  }
+
+  /* The mark you would play, faintly, under the pointer or keyboard focus. */
+  .ghost {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .ghost .gx {
+    stroke: var(--x-chalk);
+  }
+
+  .ghost .go {
+    stroke: var(--o-chalk);
+  }
+
+  .board[data-turn='X'] .ghost .go,
+  .board[data-turn='O'] .ghost .gx {
+    display: none;
+  }
+
+  .cell:not(:disabled):focus-visible .ghost {
+    opacity: 0.4;
+  }
+
+  @media (hover: hover) {
+    .cell:not(:disabled):hover {
+      background: radial-gradient(circle, rgb(255 255 255 / 0.07), transparent 70%);
+    }
+
+    .cell:not(:disabled):hover .ghost {
+      opacity: 0.4;
+    }
+  }
+
+  .board :global(.mark) {
+    color: var(--x-chalk);
+    stroke: currentColor;
+  }
+
+  .board :global(.mark.o) {
+    color: var(--o-chalk);
+  }
+
+  /* Durations and the gap before an X's second stroke add up to DRAW_MS in the script. */
+  .board :global(.mark path) {
+    stroke-dasharray: 1 2;
+    animation: chalk-in 240ms cubic-bezier(0.3, 0.6, 0.4, 1) var(--at, 0ms) backwards;
+  }
+
+  .board :global(.mark .s2) {
+    animation-delay: calc(var(--at, 0ms) + 280ms);
+  }
+
+  .board :global(.mark.o path) {
+    animation-duration: 480ms;
+  }
+
+  .board :global(.erase) {
+    animation: rub-out 0.35s ease-in forwards;
+  }
+
+  @keyframes rub-out {
+    to {
+      opacity: 0;
+      translate: 4px 3px;
+    }
+  }
+
+  /* ---- The end of a game ----
+     --line-at is when the last mark finishes drawing; --end-at when the strike-through does
+     (the same as --line-at for a draw). Both are set by the script. */
+  .win-line {
+    stroke: var(--chalk);
+    stroke-width: 9;
+  }
+
+  .win-line.x {
+    filter: drop-shadow(0 0 5px var(--x-chalk));
+  }
+
+  .win-line.o {
+    filter: drop-shadow(0 0 5px var(--o-chalk));
+  }
+
+  .win-line :global(path) {
+    stroke-dasharray: 1 2;
+    animation: chalk-in 450ms cubic-bezier(0.4, 0.1, 0.3, 1) var(--line-at, 0ms) backwards;
+  }
+
+  .board.won .cell.win :global(.mark) {
+    filter: drop-shadow(0 0 4px currentColor);
+    animation:
+      cheer 0.6s ease-out var(--end-at, 0ms) both,
+      glow 2.2s ease-in-out calc(var(--end-at, 0ms) + 0.6s) infinite;
+  }
+
+  @keyframes cheer {
+    40% {
+      scale: 1.18;
+      rotate: calc(var(--tilt) * -1.5);
+    }
+  }
+
+  @keyframes glow {
+    50% {
+      filter: drop-shadow(0 0 9px currentColor) brightness(1.15);
+    }
+  }
+
+  .board.won .cell:not(.win) :global(.mark) {
+    opacity: 0.35;
+    transition: opacity 0.5s ease var(--end-at, 0ms);
+  }
+
+  /* A draw: every mark gives a little shrug and fades back. */
+  .board.drawn :global(.mark) {
+    opacity: 0.6;
+    transition: opacity 0.6s ease var(--end-at, 0ms);
+    animation: shrug 0.7s ease-in-out var(--end-at, 0ms);
+  }
+
+  @keyframes shrug {
+    25% {
+      rotate: calc(var(--tilt) - 7deg);
+      translate: 0 -3%;
+    }
+
+    75% {
+      rotate: calc(var(--tilt) + 7deg);
+    }
+  }
+
+  /* ---- The ledge and its chalk ---- */
+  .ledge {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-end;
+    gap: 0.6rem;
+    height: 1.6rem;
+    padding: 0 9% 0.4rem;
+    background: linear-gradient(180deg, rgb(0 0 0 / 0.3), transparent 35%);
+  }
+
+  .chalk {
+    width: 2.4rem;
+    height: 0.5rem;
+    border-radius: 3px;
+    box-shadow:
+      inset 0 -2px 0 rgb(0 0 0 / 0.15),
+      0 2px 2px rgb(0 0 0 / 0.35);
+    transition: translate 0.25s ease, rotate 0.25s ease;
+  }
+
+  .chalk.x {
+    background: linear-gradient(180deg, #ffc1ae, var(--x-chalk));
+  }
+
+  .chalk.o {
+    width: 1.9rem;
+    background: linear-gradient(180deg, #ffeaae, var(--o-chalk));
+  }
+
+  .board:not(.over)[data-turn='X'] .chalk.x,
+  .board:not(.over)[data-turn='O'] .chalk.o {
+    translate: 0 -0.3rem;
+    rotate: -7deg;
+  }
+
+  /* Full screen: the board as large as the height allows below the controls and status. */
+  .game-area:global(.zen-on) .board {
+    width: min(100%, calc(100dvh - 12.5rem), 36rem);
   }
 
   .note {

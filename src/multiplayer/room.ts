@@ -15,9 +15,16 @@
 // state, after every change), start, snapshot, pause, resume, end. Guests to host: name and
 // command.
 //
+// In an online room the host also opens a direct WebRTC link to each guest, negotiated through
+// the relay, with no STUN server: it connects only when both phones are on the same network.
+// Messages then go over the direct link when it is open, and a person counts as present while
+// either link is up, so a game on the same Wi-Fi carries on if the internet drops.
+//
 // The URL fragment says what this tab is doing, so a reload resumes it: #host=<code> and
 // #nearby-host=<id> for a host, #room=<code> for an online invite, #join=<packed offer> for a
-// nearby invite, and #game=<slug> to preselect a game when a game page links here. Local storage
+// nearby invite, #reply=<packed answer> for a guest's reply opened on the host's device (handed
+// to the room tab over a BroadcastChannel), and #game=<slug> to preselect a game when a game
+// page links here. Local storage
 // keeps the player's name (room-name), each online guest's seat key (room-online:<code>:guest),
 // each nearby guest's id (room-nearby:<id>), and the host's room with the running game's latest
 // snapshot (room-host:<mode>:<code>), so a host tab that iOS reloads in the background resumes.
@@ -160,9 +167,18 @@ function showLinkState(state: LinkState | 'direct' | 'lost') {
 }
 
 // ---- Sending, whichever link is active ----
-/** Sends over whichever link exists (at most one does). `to` is a seat id or `'*'` for every guest; a guest's link delivers to the host whatever `to` says. */
+/**
+ * Sends to one person, or with `'*'` to every guest; a guest's message goes to the host whatever
+ * `to` says. In an online room each recipient with an open direct link gets it there, and the
+ * rest through the relay.
+ */
 function sendTo(to: string, data: Data) {
-  relay?.send(to, data);
+  if (relay) {
+    const targets = to === '*' ? room.people.filter((p) => p.id !== self).map((p) => p.id) : [hosting ? to : relay.hostId];
+    for (const id of targets) {
+      if (!sendDirect(id, data)) relay.send(id, data);
+    }
+  }
   nearbyHost?.send(to, data);
   nearbyGuest?.send(to, data);
 }
@@ -173,6 +189,95 @@ const tellGuests = (data: Data) => sendTo('*', data);
 function postFrame(message: ToGame) {
   if (gameReady && frame.contentWindow) frame.contentWindow.postMessage({ source: 'room', ...message }, location.origin);
   else frameQueue.push(message);
+}
+
+// ---- Online rooms: direct links on the same network ----
+/** Direct links by the other side's id: the host has one per guest, a guest one to the host. */
+const direct = new Map<string, { pc: RTCPeerConnection; channel: RTCDataChannel | null }>();
+/** Online host: the guests the relay reports connected; a person is here while this or their direct link is up. */
+const relayOnline = new Set<string>();
+const directOpen = (id: string) => direct.get(id)?.channel?.readyState === 'open';
+/** Sends `data` to `id` over its direct link; false when there is none open. */
+function sendDirect(id: string, data: Data) {
+  const channel = direct.get(id)?.channel;
+  if (channel?.readyState !== 'open') return false;
+  try { channel.send(JSON.stringify(data)); return true; } catch { return false; }
+}
+function closeDirect(id: string) {
+  const link = direct.get(id);
+  if (!link) return;
+  direct.delete(id);
+  link.pc.onconnectionstatechange = null;
+  if (link.channel) link.channel.onclose = null;
+  link.pc.close();
+}
+function closeAllDirect() { for (const id of [...direct.keys()]) closeDirect(id); }
+
+/** Wires a direct link's data channel: messages go to the same handlers as the relay's, and its closing may mean the person is gone. */
+function attachChannel(id: string, channel: RTCDataChannel) {
+  const link = direct.get(id);
+  if (!link) return;
+  link.channel = channel;
+  channel.onmessage = (event) => {
+    let data: Data;
+    try { data = JSON.parse(String(event.data)); } catch { return; }
+    if (hosting) onHostData(id, data);
+    else onGuestData(data);
+  };
+  channel.onopen = () => {
+    if (hosting) { if (!relayOnline.has(id)) peerUp(id); }
+    else { hostPresence(true); showLinkState('online'); }
+    render();
+  };
+  channel.onclose = () => {
+    closeDirect(id);
+    if (hosting) { if (!relayOnline.has(id)) peerDown(id); }
+    else if (!relay?.open) hostPresence(false);
+  };
+}
+
+/** A direct link to `id`, created if missing; its ICE candidates and descriptions travel through the relay as `rtc` messages. */
+function directLink(id: string) {
+  let link = direct.get(id);
+  if (link) return link;
+  // No ICE servers: only addresses on the local network, so it connects only on the same network.
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  link = { pc, channel: null };
+  direct.set(id, link);
+  pc.onicecandidate = (event) => { if (event.candidate) relay?.send(id, { type: 'rtc', candidate: event.candidate.toJSON() }); };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') closeDirect(id); };
+  pc.ondatachannel = (event) => attachChannel(id, event.channel);
+  return link;
+}
+
+/** Online host: offers a direct link to a guest who just came online through the relay. */
+async function offerDirect(id: string) {
+  if (!relay || direct.has(id)) return;
+  const { pc } = directLink(id);
+  attachChannel(id, pc.createDataChannel('room', { ordered: true }));
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    relay.send(id, { type: 'rtc', description: pc.localDescription!.toJSON() });
+  } catch { closeDirect(id); }
+}
+
+/** Handles a relay `rtc` message: the other side's description (answering an offer) or one of its ICE candidates. */
+async function onRtc(from: string, data: Data) {
+  if (!relay) return;
+  try {
+    if (data.description) {
+      const description = data.description as RTCSessionDescriptionInit;
+      if (description.type === 'offer') closeDirect(from);
+      const { pc } = directLink(from);
+      await pc.setRemoteDescription(description);
+      if (description.type === 'offer') {
+        await pc.setLocalDescription(await pc.createAnswer());
+        relay.send(from, { type: 'rtc', description: pc.localDescription!.toJSON() });
+      }
+    } else if (data.candidate) {
+      await direct.get(from)?.pc.addIceCandidate(data.candidate as RTCIceCandidateInit);
+    }
+  } catch { /* A failed direct link only means messages keep going through the relay. */ }
 }
 
 // ---- Host: saving the room on this device ----
@@ -417,6 +522,7 @@ $<HTMLButtonElement>('continue-bot').onclick = () => {
 /** Shows the game view and loads `game` in the frame; `restore` (host) resumes from a saved snapshot. */
 function openGame(game: string, restore: Snapshot | null = null) {
   playing = true;
+  stopReplyScan();
   gameReady = false;
   restoreSnapshot = restore;
   latestSnapshot = restore;
@@ -453,6 +559,7 @@ function closeGame(message = '') {
   document.querySelector('h1')!.textContent = 'Play with friends';
   say(message);
   render();
+  if (nearbyHost) startReplyScan();
 }
 
 /** Host: starts `game` for everyone in the room. */
@@ -580,6 +687,9 @@ function showRoom(kind: 'online-host' | 'online-guest' | 'nearby-host' | 'nearby
 
 /** Stops every link and the scanner, clears the session and the URL fragment, and returns to the entry screen with `message`. Saved state is left alone. */
 function resetToEntry(message = '', error = false) {
+  stopReplyScan();
+  closeAllDirect();
+  relayOnline.clear();
   relay?.stop(); relay = null;
   nearbyHost?.stop(); nearbyHost = null;
   nearbyGuest?.stop(); nearbyGuest = null;
@@ -628,8 +738,8 @@ function hostOnlineRoom(roomCode: string, key: string, create: boolean) {
       else { mine.ready = true; mine.name = cleanName(); }
       for (const member of info.members ?? []) {
         if (!member.approved) { if (!room.game) showRequest(member); continue; }
-        if (member.online) peerUp(member.id, member.name);
-        else peerDown(member.id, member.name);
+        if (member.online) { relayOnline.add(member.id); peerUp(member.id, member.name); offerDirect(member.id); }
+        else { relayOnline.delete(member.id); if (!directOpen(member.id)) peerDown(member.id, member.name); }
       }
       // People the relay no longer knows (removed while away).
       for (const person of [...room.people]) if (person.id !== self && !(info.members ?? []).some((m) => m.id === person.id)) removePerson(person.id);
@@ -645,10 +755,10 @@ function hostOnlineRoom(roomCode: string, key: string, create: boolean) {
         return;
       }
       clearRequest(member.id);
-      if (member.online) peerUp(member.id, member.name);
-      else peerDown(member.id, member.name);
+      if (member.online) { relayOnline.add(member.id); peerUp(member.id, member.name); offerDirect(member.id); }
+      else { relayOnline.delete(member.id); if (!directOpen(member.id)) peerDown(member.id, member.name); }
     },
-    gone(id) { clearRequest(id); if (room.people.some((p) => p.id === id)) removePerson(id); render(); },
+    gone(id) { relayOnline.delete(id); closeDirect(id); clearRequest(id); if (room.people.some((p) => p.id === id)) removePerson(id); render(); },
     rename(id, name) {
       const person = room.people.find((p) => p.id === id);
       if (person && !room.game) { person.name = name; broadcast(); }
@@ -657,8 +767,10 @@ function hostOnlineRoom(roomCode: string, key: string, create: boolean) {
     },
     host() { /* We are the host. */ },
     approved() { /* Only guests are approved. */ },
-    data: onHostData,
+    data: (from, data) => { if (data.type === 'rtc') onRtc(from, data); else onHostData(from, data); },
     state(state, reason) {
+      // With direct links open, a lost relay matters only once it is final.
+      if (state !== 'closed' && direct.size && [...direct.keys()].some(directOpen)) { showLinkState('direct'); return; }
       showLinkState(state);
       if (state === 'closed') {
         // A new code that is already in use: try another.
@@ -694,6 +806,15 @@ $<HTMLButtonElement>('show-qr').onclick = () => {
   $('show-qr').textContent = box.hidden ? 'Show QR' : 'Hide QR';
   if (!box.hidden) box.innerHTML = qrSvg(inviteLink(), `Invite code for room ${code}`);
 };
+
+/** Opens the share sheet for `url` (AirDrop, Nearby Share, messaging apps), or copies it where there is none. */
+async function shareLink(url: string, text: string, button: HTMLButtonElement) {
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Play with friends', text, url }); return; }
+    catch (error) { if ((error as Error).name === 'AbortError') return; }
+  }
+  await copyText(url, button);
+}
 
 async function copyText(text: string, button: HTMLButtonElement) {
   const label = button.textContent;
@@ -736,10 +857,11 @@ function joinOnline(roomCode: string) {
     member() { /* Only the host hears about members. */ },
     gone() { /* Only the host hears this. */ },
     rename() { /* Only the host hears this. */ },
-    host(online, name) { hostName = name; hostPresence(online); },
+    host(online, name) { hostName = name; if (online || !directOpen(relay?.hostId ?? '')) hostPresence(online); },
     approved() { say(`${hostName} let you in.`); },
-    data: (_from, data) => onGuestData(data),
+    data: (from, data) => { if (data.type === 'rtc') onRtc(from, data); else onGuestData(data); },
     state(state, reason) {
+      if (state !== 'closed' && directOpen(relay?.hostId ?? '')) { showLinkState('direct'); return; }
       showLinkState(state);
       if (state === 'closed') {
         store.del(`room-online:${code}:guest`);
@@ -813,6 +935,7 @@ async function hostNearby(id: string, restored = false) {
     const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
     await refreshInvite();
     for (const track of stream.getTracks()) track.stop();
+    startReplyScan();
   } catch {
     await refreshInvite();
   }
@@ -824,6 +947,39 @@ $<HTMLButtonElement>('nearby-host').onclick = () => {
   store.set('room-name', cleanName());
   room = newRoom();
   hostNearby(randomId(4));
+};
+
+// The host's camera watches for reply codes the whole time the room is open between games, so
+// pairing a phone is: they scan the invite, then hold their screen up to the host's.
+let replyScanner: QrScanner | null = null;
+/** The last reply code seen by the camera; the same code held in view is accepted once. */
+let lastReply = '';
+async function startReplyScan() {
+  if (replyScanner || !nearbyHost || playing) return;
+  const status = $('reply-scan-status');
+  replyScanner = new QrScanner($<HTMLVideoElement>('reply-video'), (text) => {
+    if (!isReply(text) || text === lastReply) return false;
+    lastReply = text;
+    acceptReply(text);
+    return false;
+  });
+  $('reply-scan').hidden = false;
+  $('scan-reply').hidden = true;
+  status.textContent = 'Watching for a reply code…';
+  try { await replyScanner.start(); }
+  catch { stopReplyScan(); status.textContent = 'The camera is not available. Use the reply link or paste the code.'; }
+}
+function stopReplyScan() {
+  replyScanner?.stop();
+  replyScanner = null;
+  $('reply-scan').hidden = true;
+  $('scan-reply').hidden = false;
+}
+
+/** A reply code from text that may be the code itself or a reply link (`…#reply=<code>`). */
+const replyFrom = (text: string) => {
+  const match = text.match(/#reply=([^&\s]+)/);
+  return match ? decodeURIComponent(match[1]) : text.trim();
 };
 
 /** Host: connects a guest from their reply code, reports the outcome, and shows a fresh invite either way. */
@@ -850,8 +1006,20 @@ $<HTMLButtonElement>('scan-reply').onclick = () => openScanner('Scan the code on
 $<HTMLFormElement>('paste-reply').onsubmit = (event) => {
   event.preventDefault();
   const field = $<HTMLTextAreaElement>('reply-text');
-  const text = field.value.trim();
+  const text = replyFrom(field.value);
   if (text) { field.value = ''; acceptReply(text); }
+};
+$<HTMLButtonElement>('share-offer').onclick = () => {
+  const link = $<HTMLInputElement>('offer-link').value;
+  if (link) shareLink(link, 'Join my game: open this link on the same Wi-Fi.', $<HTMLButtonElement>('share-offer'));
+};
+
+// A reply link opened on the host's device lands in a new tab, which hands it to the room tab.
+const pairing = 'BroadcastChannel' in window ? new BroadcastChannel('room-pairing') : null;
+if (pairing) pairing.onmessage = (event) => {
+  if (event.data?.type !== 'reply' || !nearbyHost || typeof event.data.reply !== 'string') return;
+  pairing.postMessage({ type: 'taken' });
+  acceptReply(event.data.reply);
 };
 
 // A dropped player rejoins during a game by scanning a fresh code.
@@ -917,7 +1085,7 @@ async function joinNearby(payload: string) {
       const close = window.setInterval(() => { if (guest.open) { reconnectDialog.close(); window.clearInterval(close); } }, 300);
     } else {
       $('reply-qr').innerHTML = qrSvg(reply, 'Your reply code');
-      $<HTMLInputElement>('reply-copy').value = reply;
+      $<HTMLInputElement>('reply-copy').value = `${pageBase}#reply=${encodeURIComponent(reply)}`;
       say(`Waiting for ${hostName} to scan your code.`);
     }
   } catch (error) {
@@ -926,6 +1094,8 @@ async function joinNearby(payload: string) {
 }
 $<HTMLButtonElement>('copy-offer').onclick = () => copyText($<HTMLInputElement>('offer-link').value, $<HTMLButtonElement>('copy-offer'));
 $<HTMLButtonElement>('copy-reply').onclick = () => copyText($<HTMLInputElement>('reply-copy').value, $<HTMLButtonElement>('copy-reply'));
+$<HTMLButtonElement>('share-reply').onclick = () =>
+  shareLink($<HTMLInputElement>('reply-copy').value, 'My reply: open this on the phone hosting the game.', $<HTMLButtonElement>('share-reply'));
 
 // ---- The scanner ----
 let scanner: QrScanner | null = null;
@@ -970,6 +1140,7 @@ $<HTMLButtonElement>('leave').onclick = () => {
   forgetHost();
   if (relay) relay.leave();
   relay = null;
+  closeAllDirect();
   if (!hosting && mode === 'online') store.del(`room-online:${code}:guest`);
   resetToEntry(hosting ? 'Room closed.' : 'You left the room.');
 };
@@ -1066,6 +1237,24 @@ if (hostRoom && validCode(hostRoom)) {
   if (!restoreHost('online', hostRoom)) resetToEntry('That room has closed. Create a new one.');
 } else if (nearbyRoom && /^[a-f0-9]{8}$/.test(nearbyRoom)) {
   if (!restoreHost('nearby', nearbyRoom)) resetToEntry('That nearby room has ended. Host a new one.');
+} else if (params.has('reply')) {
+  // A guest's reply link opened on the host's device: pass it to the room tab and say what happened.
+  const reply = replyFrom(location.hash);
+  history.replaceState(null, '', location.pathname);
+  $('modes').hidden = true;
+  say('Passing the reply to your room…', false, entryStatus);
+  let taken = false;
+  if (pairing) {
+    pairing.addEventListener('message', (event) => {
+      if (event.data?.type !== 'taken') return;
+      taken = true;
+      say('Done. Your friend is joining; you can close this tab and go back to the room.', false, entryStatus);
+    });
+    pairing.postMessage({ type: 'reply', reply });
+  }
+  window.setTimeout(() => {
+    if (!taken) say('No room is open in this browser. Open the link on the device hosting the game, in the browser where its room is open.', true, entryStatus);
+  }, 2000);
 } else if (joinPayload) {
   joinNearby(joinPayload);
 } else if (invitedRoom) {

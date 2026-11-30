@@ -12,6 +12,7 @@
     "build": "astro build && node scripts/build-sw.mjs",
     "preview": "astro preview",
     "screenshots": "node scripts/screenshots.mjs",
+    "icons": "node scripts/build-icons.mjs",
     "signal:dev": "wrangler dev --ip 127.0.0.1 --port 8787 --var SITE_ORIGIN:http://127.0.0.1:4324",
     "check": "astro check",
     "test:gift-exchange": "node --test src/tools/gift-exchange/counts.test.mjs",

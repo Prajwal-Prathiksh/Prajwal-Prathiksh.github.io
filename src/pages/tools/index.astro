@@ -3,10 +3,11 @@
 import Base from '../../layouts/Base.astro';
 ---
 
-<Base title="Tools" description="Small, useful tools that run in your browser without accounts, ads, or tracking.">
+<Base wide title="Tools" description="Small, useful tools that run in your browser without accounts, ads, or tracking.">
   <h1>Tools</h1>
   <p class="muted intro">Small things you can use and leave behind. No account, ads, or tracking.</p>
 
+  <div class="tools">
   <a class="tool-card" href="/tools/gift-exchange/">
     <span class="art" aria-hidden="true">
       <svg viewBox="0 0 320 190" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -26,15 +27,21 @@ import Base from '../../layouts/Base.astro';
       <span class="muted">Add names and optional exclusions, then draw a recipient for everyone.</span>
     </span>
   </a>
+  </div>
 </Base>
 
 <style>
   h1 { margin: 1.5rem 0 0.25rem; }
   .intro { margin-top: 0; }
+  /* The same fluid grid as the games on the home page. */
+  .tools {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+    gap: 1rem;
+    margin-top: 1.5rem;
+  }
   .tool-card {
     display: grid;
-    max-width: 22rem;
-    margin-top: 1.5rem;
     overflow: hidden;
     border: 1px solid var(--line);
     border-radius: 14px;

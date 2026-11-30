@@ -1,5 +1,5 @@
 // Screenshots of every built page at phone and laptop sizes, in light and dark, for checking
-// layouts by eye: npm run build, then npm run screenshots [-- --only=playroom/friends].
+// layouts by eye: npm run build, then npm run screenshots [-- --only=friends].
 //
 // Serves dist/ itself on a spare port (a few lines below, so it never clashes with a preview or
 // dev server you have open), opens each page in the Chromium already on
@@ -23,7 +23,7 @@ const browserPath = process.env.CHROMIUM_PATH
 if (!browserPath) throw new Error('No Chromium found. Set CHROMIUM_PATH to a Chromium or Chrome executable.');
 if (!existsSync('dist/index.html')) throw new Error('No build in dist/. Run npm run build first.');
 
-/** Every page in dist/ as a path like `playroom/wordling` ('' for the home page). */
+/** Every page in dist/ as a path like `wordling` ('' for the home page). */
 function pages(dir = 'dist', base = '') {
   const found = [];
   for (const name of readdirSync(dir)) {

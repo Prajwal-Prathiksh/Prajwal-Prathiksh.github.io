@@ -24,7 +24,7 @@ Everything lives in `src/games/chowka-bhara/`:
 
 | File | What it does |
 | --- | --- |
-| `ChowkaBhara.astro` | The game page: setup, board, turns, deals over the board, history and race replay (routed from `src/pages/playroom/chowka-bhara/index.astro`). |
+| `ChowkaBhara.astro` | The game page: setup, board, turns, deals over the board, history and race replay (routed from `src/pages/chowka-bhara/index.astro`). |
 | `rules.ts` | Rules: boards, throws, legal moves, hits (`moveHits`, `apply`). |
 | `net.ts` | The value network: a player's expected placing from an end-of-turn position. |
 | `plan.ts` | The turn planner: the best way to play out the rest of a turn. |
@@ -210,7 +210,7 @@ test that stops as soon as the answer is clear. Engines: `hard`, `easy`
 `moveHits` against `apply` on thousands of moves, both networks and their
 packing, Hard's capture-first choice, opponent reading, deals (three against
 one, peace splitting a truce, betrayal) and the outlook. The page's deals layer can be tried without
-playing up to it: open `/playroom/chowka-bhara/?debug`, start a four-player
+playing up to it: open `/chowka-bhara/?debug`, start a four-player
 game, and run `chowkaDemo('truce-offer')` in the console (also `invite`,
 `peace-offer`, `menu`, `betrayal`).
 

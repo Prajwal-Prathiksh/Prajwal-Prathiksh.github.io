@@ -7,9 +7,9 @@ import { person } from '../data/site';
 import ThemeToggle from '../components/ThemeToggle.astro';
 
 interface Props {
-  /** Page name, shown as "<title> · <site owner>"; omit for the owner's name alone (the About page). */
+  /** Page name, shown as "<title> · Pocket Arcade"; omit for "Pocket Arcade" alone (the home page). */
   title?: string;
-  /** Meta and Open Graph description; defaults to the owner's role summary. */
+  /** Meta and Open Graph description; defaults to a summary of Pocket Arcade. */
   description?: string;
   /** Use the wider content column (game and card pages) for header, main and footer. */
   wide?: boolean;
@@ -18,9 +18,9 @@ interface Props {
 const {
   title,
   wide = false,
-  description = `${person.name}: ${person.role}. Scientific ML, GPU computing, and numerical methods.`,
+  description = `Pocket Arcade: hand-built games by ${person.name}, from Karnataka's heritage board games to a Bengaluru property-trading game, puzzles and party games. Play against the computer or with friends; everything works offline.`,
 } = Astro.props;
-const pageTitle = title ? `${title} · ${person.name}` : person.name;
+const pageTitle = title ? `${title} · Pocket Arcade` : 'Pocket Arcade';
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const path = Astro.url.pathname;
 ---
@@ -36,7 +36,7 @@ const path = Astro.url.pathname;
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <meta name="apple-mobile-web-app-title" content="Playroom" />
+    <meta name="apple-mobile-web-app-title" content="Pocket Arcade" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <!-- An opaque status bar in the iPhone home-screen app. With a see-through one (black-translucent),
@@ -45,7 +45,7 @@ const path = Astro.url.pathname;
          app is added to the Home Screen. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="sitemap" href="/sitemap-index.xml" />
-    <meta name="theme-color" content="#fbfaf8" />
+    <meta name="theme-color" content="#faf5ec" />
     <script is:inline>
       // Apply the saved theme before first paint so a dark-theme page never flashes light. Keep
       // the storage key and the two theme-color values in step with src/shared/theme.ts.
@@ -54,7 +54,7 @@ const path = Astro.url.pathname;
         try { theme = localStorage.getItem('site-theme') || 'auto'; } catch {}
         if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
         const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.querySelector('meta[name="theme-color"]').content = dark ? '#121417' : '#fbfaf8';
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#141a24' : '#faf5ec';
       })();
     </script>
     <meta property="og:title" content={pageTitle} />
@@ -65,12 +65,11 @@ const path = Astro.url.pathname;
   </head>
   <body>
     <header class:list={['wrap', 'site-header', { wide }]}>
-      <a href="/" class="brand">{person.name}</a>
+      <a href="/" class="brand" aria-current={path === '/' ? 'page' : undefined}><img src="/favicon.svg" alt="" width="28" height="28" />Pocket Arcade</a>
       <div class="header-actions">
         <nav aria-label="Main">
-          <a href="/" aria-current={path === '/' ? 'page' : undefined}>About</a>
-          <a href="/playroom/" aria-current={path.startsWith('/playroom') ? 'page' : undefined}>Playroom</a>
           <a href="/tools/" aria-current={path.startsWith('/tools') ? 'page' : undefined}>Tools</a>
+          <a href="/about/" aria-current={path.startsWith('/about') ? 'page' : undefined}>About</a>
         </nav>
         <ThemeToggle />
       </div>
@@ -79,7 +78,7 @@ const path = Astro.url.pathname;
       <slot />
     </main>
     <footer class:list={['wrap', 'site-footer', 'muted', { wide }]}>
-      <p>© {new Date().getFullYear()} {person.name}. No cookies, no analytics. Works offline once installed.</p>
+      <p>© {new Date().getFullYear()} <a href="/about/">{person.name}</a>. No cookies, no analytics. Works offline once installed.</p>
     </footer>
     <div id="update-notice" class="update-notice" role="status" hidden>
       <span>A new version is ready.</span>
@@ -119,6 +118,13 @@ const path = Astro.url.pathname;
   }
 
   .site-header {
+    /* Kept in place while pages change (the view transition in global.css). The name makes the
+       header a layer of its own, so it is lifted just above the page's content: its theme menu
+       must open over whatever the page draws, such as a game's frame. It stays below full-screen
+       games (zen mode and Silk Board's table, at 50), which cover it. */
+    view-transition-name: site-header;
+    position: relative;
+    z-index: 3;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -135,9 +141,22 @@ const path = Astro.url.pathname;
   }
 
   .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
     color: var(--fg);
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: -0.01em;
     text-decoration: none;
+  }
+
+  .brand img {
+    flex: none;
+    border-radius: 7px;
+  }
+
+  .brand {
+    white-space: nowrap;
   }
 
   nav {
@@ -157,6 +176,20 @@ const path = Astro.url.pathname;
 
   main {
     padding-bottom: 3rem;
+  }
+
+  /* Phones: the brand, the two links and the theme menu share one row. */
+  @media (max-width: 34rem) {
+    .site-header {
+      flex-wrap: nowrap;
+      padding-block: 1.1rem;
+    }
+
+    .header-actions,
+    nav {
+      flex-wrap: nowrap;
+      gap: 0.9rem;
+    }
   }
 
   .site-footer {

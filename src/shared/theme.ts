@@ -30,7 +30,7 @@ export function setupTheme(): void {
     if (label) label.textContent = theme === 'auto' ? 'Automatic' : theme === 'light' ? 'Light' : 'Dark';
     options.forEach((option) => option.setAttribute('aria-pressed', String(option.dataset.themeOption === theme)));
     const dark = theme === 'dark' || (theme === 'auto' && system.matches);
-    if (colour) colour.content = dark ? '#121417' : '#fbfaf8';
+    if (colour) colour.content = dark ? '#141a24' : '#faf5ec';
   };
 
   apply(preference);

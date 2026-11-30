@@ -1,7 +1,7 @@
-// Data for the Playroom index page (src/pages/playroom/index.astro): one entry per game, in display order.
+// Data for the home page (src/pages/index.astro): one entry per game, in display order.
 
 /**
- * One card per game, in display order. `slug` is both the page path under `/playroom/` and the
+ * One card per game, in display order. `slug` is both the page path (`/<slug>/`) and the
  * key `GameThumb.astro` draws the card's picture from; `meta` is the short line of player counts
  * and modes above the `blurb`. `room` marks a game that can be played in a Play with friends
  * room, with how many of the room's people it seats.

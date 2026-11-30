@@ -1,5 +1,5 @@
 ---
-// One game's card: its thumbnail, name, player line and blurb. The Playroom page shows it as a
+// One game's card: its thumbnail, name, player line and blurb. The home page shows it as a
 // link to the game; the Play with friends room shows the same card as a button that starts the
 // game for the room (`as="button"`, with `data-game` for room.ts and a `.card-note` line that
 // room.ts fills in, e.g. why a game is unavailable). Thumbnails with cowrie shells need
@@ -27,7 +27,7 @@ const { game, as = 'link' } = Astro.props;
     </span>
   </button>
 ) : (
-  <a class="card" href={`/playroom/${game.slug}/`}>
+  <a class="card" href={`/${game.slug}/`}>
     <span class="art"><GameThumb slug={game.slug} /></span>
     <span class="body">
       <span class="name">{game.name}</span>
@@ -53,16 +53,23 @@ const { game, as = 'link' } = Astro.props;
     text-align: left;
     text-decoration: none;
     cursor: pointer;
+    /* A light spring on the lift, so a card answers the pointer like a physical thing. */
     transition:
-      translate 0.2s ease,
-      box-shadow 0.2s ease,
+      translate 0.45s cubic-bezier(0.2, 1.5, 0.4, 1),
+      scale 0.3s cubic-bezier(0.2, 1.5, 0.4, 1),
+      box-shadow 0.3s ease,
       border-color 0.2s ease,
       opacity 0.2s ease;
   }
 
+  .card:active:not(:disabled) {
+    scale: 0.98;
+    transition-duration: 0.1s;
+  }
+
   .card:hover:not(:disabled),
   .card:focus-visible {
-    translate: 0 -3px;
+    translate: 0 -4px;
     border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
     box-shadow: 0 12px 28px rgb(0 0 0 / 0.25);
   }
@@ -120,6 +127,32 @@ const { game, as = 'link' } = Astro.props;
 
   .card-note:empty {
     display: none;
+  }
+
+  /* Small cards (a phone pinched to two columns): the name and players only, in smaller type. */
+  .body {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 13rem) {
+    .body {
+      padding: 0.6rem 0.7rem 0.75rem;
+      gap: 0.1rem;
+    }
+
+    .name {
+      font-size: 0.95rem;
+      line-height: 1.25;
+    }
+
+    .meta {
+      font-size: 0.7rem;
+      line-height: 1.35;
+    }
+
+    .blurb {
+      display: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

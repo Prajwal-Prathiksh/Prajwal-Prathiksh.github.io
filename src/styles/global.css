@@ -1,11 +1,18 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#fbfaf8, #121417);
-  --fg: light-dark(#1d1f22, #e6e4e0);
-  --muted: light-dark(#5f646b, #9aa0a8);
-  --line: light-dark(#e3e0da, #2a2e34);
-  --accent: light-dark(#1f5f8b, #7cb7e0);
-  --surface: light-dark(#ffffff, #1a1d21);
+  /* Pocket Arcade's palette, from its icon: cream and night slate as the ground, with terracotta,
+     marigold and emerald as the colours that pop. The accent (links, focus, the main buttons) is
+     terracotta by day and marigold by night, each the one that reads best on its ground. */
+  --bg: light-dark(#faf5ec, #141a24);
+  --fg: light-dark(#1e2633, #f3ead9);
+  --muted: light-dark(#6a6357, #a69d8e);
+  --line: light-dark(#ebe2d2, #2b3443);
+  --accent: light-dark(#b8492f, #f0a422);
+  --surface: light-dark(#fffdf8, #1c2431);
+  /* The three pops, each darkened by day so it stays legible on cream. */
+  --terra: light-dark(#b8492f, #ff8a62);
+  --marigold: light-dark(#b97806, #f0a422);
+  --emerald: light-dark(#1e7b4f, #4cc38a);
   --radius: 10px;
   --measure: 42rem;
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -30,8 +37,23 @@
 body {
   margin: 0;
   background: var(--bg);
+  isolation: isolate;
   color: var(--fg);
   font-size: clamp(1rem, 0.95rem + 0.25vw, 1.0625rem);
+}
+
+/* The icon's glow behind every page: soft pools of marigold, terracotta and emerald in the corners,
+   faint enough to read as warmth rather than colour. Fixed, so it stays put while the page scrolls. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38rem 30rem at -6% -8%, color-mix(in srgb, var(--marigold) 13%, transparent), transparent 70%),
+    radial-gradient(34rem 28rem at 108% 4%, color-mix(in srgb, var(--terra) 10%, transparent), transparent 70%),
+    radial-gradient(40rem 32rem at 100% 108%, color-mix(in srgb, var(--emerald) 11%, transparent), transparent 70%);
 }
 
 a {
@@ -77,10 +99,10 @@ img {
   margin-inline: auto;
 }
 
-@media (min-width: 70rem) {
-  .wrap.wide {
-    width: min(100% - 4rem, 82rem);
-  }
+/* Wide pages fill the window at any size or zoom level, with margins that grow with it, so
+   zooming out shows more of the page instead of a column in a sea of empty space. */
+.wrap.wide {
+  width: calc(100% - clamp(2.5rem, 6vw, 10rem));
 }
 
 .muted {
@@ -191,5 +213,35 @@ html.zen body {
   * {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* Moving between pages: the old page eases back and fades as the new one rises in, while the
+   site header holds still. Browsers without cross-document view transitions simply navigate. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+
+  ::view-transition-old(root) {
+    animation: 160ms ease-in both page-leave;
+  }
+
+  ::view-transition-new(root) {
+    animation: 340ms cubic-bezier(0.2, 0.8, 0.2, 1) 60ms both page-enter;
+  }
+}
+
+@keyframes page-leave {
+  to {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
   }
 }

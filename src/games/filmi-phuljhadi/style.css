@@ -20,7 +20,7 @@
 }
 .movie-mix {
   font-size: 0.7rem;
-  color: #987352;
+  color: light-dark(#987352, #a18a76);
   margin: 1.4rem 0;
 }
 .movie-party .movie-stage {
@@ -35,11 +35,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid #dfc89d;
+  border: 1px solid light-dark(#dfc89d, #393855);
   border-radius: 20px;
   padding: 2.7rem 1.5rem 3rem;
-  background: radial-gradient(ellipse at 50% 45%, #fffdf9, #fff0d0);
-  box-shadow: 0 8px 0 #e9d5af55;
+  background: radial-gradient(ellipse at 50% 45%, light-dark(#fffdf9, #1e1d34), light-dark(#fff0d0, #0e0c22));
+  box-shadow: 0 8px 0 light-dark(#e9d5af55, #02010877);
 }
 .emoji-screen::before,
 .emoji-screen::after {
@@ -51,7 +51,7 @@
   opacity: 0.35;
   background: repeating-linear-gradient(
     to bottom,
-    #c2a479 0 8px,
+    light-dark(#c2a479, #867357) 0 8px,
     transparent 8px 22px
   );
 }
@@ -76,11 +76,11 @@
   display: inline-block;
   animation: clue-arrive 0.45s ease both;
   animation-delay: calc(var(--i) * 0.08s);
-  filter: drop-shadow(0 6px 5px #82441f12);
+  filter: drop-shadow(0 6px 5px light-dark(#82441f12, #bf754c12));
 }
 .screen-star {
   position: absolute;
-  color: #c49547;
+  color: light-dark(#c49547, #e2ad55);
   font-size: 1.7rem;
 }
 .star-one {
@@ -100,7 +100,7 @@
   text-align: center;
   font-size: 0.48rem;
   letter-spacing: 0.25em;
-  color: #a48454;
+  color: light-dark(#a48454, #c9a46e);
 }
 .movie-hint-area {
   text-align: center;
@@ -109,7 +109,7 @@
 }
 .movie-hint-area p {
   font-size: 0.8rem;
-  color: #805647;
+  color: light-dark(#805647, #b3978d);
   line-height: 1.6;
   margin: 0.6rem 0 0;
 }
@@ -124,7 +124,7 @@
   margin: 0.3rem 0 0.6rem;
 }
 .movie-answer > p:last-child {
-  color: #89634e;
+  color: light-dark(#89634e, #aa9184);
   font-size: 0.75rem;
   line-height: 1.6;
   margin: 0.3rem 0;
@@ -239,14 +239,14 @@
   flex-basis: 27px;
 }
 .team-winner[aria-pressed="true"] {
-  background: #e6efdc;
+  background: light-dark(#e6efdc, #0e0c22);
 }
 .team-winner[aria-pressed="true"] .answer-stake {
   font-weight: 800;
-  color: #4f7651;
+  color: light-dark(#4f7651, #77a479);
 }
 .team-winner:hover {
-  background: #f7ebd2;
+  background: light-dark(#f7ebd2, #0e0c22);
 }
 .solo-controls {
   text-align: center;
@@ -254,24 +254,24 @@
 }
 #solo-correct {
   min-height: 44px;
-  border: 1px solid #d8bb86;
+  border: 1px solid light-dark(#d8bb86, #e7c78b);
   border-radius: 26px;
   padding: 0.7rem 1.1rem;
-  background: #fff7e1;
+  background: light-dark(#fff7e1, #15132a);
   color: var(--plum);
   font-weight: 700;
 }
 #solo-correct[aria-pressed="true"] {
-  background: #e6efdc;
-  border-color: #72966c;
+  background: light-dark(#e6efdc, #0e0c22);
+  border-color: light-dark(#72966c, #8fb888);
 }
 .movie-party .movie-answer,
 .movie-party .party-round .movie-answer {
   margin: 0.6rem 0 0.8rem;
   padding: 1rem;
-  border: 1px solid #dfbd7e;
+  border: 1px solid light-dark(#dfbd7e, #edc781);
   border-radius: 16px;
-  background: linear-gradient(135deg, #fff3d2, #fffcf3);
+  background: linear-gradient(135deg, light-dark(#fff3d2, #100e24), light-dark(#fffcf3, #1c1b32));
 }
 .movie-answer:not([hidden]) {
   animation: answer-unfurl 0.65s cubic-bezier(0.2, 0.8, 0.3, 1) both;

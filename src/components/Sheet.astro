@@ -1,0 +1,256 @@
+---
+// A sheet of extra detail opened from a chip on the home page: on a phone it slides up from the
+// bottom edge (drag it down, tap outside or press × to put it away); on wider screens it floats in
+// the middle as a card. Any element with `data-sheet="<id>"` opens the sheet with that id. Used by
+// InstallGuide.astro and PrivacyNote.astro; the icon goes in the `icon` slot, the content in the
+// default slot.
+
+interface Props {
+  id: string;
+  title: string;
+  /** A muted line under the title. */
+  subtitle?: string;
+  /** The colour of the icon's tile, as CSS; the site's accent when left out. */
+  tone?: string;
+}
+
+const { id, title, subtitle, tone } = Astro.props;
+---
+
+<dialog class="sheet" id={id} aria-labelledby={`${id}-title`} style={tone ? `--tone: ${tone}` : undefined}>
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <header class="sheet-head">
+    <span class="sheet-icon" aria-hidden="true"><slot name="icon" /></span>
+    <div>
+      <h2 id={`${id}-title`}>{title}</h2>
+      {subtitle && <p class="sheet-sub">{subtitle}</p>}
+    </div>
+    <button type="button" class="sheet-close" aria-label="Close" data-sheet-close>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+    </button>
+  </header>
+  <div class="sheet-body">
+    <slot />
+  </div>
+</dialog>
+
+<script>
+  // Opens a sheet from its chip and puts it away with a matching animation. The dialog's own
+  // close is instant, so every way out (×, Escape, a tap on the backdrop, a drag down) goes
+  // through dismiss(), which animates first.
+  import { reduceMotion, springEasing } from '../shared/motion';
+
+  const SPRING = springEasing(230, 24);
+  const phone = matchMedia('(max-width: 40rem), (max-height: 30rem)');
+
+  function open(sheet: HTMLDialogElement) {
+    if (sheet.open) return;
+    sheet.showModal();
+    if (reduceMotion) return;
+    sheet.animate(phone.matches
+      ? [{ transform: 'translateY(100%)' }, { transform: 'none' }]
+      : [{ opacity: 0, transform: 'scale(.94) translateY(12px)' }, { opacity: 1, transform: 'none' }],
+    { duration: SPRING.duration, easing: SPRING.easing });
+  }
+
+  function dismiss(sheet: HTMLDialogElement, from = 'none') {
+    if (!sheet.open || sheet.dataset.leaving) return;
+    if (reduceMotion) { sheet.close(); return; }
+    sheet.dataset.leaving = '1';
+    sheet.animate(phone.matches
+      ? [{ transform: from }, { transform: 'translateY(105%)' }]
+      : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96) translateY(8px)' }],
+    { duration: 220, easing: 'cubic-bezier(.4, 0, .9, .5)' }).finished.then(() => {
+      sheet.close();
+      sheet.style.transform = '';
+      delete sheet.dataset.leaving;
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const chip = (e.target as HTMLElement).closest<HTMLElement>('[data-sheet]');
+    if (!chip) return;
+    const sheet = document.getElementById(chip.dataset.sheet!) as HTMLDialogElement | null;
+    if (sheet) open(sheet);
+  });
+
+  document.querySelectorAll<HTMLDialogElement>('dialog.sheet').forEach((sheet) => {
+    sheet.addEventListener('cancel', (e) => { e.preventDefault(); dismiss(sheet); });
+    sheet.querySelector('[data-sheet-close]')!.addEventListener('click', () => dismiss(sheet));
+    // A click on the dialog itself, outside its content box, is a click on the backdrop.
+    sheet.addEventListener('click', (e) => {
+      if (e.target !== sheet) return;
+      const r = sheet.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dismiss(sheet);
+    });
+    // On a phone the sheet follows a finger dragging its head down, and goes when let go far
+    // enough or flicked; otherwise it springs back.
+    let from = -1, dy = 0, t0 = 0;
+    sheet.addEventListener('pointerdown', (e) => {
+      const t = e.target as HTMLElement;
+      if (!phone.matches || !t.closest('.sheet-grab, .sheet-head') || t.closest('button, a')) return;
+      from = e.clientY; dy = 0; t0 = performance.now();
+      sheet.setPointerCapture(e.pointerId);
+    });
+    sheet.addEventListener('pointermove', (e) => {
+      if (from < 0) return;
+      dy = Math.max(0, e.clientY - from);
+      sheet.style.transform = `translateY(${dy}px)`;
+    });
+    const release = () => {
+      if (from < 0) return;
+      from = -1;
+      const fast = dy / Math.max(1, performance.now() - t0) > 0.5;
+      if (dy > sheet.offsetHeight * 0.25 || (fast && dy > 24)) dismiss(sheet, `translateY(${dy}px)`);
+      else {
+        if (dy > 0) sheet.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .9, .3, 1)' });
+        sheet.style.transform = '';
+      }
+    };
+    sheet.addEventListener('pointerup', release);
+    sheet.addEventListener('pointercancel', release);
+  });
+</script>
+
+<style>
+  .sheet {
+    width: min(30rem, calc(100vw - 2rem));
+    max-height: min(80dvh, 44rem);
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: var(--surface);
+    color: var(--fg);
+    box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.55);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sheet::backdrop {
+    background: rgb(8 10 14 / 0.45);
+    backdrop-filter: blur(3px);
+  }
+
+  .sheet[open]::backdrop {
+    animation: sheet-dim 0.25s ease-out;
+  }
+
+  @keyframes sheet-dim {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .sheet-grab {
+    display: none;
+  }
+
+  .sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 1.1rem 1.1rem 0.8rem 1.25rem;
+    background: var(--surface);
+  }
+
+  .sheet-icon {
+    display: grid;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tone, var(--accent)) 15%, transparent);
+    color: var(--tone, var(--accent));
+  }
+
+  .sheet-icon :global(svg) {
+    width: 1.4rem;
+    height: 1.4rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .sheet-head h2 {
+    margin: 0;
+    font-size: 1.15rem;
+    letter-spacing: -0.01em;
+    text-transform: none;
+    color: var(--fg);
+  }
+
+  .sheet-sub {
+    margin: 0.1rem 0 0;
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+
+  .sheet-close {
+    display: grid;
+    place-items: center;
+    align-self: start;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .sheet-close svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+  }
+
+  .sheet-body {
+    padding: 0 1.25rem 1.3rem;
+  }
+
+  .sheet-body > :global(:first-child) {
+    margin-top: 0;
+  }
+
+  .sheet-body > :global(:last-child) {
+    margin-bottom: 0;
+  }
+
+  /* Phones, upright or on their side: a sheet from the bottom edge, with a grabber to drag it away. */
+  @media (max-width: 40rem), (max-height: 30rem) {
+    .sheet {
+      width: min(100%, 40rem);
+      max-width: none;
+      max-height: 85dvh;
+      margin: auto auto 0;
+      padding-bottom: env(safe-area-inset-bottom);
+      border-radius: 22px 22px 0 0;
+      border-bottom: 0;
+      touch-action: pan-y;
+    }
+
+    .sheet-grab {
+      display: block;
+      width: 2.5rem;
+      height: 0.3rem;
+      margin: 0.55rem auto 0;
+      border-radius: 3px;
+      background: color-mix(in srgb, var(--fg) 25%, transparent);
+    }
+
+    .sheet-head {
+      padding-top: 0.7rem;
+      touch-action: none;
+    }
+  }
+</style>

@@ -1,4 +1,4 @@
-// Play with friends: the room session, the page script of /playroom/friends/ (Room.astro).
+// Play with friends: the room session, the page script of /friends/ (Room.astro).
 // It has no exports; it wires up that page's markup by element id.
 //
 // A room is a group of up to four people connected for a session: online through the
@@ -7,7 +7,7 @@
 // connected across games: the host picks a game, everyone's page loads it in an iframe, they
 // play, and the host brings everyone back to pick the next one.
 //
-// Every phone runs the chosen game page in the frame (`/playroom/<game>/?room=1`). The host's
+// Every phone runs the chosen game page in the frame (`/<game>/?room=1`). The host's
 // frame runs the real game; guests' frames show its snapshots and send their moves to it. The
 // protocol between this page and a game frame is in room-frame.ts.
 //
@@ -82,7 +82,7 @@ const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((n) => 
 const normaliseCode = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const validCode = (code: string) => /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(code);
 const prettyCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
-const pageBase = `${location.origin}/playroom/friends/`;
+const pageBase = `${location.origin}/friends/`;
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 /**
  * A host's saved room older than this (ms) is not resumed. An online room usually ends sooner,
@@ -329,7 +329,7 @@ function render() {
   }).join('') + (room.people.length < MAX_PEOPLE ? '<li class="person open"><span class="presence">+</span><span class="person-name muted">Room for more</span></li>' : '');
   const count = room.people.length;
   const waitingOn = room.people.filter((p) => !p.ready).map((p) => p.name);
-  // The cards are the Playroom's own (GameCard.astro), rendered once by the page: here they are
+  // The cards are Pocket Arcade's own (GameCard.astro), rendered once by the page: here they are
   // only switched on or off, given a note, and the game a page linked here with comes first.
   const inRoom = room.people.some((p) => p.id === self);
   for (const card of pickerEl.querySelectorAll<HTMLButtonElement>('[data-game]')) {
@@ -545,7 +545,7 @@ function openGame(game: string, restore: Snapshot | null = null) {
     ? `You're hosting${mode === 'online' ? ` room ${prettyCode(code)}` : ''}. If you switch apps, the game waits for you.`
     : `${hostName} is hosting.`;
   frame.title = gameInfo(game)?.name ?? 'Game';
-  frame.src = `/playroom/${game}/?room=1`;
+  frame.src = `/${game}/?room=1`;
 }
 
 /** Leaves the game view on this phone and shows the room again, keeping everyone connected. */
@@ -1178,7 +1178,7 @@ async function checkOffline() {
   if (!('serviceWorker' in navigator) || !('caches' in window)) return;
   el.hidden = false;
   try {
-    const pages = ['/playroom/friends/index.html', ...ROOM_GAMES.map((g) => `/playroom/${g.slug}/index.html`)];
+    const pages = ['/friends/index.html', ...ROOM_GAMES.map((g) => `/${g.slug}/index.html`)];
     const found = await Promise.all(pages.map((p) => caches.match(new URL(p, location.origin).href, { ignoreSearch: true })));
     if (found.every(Boolean)) {
       el.textContent = '✓ Saved on this phone. Nearby rooms work without internet.';

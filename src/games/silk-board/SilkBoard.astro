@@ -101,7 +101,7 @@ import '@fontsource-variable/cinzel';
 
     <header class="topbar">
       <div class="brand glass">
-        <button type="button" class="icon-btn" id="exit" aria-label="Back to the Playroom">
+        <button type="button" class="icon-btn" id="exit" aria-label="Back to Pocket Arcade">
           <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
         <span class="clock" id="clock" hidden></span>
@@ -758,7 +758,7 @@ import '@fontsource-variable/cinzel';
     const game = $('game');
     const panel = $('setup');
     game.classList.toggle('setting-up', mode === 'setup');
-    $('exit').setAttribute('aria-label', mode === 'setup' ? 'Back to the Playroom' : 'Leave the game');
+    $('exit').setAttribute('aria-label', mode === 'setup' ? 'Back to Pocket Arcade' : 'Leave the game');
     if (!reduceMotion) {
       const el = mode === 'setup' ? panel : $('hud');
       enter(el, [{ transform: mode === 'setup' ? 'translateX(-24px)' : 'translateY(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration, easing: SPRING.easing });
@@ -840,9 +840,9 @@ import '@fontsource-variable/cinzel';
     if (run) pump();
   }
 
-  /** From setup, back to the Playroom; from a game, back to setup, after asking if the game is still on. */
+  /** From setup, back to Pocket Arcade; from a game, back to setup, after asking if the game is still on. */
   $('exit').addEventListener('click', () => {
-    if ($('game').classList.contains('setting-up')) { location.href = '/playroom/'; return; }
+    if ($('game').classList.contains('setting-up')) { location.href = '/'; return; }
     if (state && state.phase !== 'over' && !confirm('Leave this game? It will be lost.')) return;
     gameId++;
     busy = false;

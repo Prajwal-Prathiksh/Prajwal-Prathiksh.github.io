@@ -2,9 +2,9 @@
 /**
  * Chowka Bhara on one device: the setup form, the chalk board, the cowrie tray, the deals
  * layer and the race replay, for people sharing a screen with up to three computer players.
- * Online and nearby rooms reuse this page: the lobby (`src/games/chowka-bhara/online-lobby.ts`)
- * loads it in an iframe with `?online=1`, and the script then runs the match as the room's host
- * or mirrors the host as a guest. Rules, computers and deals live in `src/games/chowka-bhara/`;
+ * Play with friends rooms reuse this page: the room (`src/multiplayer/room.ts`) loads it in an
+ * iframe with `?room=1`, and the script then sets up and runs the match as the room's host, or
+ * mirrors the host as a guest (protocol in `src/multiplayer/room-frame.ts`). Rules, computers and deals live in `src/games/chowka-bhara/`;
  * the page owns the match flow and its presentation. The frontmatter only renders static
  * markup: the pawn sprites, the initial 5×5 board and the setup's board previews.
  */
@@ -66,11 +66,11 @@ const COLOURS = [
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
           <span><strong>This device</strong><small>Share one phone, or play the computer</small></span>
         </span>
-        <a class="play-mode" href="/playroom/chowka-bhara/online/#online">
+        <a class="play-mode" href="/playroom/friends/#game=chowka-bhara&online">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3z"/></svg>
           <span><strong>Online</strong><small>Friends on their own phones, anywhere</small></span>
         </a>
-        <a class="play-mode" href="/playroom/chowka-bhara/online/#nearby">
+        <a class="play-mode" href="/playroom/friends/#game=chowka-bhara&nearby">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.2" r="1.3" class="dot"/></svg>
           <span><strong>Nearby</strong><small>Same Wi-Fi or hotspot, no internet</small></span>
         </a>
@@ -415,6 +415,7 @@ const COLOURS = [
   import { rehearseEndgame } from './endgame';
   import { mountTrajectory, type OutlookSample } from './trajectory';
   import { recordResult, renderRecord } from '../../shared/scores';
+  import { inRoom, roomLink, type RoomLink, type RoomPerson } from '../../multiplayer/room-frame';
 
   /** A player at the table, indexed like `state.players`. */
   interface Seated {
@@ -435,7 +436,12 @@ const COLOURS = [
    * the previous one. The lobby keeps the full history and replays it from offset 0, in
    * chunks, to a guest that joins late and to a host tab that reloads.
    */
+  /** A player as rooms see them: `id` is the room person who controls the seat, empty for a computer. */
+  interface RoomSeat { id: string; name: string; colour: string; level: Level | null; style: Style }
+
   interface OnlineSnapshot {
+    /** Who sits where, in player order; guests set up their board from it. */
+    seating: RoomSeat[];
     state: State;
     current: number;
     turn: Turn;
@@ -627,8 +633,12 @@ const COLOURS = [
   const pawnEls: HTMLButtonElement[][] = [];
   /** Pawns in the middle of a hop animation: `"player-pawn"` key to board point. Overrides `layout`. */
   const hopping = new Map<string, [number, number]>();
-  /** The page is embedded by the online lobby (`?online` and inside a frame) and talks to it by `postMessage`. */
-  const onlineMode = new URLSearchParams(location.search).has('online') && window.parent !== window;
+  /** The page runs inside a Play with friends room and talks to it through `roomLinkRef`. */
+  const onlineMode = inRoom;
+  /** The room this page talks to, set up at the end of the script; null outside a room. */
+  let roomLinkRef: RoomLink | null = null;
+  /** The room's people (host first), from its `init`; the host seats them in the setup form. */
+  let roomPeople: RoomPerson[] = [];
   /** This phone runs the room's game; otherwise it mirrors the host's snapshots. */
   let onlineHosting = false;
   /** This phone's id in the room, as used in `onlineOwners`. */
@@ -654,9 +664,8 @@ const COLOURS = [
   const boardChalkEl = document.getElementById('board-chalk')!;
   const boardSquareEl = document.querySelector<HTMLElement>('.board-square')!;
   const floorEl = $('floor');
-  /** Posts a message to the online lobby that embeds this page; the lobby relays it to the room. */
-  const sendOnline = (type: string, data: Record<string, unknown> = {}) =>
-    window.parent.postMessage({ source: 'chowka-game', type, ...data }, location.origin);
+  /** The current seating, as sent to the room and its guests. */
+  const roomSeating = (): RoomSeat[] => seated.map((p, i) => ({ id: onlineOwners[i] ?? '', name: p.name, colour: p.colour, level: p.level, style: p.style }));
 
   /**
    * On the host, posts the match to the lobby for the guests, with only the history positions
@@ -666,7 +675,7 @@ const COLOURS = [
   function onlineSnapshot() {
     if (!onlineMode || !onlineHosting || !onlineReady || onlineEnded || phase === 'setup') return;
     const snapshot: OnlineSnapshot = {
-      state, current, turn, turnStartState, phase, placings, social, pendingOffers, watching, turnStartSocial,
+      seating: roomSeating(), state, current, turn, turnStartState, phase, placings, social, pendingOffers, watching, turnStartSocial,
       status: statusEl.textContent ?? '', last: lastEl.textContent ?? '', thrown: thrownEl.textContent ?? '',
       socialNotice: socialNoticeEl.textContent ?? '', shellsUp, hopping: [...hopping],
       historyOffset: onlineHistorySent,
@@ -674,7 +683,7 @@ const COLOURS = [
       historyLabels: historyDescriptions.slice(onlineHistorySent),
     };
     onlineHistorySent = positions.length;
-    sendOnline('snapshot', { snapshot });
+    roomLinkRef?.send({ type: 'snapshot', snapshot, playing: [...new Set(onlineOwners.filter(Boolean))] });
   }
 
   /** A move can end the game while a caller awaits it, so callers re-read the phase through this after each await. */
@@ -887,8 +896,11 @@ const COLOURS = [
   const computerColourIds = () => COLOURS.filter((c) => seatKinds[c.id] === 'computer').map((c) => c.id);
   /** "You" when one person plays, otherwise "Player n" by position among the people (`i` is 0-based). */
   const defaultHumanName = (i: number, count: number) => count === 1 ? 'You' : `Player ${i + 1}`;
-  /** The name for the person at a colour: what they typed, or the default name. */
+  /** Room mode: the room person seated at each colour, by colour id. */
+  const seatPeople: Record<string, string> = {};
+  /** The name for the person at a colour: in a room, the seated person's; otherwise what was typed, or the default name. */
   const humanName = (colour: string) => {
+    if (onlineMode) return roomPeople.find((p) => p.id === seatPeople[colour])?.name ?? 'Player';
     const people = humanColourIds();
     return humanNames[colour]?.trim() || defaultHumanName(people.indexOf(colour), people.length);
   };
@@ -899,7 +911,24 @@ const COLOURS = [
   const chosenBoard = (f: FormData): BoardSize => f.get('board') === '7' ? 7 : 5;
   /** Boards seat two players opposite each other or four, one per side; there is no three-player layout. */
   const evenTable = (players: number) => players === 2 || players === 4;
-  const setupValid = () => humanColourIds().length >= 1 && evenTable(humanColourIds().length + computerColourIds().length);
+  /** In a room, every person in it sits at exactly one colour. */
+  const roomSeatsValid = () => {
+    const ids = humanColourIds().map((c) => seatPeople[c]);
+    return ids.length === roomPeople.length && roomPeople.every((p) => ids.includes(p.id));
+  };
+  const setupValid = () => humanColourIds().length >= 1 && evenTable(humanColourIds().length + computerColourIds().length)
+    && (!onlineMode || roomSeatsValid());
+
+  /**
+   * Room mode: seats the room's people on the first colours, in room order, and fills the table
+   * to two or four: a computer for the fourth seat when three people play, empty seats otherwise.
+   */
+  function seatRoomPeople() {
+    COLOURS.forEach((c, i) => {
+      if (i < roomPeople.length) { seatKinds[c.id] = 'human'; seatPeople[c.id] = roomPeople[i].id; }
+      else seatKinds[c.id] = roomPeople.length === 3 ? 'computer' : 'off';
+    });
+  }
 
   const pawnIcon = (id: string) => `<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#pawn-${id}"/></svg>`;
   const KIND_ICONS: Record<SeatKind, string> = {
@@ -916,6 +945,10 @@ const COLOURS = [
   /** A seat tile's controls for its kind: a name field, difficulty and personality, or an empty label. */
   function seatBody(c: (typeof COLOURS)[number]) {
     const kind = seatKinds[c.id];
+    if (kind === 'human' && onlineMode) {
+      return `<select class="seat-style" name="person-${c.id}" aria-label="${c.name}: who sits here">${roomPeople.map((p) =>
+        `<option value="${escapeHtml(p.id)}"${p.id === seatPeople[c.id] ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>`;
+    }
     if (kind === 'human') {
       return `<input class="seat-name" type="text" name="human-name-${c.id}" aria-label="${c.name} player's name" autocomplete="off" maxlength="24" value="${escapeHtml(humanName(c.id))}" />`;
     }
@@ -958,7 +991,8 @@ const COLOURS = [
     const total = people + computerColourIds().length;
     const pill = $('player-count');
     const valid = setupValid();
-    pill.textContent = !people ? 'Add a person' : valid ? `${total} players` : `${total} player${total === 1 ? '' : 's'} · need 2 or 4`;
+    pill.textContent = !people ? 'Add a person' : valid ? `${total} players`
+      : onlineMode && evenTable(total) ? 'Seat everyone in the room once' : `${total} player${total === 1 ? '' : 's'} · need 2 or 4`;
     pill.classList.toggle('warn', !valid);
     startButtonEl.disabled = !valid;
     $('style-guide').hidden = computerColourIds().length === 0;
@@ -1835,7 +1869,7 @@ const COLOURS = [
     if (onlinePaused) return;
     if (onlineMode && !onlineHosting) {
       if (current !== onlineSeat || phase !== 'act' || historyIndex !== null || onlineEnded) return;
-      sendOnline('command', { command: action.kind === 'move'
+      roomLinkRef?.send({ type: 'command', command: action.kind === 'move'
         ? { type: 'move', move: action.move } : { type: action.kind } });
       return;
     }
@@ -1926,7 +1960,7 @@ const COLOURS = [
     closeDealMenu();
     if (!option) return;
     if (onlineMode && !onlineHosting) {
-      sendOnline('command', { command: option.offer
+      roomLinkRef?.send({ type: 'command', command: option.offer
         ? { type: 'offer', kind: option.offer.kind, other: option.offer.to }
         : { type: 'leave-deal', id: option.leave!.id } });
       return;
@@ -1946,7 +1980,7 @@ const COLOURS = [
    */
   function answerOffer(accept: boolean, fromRemote = false) {
     if (phase !== 'act' || (!fromRemote && historyIndex !== null) || seated[current].level !== null || (onlineMode && current !== onlineSeat && !fromRemote)) return;
-    if (onlineMode && !onlineHosting) { sendOnline('command', { command: { type: 'answer-truce', accept } }); return; }
+    if (onlineMode && !onlineHosting) { roomLinkRef?.send({ type: 'command', command: { type: 'answer-truce', accept } }); return; }
     const index = pendingOffers.findIndex((o) => o.to === current && stillValid(social, state, o, activePlayers()));
     if (index < 0) return;
     const [offer] = pendingOffers.splice(index, 1);
@@ -2088,6 +2122,7 @@ const COLOURS = [
         ? `You win! ${allIn}`
         : `${who.name} wins${human ? `! ${allIn}` : '.'}`;
       if (soloHuman() && !onlineMode && !rehearsed) recordResult(recordKey(), human ? 'win' : 'loss');
+      if (onlineHosting) roomLinkRef?.send({ type: 'result', winners: human && onlineOwners[player] ? [onlineOwners[player]] : [] });
       // Play on for the other places if someone is left to watch or play.
       const humansLeft = left.some((i) => seated[i].level === null);
       watchEl.hidden = !(left.length >= 2 && (human || humansLeft));
@@ -2299,6 +2334,10 @@ const COLOURS = [
    * (and the replay trail) over. Malformed snapshots are ignored.
    */
   function applyOnlineSnapshot(snapshot: OnlineSnapshot) {
+    if (!onlineHosting && !onlineEnded && Array.isArray(snapshot?.seating) && snapshot.state?.size) {
+      if (!onlineReady) startOnlineGame(snapshot.seating, snapshot.state.size, null, snapshot.state.entry);
+      else updateOnlinePlayers(snapshot.seating);
+    }
     if (!onlineReady || onlineHosting || onlineEnded || !snapshot || !Array.isArray(snapshot.state?.players)
       || snapshot.state.players.length !== seated.length || !Number.isInteger(snapshot.current)
       || snapshot.current < 0 || snapshot.current >= seated.length || !Array.isArray(snapshot.historyStates)
@@ -2446,12 +2485,17 @@ const COLOURS = [
     const colour = name.slice(name.lastIndexOf('-') + 1);
     if (name.startsWith('kind-')) {
       seatKinds[colour] = input.value as SeatKind;
+      if (onlineMode && input.value === 'human') {
+        const seatedIds = humanColourIds().filter((c) => c !== colour).map((c) => seatPeople[c]);
+        seatPeople[colour] = (roomPeople.find((p) => !seatedIds.includes(p.id)) ?? roomPeople[0]).id;
+      }
       renderSeatGrid();
       // Keep keyboard focus on the switch that was just used.
       seatGridEl.querySelector<HTMLInputElement>(`input[name="${name}"][value="${input.value}"]`)?.focus();
       previewSetup();
     } else if (name.startsWith('level-')) { seatLevels[colour] = input.value as Level; previewSetup(); }
     else if (name.startsWith('style-')) { seatStyles[colour] = input.value as Style; previewSetup(); }
+    else if (name.startsWith('person-')) { seatPeople[colour] = input.value; previewSetup(); }
     else if (name === 'entry' || name === 'board') previewSetup();
     else if (name.startsWith('human-name-')) {
       if (!input.value.trim()) { delete humanNames[colour]; input.value = humanName(colour); }
@@ -2464,7 +2508,13 @@ const COLOURS = [
   });
   setupEl.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (setupValid()) startGame();
+    if (!setupValid()) return;
+    if (!onlineMode) { startGame(); return; }
+    // A room's match: the same players as `buildSeated`, each person tagged with who controls it.
+    const f = new FormData(setupEl);
+    const people = humanColourIds().map((c) => ({ id: seatPeople[c], colour: c }));
+    const seats: RoomSeat[] = buildSeated().map((p, i) => ({ ...p, id: i < people.length ? people[i].id : '' }));
+    startOnlineGame(seats, chosenBoard(f), null, f.get('entry') as EntryMode);
   });
   $('newgame').addEventListener('click', showSetup);
   trajectoryOpenEl.addEventListener('click', openTrajectory);
@@ -2525,37 +2575,61 @@ const COLOURS = [
       if (name === 'menu') openDealMenu();
     };
   }
-  showSetup();
-  // Online mode: the page reports its height so the lobby's frame fits it,
-  // says 'ready', and then takes the lobby's messages: 'init' once, to set up
-  // the match; 'snapshot' (guests); 'command' from a guest (host); 'pause',
-  // 'resume' and 'players' as people drop out and return; and 'end'.
-  if (onlineMode) {
-    document.documentElement.dataset.onlineGame = 'true';
-    new ResizeObserver(() => sendOnline('height', { height: document.body.scrollHeight + 8 }))
-      .observe(document.body);
-    window.addEventListener('message', (event) => {
-      if (event.origin !== location.origin || event.source !== window.parent || event.data?.source !== 'chowka-online') return;
-      if (event.data.type === 'init' && !onlineReady && Array.isArray(event.data.players)) {
-        onlineHosting = event.data.hosting === true;
-        onlineSelf = String(event.data.self);
-        const entry: EntryMode = event.data.entry === 'all' || event.data.entry === 'each' ? event.data.entry : 'home';
-        startOnlineGame(event.data.players, event.data.board === 7 ? 7 : 5, event.data.restore ?? null, entry);
-      } else if (event.data.type === 'snapshot') applyOnlineSnapshot(event.data.snapshot);
-      else if (event.data.type === 'pause') pauseOnline();
-      else if (event.data.type === 'resume') resumeOnline();
-      else if (event.data.type === 'players' && Array.isArray(event.data.players)) updateOnlinePlayers(event.data.players);
-      else if (event.data.type === 'command' && typeof event.data.from === 'string') onlineCommand(event.data.from, event.data.command);
-      else if (event.data.type === 'end') {
-        onlineEnded = true;
-        gameId++;
-        phase = 'over';
-        statusEl.textContent = 'The online match has ended.';
-        render();
+  /**
+   * Room mode: hands the seats of person `id` to hard computers (they left for good), or to
+   * person `to` (they are back on another device). The next snapshot tells the guests.
+   */
+  function reassignSeats(id: string, to: string | null) {
+    if (!onlineHosting || !onlineReady) return;
+    onlineOwners.forEach((owner, i) => {
+      if (owner !== id) return;
+      onlineOwners[i] = to ?? '';
+      if (to === null) {
+        seated[i].level = 'hard';
+        seated[i].style = 'balanced';
+        seated[i].name = `${seated[i].colourName} computer`;
       }
     });
-    sendOnline('ready');
+    render();
+    if (!onlinePaused && phase === 'act' && seated[current].level !== null) next();
   }
+
+  showSetup();
+  // Room mode: the room sends `init` once. The host's page then shows the setup form with the
+  // room's people to seat (or resumes a saved match); a guest's page waits for the host's first
+  // snapshot, which carries the seating. Then: 'snapshot' (guests), 'command' from a guest
+  // (host), 'pause' and 'resume' while a player is away, 'replace' and 'reseat' (host) when
+  // one leaves or comes back on another device, and 'end'.
+  roomLinkRef = roomLink({
+    init(message) {
+      onlineHosting = message.hosting;
+      onlineSelf = message.self;
+      roomPeople = message.people;
+      const restore = message.restore as OnlineSnapshot | null;
+      if (onlineHosting && restore?.seating) {
+        startOnlineGame(restore.seating, restore.state.size, restore, restore.state.entry);
+      } else if (onlineHosting) {
+        seatRoomPeople();
+        showSetup();
+      } else {
+        setupEl.hidden = true;
+        statusEl.textContent = `Waiting for ${roomPeople[0]?.name ?? 'the host'} to set up the game…`;
+      }
+    },
+    snapshot(message) { applyOnlineSnapshot(message.snapshot as OnlineSnapshot); },
+    command(message) { onlineCommand(message.from, message.command as Record<string, unknown>); },
+    pause() { pauseOnline(); },
+    resume() { resumeOnline(); },
+    replace(message) { reassignSeats(message.id, null); },
+    reseat(message) { reassignSeats(message.from, message.to); },
+    end() {
+      onlineEnded = true;
+      gameId++;
+      phase = 'over';
+      statusEl.textContent = 'The game has ended.';
+      render();
+    },
+  });
 </script>
 
 <style>
@@ -3826,16 +3900,17 @@ const COLOURS = [
 </style>
 
 <style is:global>
-  html[data-online-game] .site-header,
-  html[data-online-game] .site-footer,
-  html[data-online-game] main > .back,
-  html[data-online-game] main > h1,
-  html[data-online-game] main > .intro,
-  html[data-online-game] main > details,
-  html[data-online-game] main > .note,
-  html[data-online-game] main > .stats { display: none !important; }
-  html[data-online-game] main.wrap { max-width: 90rem; padding-top: 1rem; }
-  html[data-online-game] .board { transform-origin: 50% 50%; }
+  html[data-room] .play-modes,
+  html[data-room] .site-header,
+  html[data-room] .site-footer,
+  html[data-room] main > .back,
+  html[data-room] main > h1,
+  html[data-room] main > .intro,
+  html[data-room] main > details,
+  html[data-room] main > .note,
+  html[data-room] main > .stats { display: none !important; }
+  html[data-room] main.wrap { max-width: 90rem; padding-top: 1rem; }
+  html[data-room] .board { transform-origin: 50% 50%; }
 </style>
 
 <style is:global>
@@ -3865,7 +3940,7 @@ const COLOURS = [
 
   .trajectory[open] { animation: tj-rise 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
 
-  html[data-online-game] .trajectory[open] {
+  html[data-room] .trajectory[open] {
     position: static;
     margin: 1rem auto 0;
     max-height: none;

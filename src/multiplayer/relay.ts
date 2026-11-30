@@ -1,6 +1,6 @@
-// The online link for Chowka Bhara rooms: one WebSocket from this page to the
-// room relay (worker/chowka-signal.ts). Used by the session layer in
-// src/games/chowka-bhara/online-lobby.ts.
+// The online link for Play with friends rooms: one WebSocket from this page to the
+// room relay (worker/chowka-signal.ts). Used by the room session in
+// src/multiplayer/room.ts.
 //
 // Phones freeze background tabs, and Safari drops their sockets within seconds
 // of switching apps, so a lost socket is routine rather than an exit. The link

@@ -1,6 +1,7 @@
 ---
 // Ali Guli Mane page: the match setup form, the wooden board with cowrie shells, and the client
-// script that runs a match of rounds against the computer or between two people on one device.
+// script that runs a match of rounds against the computer, between two people on one device, or
+// between two phones in a Play with friends room (`?room=1`, see src/multiplayer/room-frame.ts).
 // Rules and the computer player live in src/games/ali-guli-mane/game.ts.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
@@ -8,7 +9,8 @@ import CowrieSprite from '../../components/CowrieSprite.astro';
 
 // DOM order puts the computer's plank first. Along each plank the holes run
 // left to right in landscape (13..7 on top, 0..6 below) and top to bottom
-// when the board stands upright on narrow screens.
+// when the board stands upright on narrow screens. In a room the script turns
+// the board round for the player of row 1.
 const planks = [
   { player: 1, holes: [13, 12, 11, 10, 9, 8, 7] },
   { player: 0, holes: [0, 1, 2, 3, 4, 5, 6] },
@@ -47,7 +49,15 @@ const planks = [
       </div>
       <p class="hint muted">Any hole that reaches four shells while you sow goes straight to you, on either side of the board.</p>
     </fieldset>
-    <fieldset>
+    <fieldset id="room-first" hidden>
+      <legend>Who moves first?</legend>
+      <div class="chips">
+        <label class="chip"><input type="radio" name="first" value="0" checked /><span data-person="0"></span></label>
+        <label class="chip"><input type="radio" name="first" value="1" /><span data-person="1"></span></label>
+      </div>
+      <p class="hint muted">After that, the players take turns going first each round.</p>
+    </fieldset>
+    <fieldset id="opponent">
       <legend>Opponent</legend>
       <div class="chips">
         <label class="chip"><input type="radio" name="level" value="easy" checked />Easy</label>
@@ -152,9 +162,14 @@ const planks = [
 
 <script>
   // Match flow on the page, in this order: drawing shells and the board, animating a move's
-  // events, turns and round ends, then setup and controls. `state` is the rules' position and
-  // `shown` is what the board displays, which lags behind while a move animates. Every
-  // asynchronous step checks `gameId` so a new round or match cancels whatever was in flight.
+  // events, turns and round ends, setup and controls, then Play with friends. `state` is the
+  // rules' position and `shown` is what the board displays, which lags behind while a move
+  // animates. Every asynchronous step checks `gameId` so a new round or match cancels whatever
+  // was in flight.
+  //
+  // In a room the host's frame runs the match exactly as on one device, with a person (or, after
+  // someone leaves, the computer) in each seat, and publishes a snapshot at every step. Guests
+  // replay each move's sowing from the snapshot taken before it, and send their taps to the host.
   import {
     canPlayRound,
     computerMove,
@@ -171,6 +186,7 @@ const planks = [
     type State,
   } from './game';
   import { recordResult, renderRecord } from '../../shared/scores';
+  import { inRoom, roomLink, type RoomPerson } from '../../multiplayer/room-frame';
 
   const YOU: Player = 0;
   const COMPUTER: Player = 1;
@@ -190,7 +206,9 @@ const planks = [
   const lastEl = $('last');
   const skipEl = $<HTMLButtonElement>('skip');
   const nextEl = $<HTMLButtonElement>('next');
+  const newMatchEl = $<HTMLButtonElement>('newmatch');
   const statsEl = $('stats');
+  const tableEl = document.querySelector<HTMLElement>('.table')!;
   const holeEls = new Map(
     [...document.querySelectorAll<HTMLButtonElement>('.hole')].map((el) => [Number(el.dataset.hole), el]),
   );
@@ -198,7 +216,7 @@ const planks = [
 
   let cfg: Config = { perHole: 5, direction: 1, fourRule: false };
   let level: 'easy' | 'hard' | 'pvp' = 'easy';
-  /** Whose turn it is while a person is to move. */
+  /** Whose turn it is: the person to move, or the computer while it thinks or sows. */
   let current: Player = YOU;
   let state: State = newRound(5);
   /** What the board currently shows, which lags behind `state` while a move animates. */
@@ -213,6 +231,60 @@ const planks = [
   let active: number | null = null;
   /** The hole that just received a shell, whose top shell is drawn arriving. */
   let freshHole: number | null = null;
+
+  // ---- Play with friends: state (the protocol is in src/multiplayer/room-frame.ts) ----
+
+  /**
+   * Room mode: who sits at each row, indexed by Player (0 owns holes 0-6 and moves first in a
+   * match's first round), by room person id and name; an empty id is the computer, after a
+   * player left for good. Null outside a room, and on the host until the match starts.
+   */
+  let seats: RoomPerson[] | null = null;
+  let hosting = false;
+  /** This phone's room person id. */
+  let self = '';
+  /** The room's people as `init` gave them, host first; the host seats two of them. */
+  let roomPeople: RoomPerson[] = [];
+  /** A player is away: no moves are taken until the room resumes. */
+  let paused = false;
+  /** The `gameId` whose computer move waits for the room to resume; -1 when none does. */
+  let held = -1;
+  /** Counts matches, so a guest can tell a new match from round 1 of the same one. */
+  let matchNo = 0;
+  /** Counts moves played; guests animate a move only once, however often its snapshot arrives. */
+  let moveSeq = 0;
+  /** Host: the move being sown from `state`, published so guests can replay it; null between moves. */
+  let moving: { player: Player; hole: number } | null = null;
+  /** The row this phone shows nearest to it; set by `orient`. */
+  let facing: Player = 0;
+
+  /**
+   * The match as the host publishes it after every step. `state` is the position before `move`
+   * when a move is being sown, so a guest can replay its events; `seq` numbers that move.
+   */
+  type Snapshot = {
+    seats: RoomPerson[];
+    cfg: Config;
+    match: number;
+    round: number;
+    state: State;
+    phase: 'human' | 'busy' | 'round-over' | 'match-over';
+    current: Player;
+    move: { player: Player; hole: number } | null;
+    seq: number;
+  };
+
+  /** Host: sends the match to the guests' frames. Does nothing outside a room or before the match starts. */
+  const publish = () => {
+    if (!seats || !hosting || phase === 'setup') return;
+    const snapshot: Snapshot = { seats, cfg, match: matchNo, round, state, phase, current, move: moving, seq: moveSeq };
+    room?.send({ type: 'snapshot', snapshot, playing: seats.map((p) => p.id).filter(Boolean) });
+  };
+
+  /** Whether this phone's person sits at `p`. */
+  const mine = (p: Player) => Boolean(seats && seats[p].id === self);
+
+  // ---- Shells and board ----
 
   /** Stable pseudo-random numbers in [0, 1), so a hole's shells don't jump around on every redraw. */
   const noise = (a: number, b: number) => {
@@ -253,16 +325,32 @@ const planks = [
     return html;
   };
 
+  /**
+   * Turns the board so this phone's row is nearest to it: row 1's player sees it from the far
+   * side, rotated half a turn. Each plank's holes are reversed here; the CSS for
+   * `.table[data-view="1"]` swaps the planks, trays and labels.
+   */
+  const orient = () => {
+    const view: Player = mine(1) ? 1 : 0;
+    if (view === facing) return;
+    facing = view;
+    tableEl.dataset.view = String(view);
+    document.querySelectorAll<HTMLElement>('.plank').forEach((plank) => plank.append(...[...plank.children].reverse()));
+  };
+
   const render = () => {
-    const mine = phase === 'human' ? new Set(legalMoves(shown, current)) : new Set<number>();
+    // In a room only the seat's own person may tap, and nobody while the room is paused.
+    const canTap = phase === 'human' && (!seats || (mine(current) && !paused));
+    const playable = canTap ? new Set(legalMoves(shown, current)) : new Set<number>();
+    orient();
     holeEls.forEach((el, h) => {
       const n = shown.pits[h];
       el.querySelector('.shells')!.innerHTML = shown.closed[h] ? '' : drawHole(h, n, freshHole === h);
       el.querySelector('.n')!.textContent = shown.closed[h] ? '' : String(n);
       el.classList.toggle('closed', shown.closed[h]);
       el.classList.toggle('active', active === h);
-      el.classList.toggle('playable', mine.has(h));
-      el.disabled = !mine.has(h);
+      el.classList.toggle('playable', playable.has(h));
+      el.disabled = !playable.has(h);
       const whose = possessive(owner(h));
       const pos = holesOf(owner(h)).indexOf(h) + 1;
       el.setAttribute(
@@ -277,16 +365,26 @@ const planks = [
     document.querySelectorAll<HTMLElement>('.plank').forEach((el) => {
       el.classList.toggle('to-move', phase === 'human' && Number(el.dataset.player) === current);
     });
-    renderRecord(statsEl, pvp() ? null : `ali-guli-mane-${level}`);
+    document.querySelectorAll<HTMLElement>('[data-name]').forEach((el) => {
+      el.textContent = who(Number(el.dataset.name) as Player);
+    });
+    renderRecord(statsEl, inRoom || pvp() ? null : `ali-guli-mane-${level}`);
   };
 
   const wait = (ms: number) =>
     skipping ? Promise.resolve() : new Promise<void>((r) => setTimeout(r, ms * Number(speedEl.value)));
 
   const pvp = () => level === 'pvp';
-  const who = (p: Player) => (pvp() ? ['Player 1', 'Player 2'] : ['You', 'Computer'])[p];
-  const possessive = (p: Player) => (pvp() ? `${who(p)}'s` : p === YOU ? 'Your' : "Computer's");
-  const ai = () => computerMove(state, COMPUTER, cfg, level === 'hard' ? 'hard' : 'easy');
+  /** A player's name as this phone shows it: "You" for its own seat in a room. */
+  const who = (p: Player) => {
+    if (inRoom) return !seats ? ['Player 1', 'Player 2'][p] : mine(p) ? 'You' : seats[p].name || 'Computer';
+    return (pvp() ? ['Player 1', 'Player 2'] : ['You', 'Computer'])[p];
+  };
+  const possessive = (p: Player) => (inRoom || pvp() ? (who(p) === 'You' ? 'Your' : `${who(p)}'s`) : p === YOU ? 'Your' : "Computer's");
+  /** Whether a person plays `p`; otherwise the computer does. */
+  const isPerson = (p: Player) => (seats ? seats[p].id !== '' : pvp() || p === YOU);
+  /** The computer's hole for `p`; a seat it takes over in a room gets its strongest level. */
+  const ai = (p: Player) => computerMove(state, p, cfg, seats || level === 'hard' ? 'hard' : 'easy');
 
   /** Replays a move's events on the board, one shell at a time; stops if `id` is no longer the current game. */
   async function animate(events: Event[], player: Player, id: number) {
@@ -309,8 +407,9 @@ const planks = [
       } else if (ev.type === 'four') {
         board.pits[ev.hole] = 0;
         board.captured[ev.player] += 4;
-        lastEl.textContent =
-          !pvp() && ev.player === YOU ? 'You take a hole of four.' : `${pvp() ? who(ev.player) : 'The computer'} takes a hole of four.`;
+        lastEl.textContent = inRoom
+          ? who(ev.player) === 'You' ? 'You take a hole of four.' : `${who(ev.player)} takes a hole of four.`
+          : !pvp() && ev.player === YOU ? 'You take a hole of four.' : `${pvp() ? who(ev.player) : 'The computer'} takes a hole of four.`;
         flash(ev.hole, 'taken');
       } else if (ev.type === 'capture') {
         ev.holes.forEach((h) => {
@@ -340,75 +439,130 @@ const planks = [
     el.addEventListener('animationend', () => el.classList.remove(cls), { once: true });
   };
 
-  /** Plays and animates one move, then ends the round or hands over to the next player, scheduling the computer's move when it is next. */
-  async function turn(player: Player, hole: number) {
+  // ---- Turns and rounds (on one device, or the host's frame in a room) ----
+
+  /**
+   * Plays and animates one move, then ends the round or hands over to the next player, scheduling
+   * the computer's move when it is next. `again` replays the move a restored room snapshot was
+   * sowing, under the same move number, so guests that already saw it don't animate it twice.
+   */
+  async function turn(player: Player, hole: number, again = false) {
     const id = gameId;
     phase = 'busy';
+    current = player;
     skipping = false;
     skipEl.hidden = false;
+    moving = { player, hole };
+    if (!again) moveSeq++;
+    publish();
     const events: Event[] = [];
     const next = play(state, player, hole, cfg, events);
     await animate(events, player, id);
     if (id !== gameId) return;
     state = next;
     shown = next;
+    moving = null;
     skipEl.hidden = true;
 
     if (roundOver(state)) return endRound();
     const nextPlayer = (1 - player) as Player;
-    if (pvp() || nextPlayer === YOU) return humanTurn(nextPlayer);
-    statusEl.textContent = 'Computer is thinking…';
-    render();
-    await wait(DELAY.think);
-    if (id !== gameId) return;
-    turn(COMPUTER, ai());
+    if (isPerson(nextPlayer)) return humanTurn(nextPlayer);
+    computerToMove(nextPlayer, 'Computer is thinking…', wait(DELAY.think));
   }
+
+  /** Shows `text` while the computer waits for `pause`, then plays for `p`, unless a new round or match starts first. */
+  const computerToMove = (p: Player, text: string, pause: Promise<void>) => {
+    const id = gameId;
+    phase = 'busy';
+    current = p;
+    statusEl.textContent = text;
+    render();
+    publish();
+    pause.then(() => id === gameId && computerTurn(p));
+  };
+
+  /** The computer plays for `p` now, or, while the room is paused, as soon as it resumes. */
+  const computerTurn = (p: Player) => {
+    if (paused) {
+      held = gameId;
+      return;
+    }
+    turn(p, ai(p));
+  };
 
   const humanTurn = (p: Player) => {
     phase = 'human';
     current = p;
-    statusEl.textContent = pvp() ? `${who(p)}'s turn. Tap one of your holes.` : 'Your turn. Tap one of your holes.';
+    statusEl.textContent = inRoom
+      ? mine(p) ? 'Your turn. Tap one of your holes.' : `${who(p)}'s turn.`
+      : pvp() ? `${who(p)}'s turn. Tap one of your holes.` : 'Your turn. Tap one of your holes.';
     render();
+    publish();
   };
 
   /**
-   * Scores the round. The match ends when a player cannot fill a single hole for the next round;
-   * a match against the computer is then added to the level's record in localStorage.
+   * Scores the round from `state`. The match ends when a player cannot fill a single hole for
+   * the next round; a match against the computer is then added to the level's record in
+   * localStorage, and a room match's winner is reported to the room unless `report` is false
+   * (a restored or replayed ending). Guests run this too, to show a round's end.
    */
-  const endRound = () => {
+  const endRound = (report = true) => {
     const totals = finishRound(state);
     shown = { pits: Array(14).fill(0), closed: state.closed, captured: totals };
     const [you, cpu] = totals;
     const winner: Player = you > cpu ? 0 : 1;
+    const wins = (p: Player, what: string) => (who(p) === 'You' ? `You win ${what}` : `${who(p)} wins ${what}`);
     const result =
       you === cpu
         ? 'The round is tied'
-        : pvp()
-          ? `${who(winner)} wins the round`
-          : winner === YOU
-            ? 'You win the round'
-            : 'The computer wins the round';
+        : inRoom
+          ? wins(winner, 'the round')
+          : pvp()
+            ? `${who(winner)} wins the round`
+            : winner === YOU
+              ? 'You win the round'
+              : 'The computer wins the round';
+    // In a room each phone reads the score from its own side.
+    const score = facing === 1 ? `${cpu} to ${you}` : `${you} to ${cpu}`;
     lastEl.textContent = `Shells left in each row go to that row's owner.`;
 
     if (!canPlayRound(cfg.perHole, cpu) || !canPlayRound(cfg.perHole, you)) {
       phase = 'match-over';
       const youWon = canPlayRound(cfg.perHole, you);
-      const verdict = pvp()
-        ? `${who(youWon ? 0 : 1)} wins the match!`
-        : youWon
-          ? 'You win the match!'
-          : 'The computer wins the match.';
-      statusEl.textContent = `${result}, ${you} to ${cpu}. ${verdict}`;
-      if (!pvp()) recordResult(`ali-guli-mane-${level}`, youWon ? 'win' : 'loss');
-      nextEl.hidden = false;
+      const verdict = inRoom
+        ? `${wins(youWon ? 0 : 1, 'the match')}!`
+        : pvp()
+          ? `${who(youWon ? 0 : 1)} wins the match!`
+          : youWon
+            ? 'You win the match!'
+            : 'The computer wins the match.';
+      statusEl.textContent = `${result}, ${score}. ${verdict}`;
+      if (!inRoom && !pvp()) recordResult(`ali-guli-mane-${level}`, youWon ? 'win' : 'loss');
+      if (seats && hosting && report) {
+        const id = seats[youWon ? 0 : 1].id;
+        room?.send({ type: 'result', winners: id ? [id] : [] });
+      }
       nextEl.textContent = 'Play again';
     } else {
       phase = 'round-over';
-      statusEl.textContent = `${result}, ${you} to ${cpu}.`;
-      nextEl.hidden = false;
+      statusEl.textContent = `${result}, ${score}.`;
       nextEl.textContent = 'Next round';
     }
+    nextEl.hidden = inRoom && !hosting;
     render();
+    publish();
+  };
+
+  /** Says which holes are closed this round, from a round's opening position in `state`. */
+  const closedNote = () => {
+    const closed = (p: Player) => holesOf(p).filter((h) => state.closed[h]).length;
+    const notes = [];
+    const whoseHoles = (p: Player) => (inRoom || pvp() ? (who(p) === 'You' ? 'your' : `${who(p)}'s`) : p === YOU ? 'your' : "the computer's");
+    for (const p of [YOU, COMPUTER]) {
+      const n = closed(p);
+      if (n) notes.push(`${n} of ${whoseHoles(p)} holes ${n === 1 ? 'is' : 'are'} closed`);
+    }
+    lastEl.textContent = notes.length ? `${notes.join(', ')} this round.` : '';
   };
 
   /** Starts a round from each player's totals (a full board without them); the first move alternates between players by round. */
@@ -419,25 +573,14 @@ const planks = [
     roundEl.textContent = `Round ${round}`;
     nextEl.hidden = true;
     skipEl.hidden = true;
-    const closed = (p: Player) => holesOf(p).filter((h) => state.closed[h]).length;
-    const notes = [];
-    const whoseHoles = (p: Player) => (pvp() ? `${who(p)}'s` : p === YOU ? 'your' : "the computer's");
-    for (const p of [YOU, COMPUTER]) {
-      const n = closed(p);
-      if (n) notes.push(`${n} of ${whoseHoles(p)} holes ${n === 1 ? 'is' : 'are'} closed`);
-    }
-    lastEl.textContent = notes.length ? `${notes.join(', ')} this round.` : '';
+    closedNote();
     // Players take turns going first.
-    if (round % 2 === 1) humanTurn(0);
-    else if (pvp()) humanTurn(1);
-    else {
-      phase = 'busy';
-      statusEl.textContent = 'The computer goes first this round.';
-      render();
-      const id = gameId;
-      setTimeout(() => id === gameId && turn(COMPUTER, ai()), DELAY.think * 1.5 * Number(speedEl.value));
-    }
+    const first: Player = round % 2 === 1 ? 0 : 1;
+    if (isPerson(first)) humanTurn(first);
+    else computerToMove(first, 'The computer goes first this round.', new Promise((r) => setTimeout(r, DELAY.think * 1.5 * Number(speedEl.value))));
   };
+
+  // ---- Setup and controls ----
 
   const readSetup = () => {
     const f = new FormData(setupEl);
@@ -447,9 +590,19 @@ const planks = [
       fourRule: f.get('fourRule') === 'on',
     };
     level = f.get('level') as typeof level;
-    document.querySelectorAll<HTMLElement>('[data-name]').forEach((el) => {
-      el.textContent = who(Number(el.dataset.name) as Player);
-    });
+  };
+
+  /** Hides the setup form and shows the match bar with the rules in play. */
+  const showMatchbar = () => {
+    setupEl.hidden = true;
+    matchbarEl.hidden = false;
+    newMatchEl.hidden = inRoom;
+    summaryEl.textContent = [
+      `${cfg.perHole} per hole`,
+      cfg.direction === 1 ? 'anticlockwise' : 'clockwise',
+      cfg.fourRule ? 'four-shell rule on' : 'four-shell rule off',
+      ...(inRoom ? [] : [{ easy: 'Easy', hard: 'Hard', pvp: '2 players' }[level]]),
+    ].join(' · ');
   };
 
   const showSetup = () => {
@@ -478,33 +631,192 @@ const planks = [
   setupEl.addEventListener('submit', (e) => {
     e.preventDefault();
     readSetup();
-    setupEl.hidden = true;
-    matchbarEl.hidden = false;
-    summaryEl.textContent = [
-      `${cfg.perHole} per hole`,
-      cfg.direction === 1 ? 'anticlockwise' : 'clockwise',
-      cfg.fourRule ? 'four-shell rule on' : 'four-shell rule off',
-      { easy: 'Easy', hard: 'Hard', pvp: '2 players' }[level],
-    ].join(' · ');
+    if (inRoom) {
+      // The person who moves first takes row 0, which starts a match's first round.
+      const first = Number(new FormData(setupEl).get('first'));
+      seats = [roomPeople[first], roomPeople[1 - first]];
+      matchNo++;
+    }
+    showMatchbar();
     round = 1;
     startRound();
   });
 
   holeEls.forEach((el, h) =>
     el.addEventListener('click', () => {
-      if (phase === 'human' && legalMoves(state, current).includes(h)) turn(current, h);
+      if (phase !== 'human' || !legalMoves(state, current).includes(h)) return;
+      if (seats && (!mine(current) || paused)) return;
+      if (inRoom && !hosting) {
+        // The host's frame plays the move; hold further taps until its snapshot arrives.
+        room?.send({ type: 'command', command: { type: 'play', hole: h } });
+        phase = 'busy';
+        render();
+      } else turn(current, h);
     }),
   );
 
   skipEl.addEventListener('click', () => (skipping = true));
   nextEl.addEventListener('click', () => {
-    if (phase === 'match-over') return showSetup();
+    if (inRoom && !hosting) return;
+    if (phase === 'match-over') {
+      if (!seats) return showSetup();
+      // A room's "Play again" swaps the rows, so the other person moves first.
+      seats = [seats[1], seats[0]];
+      matchNo++;
+      round = 1;
+      return startRound();
+    }
     round++;
     startRound(shown.captured);
   });
-  $('newmatch').addEventListener('click', showSetup);
+  newMatchEl.addEventListener('click', showSetup);
 
-  showSetup();
+  // ---- Play with friends: guests follow the host's snapshots ----
+
+  /** Snapshots waiting while an earlier move is still being sown on this phone. */
+  const inbox: Snapshot[] = [];
+  let following = false;
+  /** The last move number this guest has shown. */
+  let seenSeq = -1;
+
+  /** Guest: shows one snapshot, sowing its move first when it carries one this phone has not shown. */
+  async function follow(s: Snapshot) {
+    const fresh = s.match !== matchNo || s.round !== round;
+    ({ seats, cfg, round } = s);
+    matchNo = s.match;
+    showMatchbar();
+    roundEl.textContent = `Round ${round}`;
+    nextEl.hidden = true;
+    if (fresh) {
+      gameId++;
+      state = s.state;
+      closedNote();
+    }
+    if (s.move && s.seq === seenSeq) return render();
+    seenSeq = s.seq;
+    state = s.state;
+    shown = state;
+    current = s.current;
+    if (s.move) {
+      const id = gameId;
+      phase = 'busy';
+      // A later move already waiting means this phone is behind: sow this one without pauses.
+      skipping = inbox.some((n) => n.move && n.seq !== s.seq);
+      skipEl.hidden = false;
+      const events: Event[] = [];
+      const next = play(state, s.move.player, s.move.hole, cfg, events);
+      await animate(events, s.move.player, id);
+      if (id !== gameId) return;
+      state = next;
+      shown = next;
+      skipEl.hidden = true;
+      render();
+    } else if (s.phase === 'human') humanTurn(s.current);
+    else if (s.phase === 'busy') {
+      phase = 'busy';
+      statusEl.textContent = 'Computer is thinking…';
+      render();
+    } else endRound(false);
+  }
+
+  /** Guest: works through the inbox in order, one at a time. */
+  async function followAll() {
+    if (following) return;
+    following = true;
+    while (inbox.length) await follow(inbox.shift()!);
+    following = false;
+  }
+
+  const room = roomLink({
+    init(message) {
+      hosting = message.hosting;
+      self = message.self;
+      roomPeople = message.people.slice(0, 2);
+      $('opponent').hidden = true;
+      const restore = message.restore as Snapshot | null;
+      if (hosting && restore?.seats) {
+        ({ seats, cfg, round, state, current } = restore);
+        matchNo = restore.match;
+        moveSeq = restore.seq;
+        shown = state;
+        showMatchbar();
+        roundEl.textContent = `Round ${round}`;
+        gameId++;
+        if (restore.move) turn(restore.move.player, restore.move.hole, true);
+        else if (restore.phase === 'human') humanTurn(current);
+        else if (restore.phase === 'busy') computerToMove(current, 'Computer is thinking…', wait(DELAY.think));
+        else endRound(false);
+      } else if (hosting) {
+        // The host's setup: the usual rules, and which of the two people moves first.
+        document.querySelectorAll<HTMLElement>('[data-person]').forEach((el) => {
+          const p = roomPeople[Number(el.dataset.person)];
+          el.textContent = p?.id === self ? 'Me' : p?.name ?? '';
+        });
+        $('room-first').hidden = false;
+        showSetup();
+      } else {
+        phase = 'setup';
+        render();
+        statusEl.textContent = `Waiting for ${message.people[0]?.name ?? 'the host'} to start…`;
+      }
+    },
+    snapshot(message) {
+      const s = message.snapshot as Snapshot;
+      if (hosting || !Array.isArray(s?.seats) || s.seats.length !== 2 || s.state?.pits?.length !== 14) return;
+      // A newer move hurries the one still being sown, so a slow speed here never falls far behind.
+      if (following && s.move && s.seq !== seenSeq) skipping = true;
+      inbox.push(s);
+      followAll();
+    },
+    command(message) {
+      const command = message.command as { type?: string; hole?: unknown };
+      const hole = command?.hole as number;
+      // Untrusted: a guest's tap counts only on their own turn, on one of their holes that can be sown.
+      if (!hosting || !seats) return;
+      if (paused || phase !== 'human' || command?.type !== 'play' || seats[current].id !== message.from
+        || !legalMoves(state, current).includes(hole)) return publish();
+      turn(current, hole);
+    },
+    pause() {
+      paused = true;
+      render();
+    },
+    resume() {
+      paused = false;
+      render();
+      if (!hosting) return;
+      // Republished so a guest whose tap was refused during the pause can tap again.
+      publish();
+      if (held === gameId) {
+        held = -1;
+        computerTurn(current);
+      }
+    },
+    replace(message) {
+      if (!seats) return;
+      seats = seats.map((p) => (p.id === message.id ? { id: '', name: 'Computer' } : p));
+      if (phase === 'human' && !isPerson(current)) computerToMove(current, 'Computer is thinking…', wait(DELAY.think));
+      else {
+        render();
+        publish();
+      }
+    },
+    reseat(message) {
+      if (!seats) return;
+      seats = seats.map((p) => (p.id === message.from ? { ...p, id: message.to } : p));
+      render();
+      publish();
+    },
+    end() {
+      gameId++;
+      paused = true;
+      skipEl.hidden = true;
+      nextEl.hidden = true;
+      render();
+    },
+  });
+  if (room) setupEl.hidden = true;
+  else showSetup();
 </script>
 
 <style>
@@ -519,6 +831,20 @@ const planks = [
 
   .intro {
     margin-top: 0;
+  }
+
+  :global(html[data-room]) .back,
+  :global(html[data-room]) h1,
+  :global(html[data-room]) .intro,
+  :global(html[data-room]) .stats,
+  :global(html[data-room]) .note,
+  :global(html[data-room]) .site-header,
+  :global(html[data-room]) .site-footer { display: none; }
+
+  :global(html[data-room]) .tray-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .setup {
@@ -718,6 +1044,17 @@ const planks = [
     display: none;
   }
 
+  /* Seen from row 1 (a room player at the top), the board is turned round: that row and its
+     store come nearest. The script reverses the holes within each plank. */
+  .table[data-view='1'] .tray[data-player='0'],
+  .table[data-view='1'] .plank[data-player='0'] {
+    order: -1;
+  }
+
+  .table[data-view='1'] .tray[data-player='1'] {
+    order: 1;
+  }
+
   .hinge {
     position: absolute;
     left: var(--at);
@@ -890,6 +1227,15 @@ const planks = [
 
     /* You on the left, the computer on the right, as if turned a quarter clockwise. */
     .plank[data-player='0'] {
+      order: -1;
+    }
+
+    .table[data-view='1'] .plank[data-player='0'] {
+      order: 0;
+    }
+
+    .table[data-view='1'] .plank[data-player='1'],
+    .table[data-view='1'] .board-labels [data-name='1'] {
       order: -1;
     }
 

@@ -3,20 +3,23 @@
 /**
  * One card per game, in display order. `slug` is both the page path under `/playroom/` and the
  * key `GameThumb.astro` draws the card's picture from; `meta` is the short line of player counts
- * and modes above the `blurb`.
+ * and modes above the `blurb`. `room` marks a game that can be played in a Play with friends
+ * room, with how many of the room's people it seats.
  */
-export const games = [
+export const games: { slug: string; name: string; blurb: string; meta: string; room?: { min: number; max: number } }[] = [
   {
     slug: 'chowka-bhara',
     name: 'Chowka Bhara',
     blurb: 'The cowrie-shell race game, chalked on a red-oxide floor. Classic 5×5 or the bigger 7×7 board.',
     meta: '2 or 4 players · online, nearby or vs computer',
+    room: { min: 2, max: 4 },
   },
   {
     slug: 'four-in-a-row',
     name: 'Four in a Row',
     blurb: 'Drop brass and silver coins into a wooden rack and line up four. Hard plays perfectly.',
     meta: '2 players · friend or computer',
+    room: { min: 2, max: 2 },
   },
   {
     slug: 'peg-solitaire',
@@ -29,6 +32,7 @@ export const games = [
     name: 'Ali Guli Mane',
     blurb: 'Seed-sowing on a wooden board with cowrie shells, from Karnataka.',
     meta: '2 players · friend or computer',
+    room: { min: 2, max: 2 },
   },
   {
     slug: 'wordling',
@@ -40,13 +44,15 @@ export const games = [
     slug: 'chopsticks',
     name: 'Chopsticks',
     blurb: 'The finger-counting game. Hard plays from a solved table of every position.',
-    meta: 'vs computer',
+    meta: 'vs computer or a friend online',
+    room: { min: 2, max: 2 },
   },
   {
     slug: 'tic-tac-toe',
     name: 'Tic-tac-toe',
     blurb: 'The classic, against the computer or a friend.',
     meta: '1–2 players',
+    room: { min: 2, max: 2 },
   },
   {
     slug: 'filmi-phuljhadi',

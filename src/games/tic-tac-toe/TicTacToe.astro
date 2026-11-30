@@ -1,7 +1,8 @@
 ---
-// Tic-tac-toe page: a 3x3 board against the computer (easy or a perfect minimax player) or
-// between two people on one device. The client script below holds the whole game; results
-// against the computer are kept per level in localStorage.
+// Tic-tac-toe page: a 3x3 board against the computer (easy or a perfect minimax player), between
+// two people on one device, or between two phones in a Play with friends room (`?room=1`, see
+// src/multiplayer/room-frame.ts). The client script below holds the whole game; results against
+// the computer are kept per level in localStorage.
 import Base from '../../layouts/Base.astro';
 import ZenToggle from '../../components/ZenToggle.astro';
 ---
@@ -21,6 +22,10 @@ import ZenToggle from '../../components/ZenToggle.astro';
       </select>
     </label>
     <button class="btn" type="button" id="reset">New game</button>
+    <div id="room-setup" class="room-setup" hidden>
+      <span>Who plays X and moves first?</span>
+      <span id="room-x-choices" class="room-choices"></span>
+    </div>
     <ZenToggle />
   </div>
 
@@ -41,6 +46,7 @@ import ZenToggle from '../../components/ZenToggle.astro';
 
 <script>
   import { recordResult, renderRecord } from '../../shared/scores';
+  import { roomLink } from '../../multiplayer/room-frame';
 
   /** X always moves first; against the computer the person is X and the computer O. */
   type Mark = 'X' | 'O' | null;
@@ -89,16 +95,21 @@ import ZenToggle from '../../components/ZenToggle.astro';
     return player === 'O' ? Math.max(...scores) : Math.min(...scores);
   };
 
-  /** The square O plays: on easy a random open square 60% of the time, otherwise the minimax choice (the first square among equals). */
-  const computerMove = (mode: Mode) => {
+  /**
+   * The square `mark` plays (O unless a room hands X to the computer): on easy a random open
+   * square 60% of the time, otherwise the minimax choice (the first square among equals). For X,
+   * the board is searched with the marks swapped, since minimax scores from O's side.
+   */
+  const computerMove = (mode: Mode, mark: 'X' | 'O' = 'O') => {
     const open = board.flatMap((m, i) => (m ? [] : [i]));
     if (mode === 'easy' && Math.random() < 0.6) return open[Math.floor(Math.random() * open.length)];
+    const view: Mark[] = mark === 'O' ? board : board.map((m) => (m === 'X' ? 'O' : m === 'O' ? 'X' : null));
     let best = open[0];
     let bestScore = -Infinity;
     for (const i of open) {
-      board[i] = 'O';
-      const s = minimax(board, 'X', 1);
-      board[i] = null;
+      view[i] = 'O';
+      const s = minimax(view, 'X', 1);
+      view[i] = null;
       if (s > bestScore) [best, bestScore] = [i, s];
     }
     return best;
@@ -106,7 +117,25 @@ import ZenToggle from '../../components/ZenToggle.astro';
 
   const mode = () => modeEl.value as Mode;
 
-  const recordKey = () => (mode() === 'pvp' ? null : `tic-tac-toe-${mode()}`);
+  const recordKey = () => (seats || mode() === 'pvp' ? null : `tic-tac-toe-${mode()}`);
+
+  // ---- Play with friends ----
+  /**
+   * Room mode: who holds X (index 0) and O (index 1), by room person id and name; an empty id is
+   * the computer, after a player left for good. Null outside a room, and on the host until the
+   * host picks who plays X.
+   */
+  let seats: { id: string; name: string }[] | null = null;
+  let hosting = false;
+  /** This phone's room person id. */
+  let self = '';
+  /** A player is away: the host takes no moves until the room resumes. */
+  let paused = false;
+  const markOf = (i: 0 | 1) => (i === 0 ? 'X' : 'O');
+  const seatOf = (mark: 'X' | 'O') => seats![mark === 'X' ? 0 : 1];
+  /** The game as the host sends it to the guest after every change. */
+  type Snapshot = { seats: { id: string; name: string }[]; board: Mark[]; turn: 'X' | 'O'; over: boolean };
+  const snapshot = (): Snapshot => ({ seats: seats!, board, turn, over });
 
   const record = (mark: Mark) => {
     const game = recordKey();
@@ -120,7 +149,16 @@ import ZenToggle from '../../components/ZenToggle.astro';
       cell.disabled = over || Boolean(board[i]);
       cell.classList.toggle('win', Boolean(result?.line.includes(i)));
     });
-    if (result) {
+    if (seats) {
+      // Only the player whose mark is to move can tap, and nobody while the room is paused.
+      const mine = seatOf(turn).id === self;
+      cells.forEach((cell, i) => { cell.disabled = over || paused || Boolean(board[i]) || !mine; });
+      const who = (mark: 'X' | 'O') => (seatOf(mark).id === self ? 'You' : seatOf(mark).name || 'Computer');
+      statusEl.textContent = result
+        ? !result.mark ? 'Draw.' : `${who(result.mark)} win${who(result.mark) === 'You' ? '' : 's'} (${result.mark}).`
+        : mine ? `Your move (${turn}).` : `${who(turn)} to move (${turn}).`;
+      resetEl.hidden = !hosting || !over;
+    } else if (result) {
       const vsCpu = mode() !== 'pvp';
       statusEl.textContent = !result.mark
         ? 'Draw.'
@@ -131,9 +169,14 @@ import ZenToggle from '../../components/ZenToggle.astro';
       statusEl.textContent = mode() === 'pvp' ? `${turn} to move.` : 'Your move (X).';
     }
     renderRecord(statsEl, recordKey());
+    if (seats && hosting) room?.send({ type: 'snapshot', snapshot: snapshot(), playing: seats.map((p) => p.id).filter(Boolean) });
   };
 
-  /** Places the current mark at `i`, records a finished game, and against the computer plays its reply straight away. */
+  /**
+   * Places the current mark at `i`, records a finished game, and plays the computer's reply
+   * straight away: against the computer on one device, or in a room for a seat the computer took
+   * over. In a room this runs on the host only, and reports the winner to the room.
+   */
   const play = (i: number) => {
     if (over || board[i]) return;
     board[i] = turn;
@@ -141,9 +184,10 @@ import ZenToggle from '../../components/ZenToggle.astro';
     const result = winner(board);
     if (result) {
       over = true;
-      record(result.mark);
-    } else if (mode() !== 'pvp' && turn === 'O') {
-      play(computerMove(mode()));
+      if (seats) room?.send({ type: 'result', winners: result.mark && seatOf(result.mark).id ? [seatOf(result.mark).id] : [] });
+      else record(result.mark);
+    } else if (seats ? !seatOf(turn).id : mode() !== 'pvp' && turn === 'O') {
+      play(computerMove(seats ? 'hard' : mode(), turn));
       return;
     }
     render();
@@ -156,16 +200,113 @@ import ZenToggle from '../../components/ZenToggle.astro';
     render();
   };
 
-  cells.forEach((cell) => cell.addEventListener('click', () => play(Number(cell.dataset.i))));
-  document.getElementById('reset')!.addEventListener('click', reset);
+  const resetEl = document.getElementById('reset') as HTMLButtonElement;
+  cells.forEach((cell) => cell.addEventListener('click', () => {
+    const i = Number(cell.dataset.i);
+    if (seats && !hosting) room?.send({ type: 'command', command: { type: 'play', i } });
+    else if (!seats || (seatOf(turn).id === self && !paused)) play(i);
+  }));
+  resetEl.addEventListener('click', () => {
+    // In a room the host's "Play again" swaps who plays X, so the first move alternates.
+    if (seats) seats = [seats[1], seats[0]];
+    reset();
+  });
   modeEl.addEventListener('change', reset);
-  reset();
+
+  /** Host: starts a room game with `x` playing X against the room's other person. */
+  const startRoomGame = (people: { id: string; name: string }[], x: number) => {
+    seats = [people[x], people[1 - x]];
+    document.getElementById('room-setup')!.hidden = true;
+    resetEl.textContent = 'Play again';
+    reset();
+  };
+
+  const room = roomLink({
+    init(message) {
+      hosting = message.hosting;
+      self = message.self;
+      modeEl.closest('label')!.hidden = true;
+      resetEl.hidden = true;
+      const restore = message.restore as Snapshot | null;
+      if (hosting && restore?.seats) {
+        ({ seats, board, turn, over } = restore);
+        resetEl.textContent = 'Play again';
+        render();
+      } else if (hosting) {
+        // The host's setup: who plays X, between the room's two people.
+        const people = message.people.slice(0, 2);
+        const choices = document.getElementById('room-x-choices')!;
+        choices.replaceChildren(...people.map((p, i) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn';
+          button.textContent = p.id === self ? 'Me' : p.name;
+          button.onclick = () => startRoomGame(people, i);
+          return button;
+        }));
+        document.getElementById('room-setup')!.hidden = false;
+        cells.forEach((cell) => { cell.disabled = true; });
+        statusEl.textContent = 'Pick who plays X to start.';
+      } else {
+        cells.forEach((cell) => { cell.disabled = true; });
+        statusEl.textContent = `Waiting for ${message.people[0]?.name ?? 'the host'} to start…`;
+      }
+    },
+    snapshot(message) {
+      const s = message.snapshot as Snapshot;
+      if (hosting || !Array.isArray(s?.board) || s.board.length !== 9 || !Array.isArray(s.seats)) return;
+      ({ seats, board, turn, over } = s);
+      render();
+    },
+    command(message) {
+      const command = message.command as { type?: string; i?: unknown };
+      const i = command?.i;
+      // Untrusted: a guest's tap counts only on their own turn, on an open square.
+      if (!hosting || !seats || paused || command?.type !== 'play' || !Number.isInteger(i) || (i as number) < 0 || (i as number) > 8
+        || seatOf(turn).id !== message.from) return;
+      play(i as number);
+    },
+    pause() { paused = true; if (seats) render(); },
+    resume() { paused = false; if (seats) render(); },
+    replace(message) {
+      if (!seats) return;
+      seats = seats.map((p) => (p.id === message.id ? { id: '', name: 'Computer' } : p));
+      if (!over && !seatOf(turn).id) play(computerMove('hard', turn));
+      else render();
+    },
+    reseat(message) {
+      if (!seats) return;
+      seats = seats.map((p) => (p.id === message.from ? { ...p, id: message.to } : p));
+      render();
+    },
+    end() { over = true; paused = true; render(); },
+  });
+  if (!room) reset();
 </script>
 
 <style>
   .back {
     margin-top: 1.5rem;
     font-size: 0.9rem;
+  }
+
+  :global(html[data-room]) .back,
+  :global(html[data-room]) h1,
+  :global(html[data-room]) .stats,
+  :global(html[data-room]) .note,
+  :global(html[data-room]) .site-header,
+  :global(html[data-room]) .site-footer { display: none; }
+
+  .room-setup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .room-choices {
+    display: flex;
+    gap: 0.5rem;
   }
 
   .controls {

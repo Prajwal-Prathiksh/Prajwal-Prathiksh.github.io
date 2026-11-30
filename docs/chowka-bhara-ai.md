@@ -1,8 +1,8 @@
 # Chowka Bhara: computers, deals and training
 
 How Chowka Bhara's boards are built, and how its computers play, make deals
-and learn. Online and nearby play are in
-[chowka-bhara-online.md](chowka-bhara-online.md); the experiments behind the
+and learn. Playing with friends on their own phones is in
+[rooms.md](rooms.md); the experiments behind the
 computers, including what failed, are in
 [chowka-bhara-research.md](chowka-bhara-research.md).
 
@@ -25,7 +25,6 @@ Everything lives in `src/games/chowka-bhara/`:
 | File | What it does |
 | --- | --- |
 | `ChowkaBhara.astro` | The game page: setup, board, turns, deals over the board, history and race replay (routed from `src/pages/playroom/chowka-bhara/index.astro`). |
-| `PlayWithFriends.astro` | The online and nearby rooms page (routed from `src/pages/playroom/chowka-bhara/online.astro`). |
 | `rules.ts` | Rules: boards, throws, legal moves, hits (`moveHits`, `apply`). |
 | `net.ts` | The value network: a player's expected placing from an end-of-turn position. |
 | `plan.ts` | The turn planner: the best way to play out the rest of a turn. |
@@ -36,7 +35,6 @@ Everything lives in `src/games/chowka-bhara/`:
 | `opponent.ts` | Reading opponents: a belief over each player's style from the moves they make. |
 | `match.ts` | Headless games for training and tests, with the same rules and deal decisions as the page. |
 | `draw.ts`, `trajectory.ts`, `endgame.ts` | The chalk board, the race replay chart, and the debug endgame jump. |
-| `online-lobby.ts` | Rooms with friends: seats, catch-up, pausing, bot takeover (transport in `src/multiplayer/`). |
 | `data/net-5x5.json`, `data/net-7x7.json` | The trained networks. |
 | `tools/train.ts`, `tools/arena.ts`, `tools/smoke.ts` | Training, engine comparisons, and the smoke test. |
 

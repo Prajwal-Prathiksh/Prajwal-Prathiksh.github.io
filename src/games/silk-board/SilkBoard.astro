@@ -269,6 +269,36 @@ import '@fontsource-variable/cinzel';
       <p class="tr-note" id="trade-note"></p>
       <div class="cf-buttons"><button type="button" class="act primary" id="trade-send">Send offer</button></div>
     </dialog>
+    <dialog class="offer glass" id="offer" aria-labelledby="offer-title">
+      <header class="of-head">
+        <img id="of-token" alt="" />
+        <div><small id="of-kicker">Trade offer</small><h2 id="offer-title"></h2></div>
+      </header>
+      <div class="of-sides" id="of-sides">
+        <section class="of-side of-get"><p class="of-label">You get</p><div class="of-items" id="of-get"></div></section>
+        <div class="of-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 7h12l-4-4M17 17H5l4 4" /></svg></div>
+        <section class="of-side of-give"><p class="of-label">You give</p><div class="of-items" id="of-give"></div></section>
+      </div>
+      <div class="tr-sum" id="of-sum"></div>
+      <p class="tr-note" id="of-note"></p>
+      <div class="of-buttons">
+        <button type="button" class="act" id="of-decline">Decline</button>
+        <button type="button" class="act" id="of-counter">Counter</button>
+        <button type="button" class="act primary" id="of-accept">Accept</button>
+      </div>
+    </dialog>
+    <dialog class="summary glass" id="summary" aria-labelledby="sm-title">
+      <header class="sm-head">
+        <img class="sm-token" id="sm-token" alt="" />
+        <div class="sm-titles"><small id="sm-kicker"></small><h2 id="sm-title"></h2><p id="sm-sub"></p></div>
+        <button type="button" class="icon-btn" id="sm-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      </header>
+      <div class="seg sm-tabs" role="tablist" aria-label="Game summary">
+        <button type="button" role="tab" data-sm="standings">Standings</button><button type="button" role="tab" data-sm="worth">Net worth</button><button type="button" role="tab" data-sm="awards">Awards</button><button type="button" role="tab" data-sm="numbers">Numbers</button>
+      </div>
+      <div class="sm-body" id="sm-body"></div>
+      <div class="sm-buttons" id="sm-buttons"></div>
+    </dialog>
     <div class="toast glass" id="toast" role="status"></div>
     <section class="stats glass" id="stats" aria-label="Performance" hidden>
       <div class="stats-head">
@@ -294,7 +324,7 @@ import '@fontsource-variable/cinzel';
   import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITIES, UTILITY_FACTOR, JAIL_FINE, SALARY, MAX_FLATS, MAX_TOWERS, money } from './board';
   import {
     CLASSIC_BANK, act, bankLeft, toPlain, fromPlain, mortgageFee, taxDue, taxWorth, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
-    type Action, type Rules, type State, type TradeSide,
+    MAX_COUNTERS, type Action, type Rules, type State, type Trade, type TradeSide,
   } from './rules';
   import { makeComputers, randomAction, type Level } from './ai';
   import { unpackNet, type NetModel } from './net';
@@ -302,15 +332,16 @@ import '@fontsource-variable/cinzel';
   import { recordResult } from '../../shared/scores';
   import { iconUrl, shade } from './scene/board-face';
   import { CREDITS } from './credits';
+  import { COMPUTER_NAMES, PLAYER_COLOURS, TOKENS, assignColours, colourById } from './colours';
   import type { BoardScene } from './scene/scene';
   import { inRoom, roomLink, type RoomLink, type RoomPerson } from '../../multiplayer/room-frame';
 
-  /** A setup row. `owner` is the room person who plays it (Play with friends only). */
-  type Seat = { kind: 'person' | 'computer' | 'off'; name: string; token: string; owner?: string };
-  const TOKENS = ['auto', 'bike', 'convertible', 'mpv', 'sedan', 'bus'];
+  /**
+   * A setup row. `colour` is the colour id the player chose, or '' to take their token's own
+   * colour (see `assignColours`); `owner` is the room person who plays it (Play with friends only).
+   */
+  type Seat = { kind: 'person' | 'computer' | 'off'; name: string; token: string; colour: string; owner?: string };
   const TOKEN_NAMES: Record<string, string> = { auto: 'Auto', bike: 'Bike', convertible: 'Convertible', mpv: 'MPV', sedan: 'Sedan', bus: 'Bus' };
-  /** Player colours, in seat order: token bases, owner strips and the player chips. */
-  const COLOURS = ['#e2513b', '#2f7fd8', '#2ea05a', '#e0a21b', '#8e4fc9', '#17a3a3'];
   // ---- Play with friends (see the room section at the end) ----
 
   /** The room this page plays in, or null on one device; set at the end of the script. */
@@ -329,8 +360,13 @@ import '@fontsource-variable/cinzel';
   const controls = (p: number) => p >= 0 && (room ? owners[p] === self && !!self : !computer[p]);
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-  /** A token's picture (its 3D model rendered on a transparent background), for the 2D chips. */
-  const tokenImg = (id: string) => `/games/silk-board/pieces/${id}.avif`;
+  /** A token's picture on an enamel base of colour `colour` (an id), rendered from its 3D model by tools/pieces.ts. */
+  const tokenImg = (token: string, colour: string) => `/games/silk-board/pieces/${token}-${colour}.avif`;
+  /** Player `p`'s colour in the game being played; a game made without colours takes them in palette order. */
+  const colourOf = (p: number) => PLAYER_COLOURS.find((c) => c.id === state.colours?.[p]) ?? PLAYER_COLOURS[p % PLAYER_COLOURS.length];
+  /** Player `p`'s colour as CSS. */
+  const ink = (p: number) => colourOf(p).hex;
+  const playerImg = (p: number) => tokenImg(state.tokens[p], colourOf(p).id);
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -550,27 +586,37 @@ import '@fontsource-variable/cinzel';
   // ---- Setup: a glass panel on the table; the chosen tokens wait on Majestic in 3D ----
 
   const seats: Seat[] = [
-    { kind: 'person', name: 'Player 1', token: 'auto' },
-    { kind: 'computer', name: 'Computer 1', token: 'bike' },
-    { kind: 'computer', name: 'Computer 2', token: 'convertible' },
-    { kind: 'off', name: 'Player 4', token: 'mpv' },
-    { kind: 'off', name: 'Player 5', token: 'sedan' },
-    { kind: 'off', name: 'Player 6', token: 'bus' },
+    { kind: 'person', name: 'Player 1', token: 'auto', colour: '' },
+    { kind: 'computer', name: COMPUTER_NAMES.bike, token: 'bike', colour: '' },
+    { kind: 'computer', name: COMPUTER_NAMES.convertible, token: 'convertible', colour: '' },
+    { kind: 'off', name: 'Player 4', token: 'mpv', colour: '' },
+    { kind: 'off', name: 'Player 5', token: 'sedan', colour: '' },
+    { kind: 'off', name: 'Player 6', token: 'bus', colour: '' },
   ];
   const seatsEl = $('seats');
   const active = () => seats.filter((s) => s.kind !== 'off');
+  /** The seated players' colour ids, in seat order. */
+  const seatColours = () => assignColours(active());
+  /** A name the page gave (not one typed), so it may follow the seat's kind and token. */
+  const givenName = (name: string) => /^(Player|Computer) \d+$/.test(name) || Object.values(COMPUTER_NAMES).includes(name);
 
   /**
-   * Redraws the seat rows. Each seated player shows in the colour they will play in (by seat
-   * order), with their token; a token another player holds cannot be picked.
+   * Redraws the seat rows. Each seated player shows in the colour they will play in, with their
+   * token in it. A token another player holds cannot be picked, nor a colour another player
+   * chose; a colour that is only another token's own goes to whoever picks it, and the other
+   * player moves on to their next colour.
    */
   function renderSeats() {
     let k = 0;
     const seated = active().length;
+    const colours = seatColours();
     seatsEl.innerHTML = seats.map((seat, i) => {
       if (seat.kind === 'off') return '';
-      const colour = COLOURS[k++];
-      const taken = new Set(seats.filter((s, j) => j !== i && s.kind !== 'off').map((s) => s.token));
+      const mine = colours[k++];
+      const colour = colourById(mine).hex;
+      const others = seats.filter((s, j) => j !== i && s.kind !== 'off');
+      const taken = new Set(others.map((s) => s.token));
+      const chosen = new Set(others.map((s) => s.colour).filter(Boolean));
       // In a room, each person's row is theirs: their name, always a person, never removed; the
       // other rows can only be computers.
       const held = !!seat.owner;
@@ -579,12 +625,14 @@ import '@fontsource-variable/cinzel';
         : `<span class="kind" role="radiogroup" aria-label="Who plays">${(['person', 'computer'] as const).map((kind) =>
           `<label><input type="radio" name="kind-${i}" value="${kind}" ${kind === seat.kind ? 'checked' : ''}/><span>${kind === 'person' ? 'Person' : 'Computer'}</span></label>`).join('')}</span>`;
       return `<li class="seat" style="--seat:${colour}">
-        <span class="seat-token"><img src="${tokenImg(seat.token)}" alt="" /></span>
+        <span class="seat-token"><img src="${tokenImg(seat.token, mine)}" alt="" /></span>
         <input class="seat-name" name="name-${i}" maxlength="18" value="${escapeHtml(seat.name)}" aria-label="Player name" autocomplete="off" ${held ? 'readonly' : ''} />
         ${who}
         <button type="button" class="seat-remove" data-remove="${i}" aria-label="Remove ${escapeHtml(seat.name)}" ${seated <= 2 || held ? 'hidden' : ''}><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" /></svg></button>
         <span class="token-pick" role="radiogroup" aria-label="Token">${TOKENS.map((t) =>
-          `<label title="${TOKEN_NAMES[t]}"><input type="radio" name="token-${i}" value="${t}" ${t === seat.token ? 'checked' : ''} ${taken.has(t) ? 'disabled' : ''}/><img src="${tokenImg(t)}" alt="${TOKEN_NAMES[t]}" /></label>`).join('')}</span>
+          `<label title="${TOKEN_NAMES[t]}"><input type="radio" name="token-${i}" value="${t}" ${t === seat.token ? 'checked' : ''} ${taken.has(t) ? 'disabled' : ''}/><img src="${tokenImg(t, mine)}" alt="${TOKEN_NAMES[t]}" /></label>`).join('')}</span>
+        <span class="colour-pick" role="radiogroup" aria-label="Colour">${PLAYER_COLOURS.map((c) =>
+          `<label title="${c.name}" style="--swatch:${c.hex}"><input type="radio" name="colour-${i}" value="${c.id}" ${c.id === mine ? 'checked' : ''} ${chosen.has(c.id) ? 'disabled' : ''} aria-label="${c.name}"/></label>`).join('')}</span>
       </li>`;
     }).join('');
     $<HTMLButtonElement>('add-seat').hidden = seated >= seats.length;
@@ -597,7 +645,7 @@ import '@fontsource-variable/cinzel';
     if (!scene || !$('game').classList.contains('setting-up')) return;
     // A guest's table stays empty until the host starts: the host's choices are not known yet.
     const list = room && !hosting ? [] : active();
-    scene.setPlayers(list.map((s) => s.token), COLOURS);
+    scene.setPlayers(list.map((s) => s.token), seatColours().map((c) => colourById(c).hex));
     scene.place(list.map(() => 0), list.map(() => 0));
   }
 
@@ -655,14 +703,20 @@ import '@fontsource-variable/cinzel';
     const i = Number(at);
     if (field === 'kind') {
       const seat = seats[i];
-      // A default name follows the switch between person and computer; a typed one stays.
-      if (/^(Player|Computer) \d+$/.test(seat.name)) {
-        const n = seats.filter((s, j) => j < i && s.kind === input.value).length + 1;
-        seat.name = input.value === 'person' ? `Player ${n}` : `Computer ${n}`;
+      // A given name follows the switch between person and computer; a typed one stays.
+      if (givenName(seat.name)) {
+        const n = seats.filter((s, j) => j < i && s.kind === 'person').length + 1;
+        seat.name = input.value === 'person' ? `Player ${n}` : COMPUTER_NAMES[seat.token];
       }
       seat.kind = input.value as Seat['kind'];
       renderSeats();
-    } else if (field === 'token') { seats[i].token = input.value; renderSeats(); }
+    } else if (field === 'token') {
+      const seat = seats[i];
+      // A computer's given name is its token's character, so it changes with the token.
+      if (seat.kind === 'computer' && givenName(seat.name)) seat.name = COMPUTER_NAMES[input.value];
+      seat.token = input.value;
+      renderSeats();
+    } else if (field === 'colour') { seats[i].colour = input.value; renderSeats(); }
     else if (field === 'name') seats[i].name = input.value.trim() || `Player ${i + 1}`;
     else {
       if (field === 'level') {
@@ -678,8 +732,8 @@ import '@fontsource-variable/cinzel';
     if (i < 0) return;
     const used = new Set(active().map((s) => s.token));
     seats[i].kind = 'computer';
-    seats[i].name = `Computer ${seats.filter((s) => s.kind === 'computer').length}`;
     if (used.has(seats[i].token)) seats[i].token = TOKENS.find((t) => !used.has(t))!;
+    seats[i].name = COMPUTER_NAMES[seats[i].token];
     renderSeats();
   });
   seatsEl.addEventListener('click', (e) => {
@@ -743,7 +797,8 @@ import '@fontsource-variable/cinzel';
       bankruptToBank: f.get('bankruptToBank') as Rules['bankruptToBank'],
     };
     const playing = seats.filter((s) => s.kind !== 'off');
-    state = newGame(playing.map((s) => ({ name: s.name, token: s.token })), rules, (Math.random() * 2 ** 31) | 0, Date.now());
+    const colours = seatColours();
+    state = newGame(playing.map((s, k) => ({ name: s.name, token: s.token, colour: colours[k] })), rules, (Math.random() * 2 ** 31) | 0, Date.now(), true);
     computer = playing.map((s) => s.kind === 'computer');
     owners = playing.map((s) => (s.kind === 'person' && s.owner) || '');
     log = [`${state.names[0]} goes first.`];
@@ -757,6 +812,7 @@ import '@fontsource-variable/cinzel';
    */
   async function beginPlay(run: boolean) {
     const id = ++gameId;
+    summaryShown.clear();
     if (run) computers = makeComputers(level, state.out.length, { model: level === 'hard' ? await loadNet() : null });
     busy = false;
     const t0 = performance.now();
@@ -767,7 +823,7 @@ import '@fontsource-variable/cinzel';
     if (id !== gameId) return;
     $('loading').hidden = true;
     setMode('play');
-    scene.setPlayers(state.tokens, COLOURS);
+    scene.setPlayers(state.tokens, state.tokens.map((_, p) => ink(p)));
     sync();
     // Compiles every shader now, so the first roll or tap does not stall on it.
     await scene.warm();
@@ -856,7 +912,7 @@ import '@fontsource-variable/cinzel';
   function sync() {
     if (!scene) return;
     scene.place(state.pos, state.out);
-    scene.setBoard(state.owner, state.flats, state.mortgaged, COLOURS);
+    scene.setBoard(state.owner, state.flats, state.mortgaged, state.tokens.map((_, p) => ink(p)));
   }
 
   /** Lets computers act, one action at a time with a pause between, until a person must act or the game ends. */
@@ -943,8 +999,8 @@ import '@fontsource-variable/cinzel';
   function drawPlayers() {
     setHTML($('players'), state.names.map((name, p) => {
       const tags = [state.jail[p] >= 0 ? 'At Silk Board' : '', computer[p] ? 'Computer' : ''].filter(Boolean).join(' · ');
-      return `<li><button type="button" class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}" data-player="${p}" style="--ring:${COLOURS[p]}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}: see their card">
-        <img src="${tokenImg(state.tokens[p])}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${state.out[p] ? 'Out' : money(state.cash[p])}</span></button></li>`;
+      return `<li><button type="button" class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}" data-player="${p}" style="--ring:${ink(p)}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}: see their card">
+        <img src="${playerImg(p)}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${state.out[p] ? 'Out' : money(state.cash[p])}</span></button></li>`;
     }).join(''));
   }
 
@@ -960,7 +1016,10 @@ import '@fontsource-variable/cinzel';
       case 'over':
         prompt = `${state.names[state.winner]} wins!`;
         // In a room only the host sets up the next game.
-        buttons = room && !hosting ? [] : [{ label: 'New game', primary: true, run: () => $('exit').click() }];
+        buttons = [
+          { label: 'Game summary', run: () => openSummary(summaryKind()) },
+          ...(room && !hosting ? [] : [{ label: 'New game', primary: true, run: () => $('exit').click() }]),
+        ];
         break;
       case 'roll':
         if (state.trade) break;
@@ -1004,8 +1063,12 @@ import '@fontsource-variable/cinzel';
     if (state.trade && state.phase !== 'over') {
       const t = state.trade;
       const side = (s: TradeSide) => [s.cash ? money(s.cash) : '', ...s.spaces.map((i) => SPACES[i].name), s.passes ? `${s.passes} pass` : ''].filter(Boolean).join(', ') || 'nothing';
-      prompt = `${state.names[t.from]} offers ${state.names[t.to]} ${side(t.give)} for ${side(t.take)}`;
-      buttons = !controls(t.to) ? [] : [{ label: 'Accept', action: { type: 'accept' }, primary: true }, { label: 'Decline', action: { type: 'reject' } }];
+      // The answer happens in the offer popup, away from where Roll sits, so a quick second tap
+      // after rolling cannot accept a trade by accident.
+      prompt = controls(t.to)
+        ? `${state.names[t.from]} ${t.round ? 'makes a counter-offer' : 'offers a trade'}: ${side(t.give)} for ${side(t.take)}`
+        : `${state.names[t.to]} is considering ${state.names[t.from]}'s ${t.round ? 'counter-offer' : 'offer'}…`;
+      buttons = controls(t.to) ? [{ label: 'View offer', run: () => openOffer() }] : [];
     }
     setText($('prompt'), prompt);
     if (!busy) setText($('turn-sub'), log[log.length - 1] ?? '');
@@ -1100,6 +1163,8 @@ import '@fontsource-variable/cinzel';
     drawLog();
     if (state.cardIndex < 0) hideDrawn();
     drawAuction();
+    drawOffer();
+    watchSummary();
     if (cardOpen >= 0) fillSpaceCard(cardOpen);
     if (cardPlayer >= 0) fillPlayerCard(cardPlayer);
   }
@@ -1243,7 +1308,7 @@ import '@fontsource-variable/cinzel';
     }
     let foot = '';
     if (o >= 0) {
-      foot = `<div class="card-foot"><span class="dot" style="background:${COLOURS[o]}"></span>Owned by ${escapeHtml(state.names[o])}${state.mortgaged[i] ? ' · mortgaged' : ` · rent now ${money(rentFor(state, i, -2, 7))}`}</div>`;
+      foot = `<div class="card-foot"><span class="dot" style="background:${ink(o)}"></span>Owned by ${escapeHtml(state.names[o])}${state.mortgaged[i] ? ' · mortgaged' : ` · rent now ${money(rentFor(state, i, -2, 7))}`}</div>`;
       const btns = ownerButtons(o, i);
       if (o === viewer() && btns) foot += `<div class="card-do">${btns}</div>`;
     } else if (sp.price) foot = `<div class="card-foot">For sale · mortgage value ${money(sp.price / 2)}</div>`;
@@ -1257,8 +1322,10 @@ import '@fontsource-variable/cinzel';
     if (!art.src.endsWith(src)) { art.classList.remove('loaded'); art.onload = () => art.classList.add('loaded'); art.src = src; }
     art.hidden = false;
     $('card-band').classList.add('with-art');
+    // The way into a trade sits right under the price, where a phone's short card still shows it.
+    const trade = o >= 0 ? cardTrade(i, o) : '';
     $('card-body').innerHTML = `<div class="card-kicker">${kicker}</div><h2 class="card-title" id="card-title">${escapeHtml(sp.name)}</h2><div class="card-price">${price}</div>`
-      + `${rows ? `<div class="rent">${rows}</div>` : ''}${note ? `<p class="card-note">${note}</p>` : ''}${foot}`;
+      + `${trade}${rows ? `<div class="rent">${rows}</div>` : ''}${note ? `<p class="card-note">${note}</p>` : ''}${foot}`;
   }
 
   /** Swings the camera to space `i` and springs its card out of the tapped point. */
@@ -1335,8 +1402,8 @@ import '@fontsource-variable/cinzel';
       state.jail[p] >= 0 ? `Stuck at Silk Board (try ${state.jail[p] + 1} of 3)` : `On ${escapeHtml(SPACES[state.pos[p]].name)}`,
       state.passes[p] ? `${state.passes[p]} green corridor pass${state.passes[p] > 1 ? 'es' : ''}` : '',
     ].filter(Boolean).join(' · ');
-    $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(COLOURS[p], 0.1)}, ${shade(COLOURS[p], -0.08)})`);
-    $<HTMLImageElement>('card-icon').src = tokenImg(state.tokens[p]);
+    $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(ink(p), 0.1)}, ${shade(ink(p), -0.08)})`);
+    $<HTMLImageElement>('card-icon').src = playerImg(p);
     $<HTMLImageElement>('card-art').hidden = true;
     $('card-band').classList.remove('with-art');
     $('card-body').innerHTML = state.out[p]
@@ -1573,14 +1640,14 @@ import '@fontsource-variable/cinzel';
     }
     const bid = state.auctionBid, lead = state.auctionLeader, turn = state.auctionTurn;
     setText($('auc-bid'), bid ? money(bid) : lot ? `Opens at ${money(state.auctionMin)}` : 'No bids yet');
-    setHTML($('auc-leader'), lead >= 0 ? `<img src="${tokenImg(state.tokens[lead])}" alt="" />${escapeHtml(state.names[lead])} leads` : 'Opening bid is yours to make');
+    setHTML($('auc-leader'), lead >= 0 ? `<img src="${playerImg(lead)}" alt="" />${escapeHtml(state.names[lead])} leads` : 'Opening bid is yours to make');
     if (bid !== auctionBidShown && auctionBidShown >= 0 && !reduceMotion) enter($('auc-bid'), [{ transform: 'scale(1.18)', color: 'var(--marigold)' }, { transform: 'none' }], { duration: 420, easing: SPRING.easing });
     auctionBidShown = bid;
     setHTML($('auc-bidders'), state.names.map((n, q) => {
       if (state.out[q]) return '';
       const inIt = (state.auctionIn & (1 << q)) !== 0;
       const status = q === lead ? 'Leading' : !inIt ? 'Out' : q === turn ? (computer[q] ? 'Thinking…' : 'Bidding') : 'Waiting';
-      return `<li class="${q === turn ? 'turn' : ''}${inIt ? '' : ' out'}${q === lead ? ' lead' : ''}" style="--ring:${COLOURS[q]}"><img src="${tokenImg(state.tokens[q])}" alt="" /><span>${escapeHtml(n)}<small>${status} · ${money(state.cash[q])}</small></span></li>`;
+      return `<li class="${q === turn ? 'turn' : ''}${inIt ? '' : ' out'}${q === lead ? ' lead' : ''}" style="--ring:${ink(q)}"><img src="${playerImg(q)}" alt="" /><span>${escapeHtml(n)}<small>${status} · ${money(state.cash[q])}</small></span></li>`;
     }).join(''));
     const person = turn >= 0 && controls(turn);
     $('auc-controls').hidden = !person;
@@ -1676,12 +1743,17 @@ import '@fontsource-variable/cinzel';
       `<label class="tile${state.mortgaged[i] ? ' mortgaged' : ''}" style="--band:${bandOf(i)}" title="${escapeHtml(SPACES[i].name)}, ${money(PRICE[i])}${state.mortgaged[i] ? ', mortgaged' : ''}"><input type="checkbox" name="${name}" value="${i}" /><img src="${thumb(i)}" alt="" loading="lazy" /><span>${escapeHtml(SPACES[i].name)}<small>${money(PRICE[i])}${state.mortgaged[i] ? ' · M' : ''}</small></span><i class="tick" aria-hidden="true"></i></label>`).join('')}</div></div>`).join('')
       + passGroup || '<p class="note">Nothing tradable.</p>';
   };
-  const who = (p: number, label: string) => `<img src="${tokenImg(state.tokens[p])}" alt="" style="--ring:${COLOURS[p]}" /><span><small>${label}</small>${escapeHtml(state.names[p])}</span><b>${money(state.cash[p])}</b>`;
+  const who = (p: number, label: string) => `<img src="${playerImg(p)}" alt="" style="--ring:${ink(p)}" /><span><small>${label}</small>${escapeHtml(state.names[p])}</span><b>${money(state.cash[p])}</b>`;
   const tradePartner = () => Number(document.querySelector<HTMLInputElement>('#trade-with input:checked')?.value ?? -1);
+
+  /** The offer being countered while the trade sheet is in counter mode, or null for a new offer. */
+  let countering: Trade | null = null;
+  /** Whose side "You" is on in the trade sheet: the player answering in counter mode, else the viewer. */
+  const tradeMe = () => (countering ? countering.to : viewer());
 
   /** Totals both sides, says whether the offer is valid, and enables Send. */
   function sumTrade() {
-    const p = viewer(), q = tradePartner();
+    const p = tradeMe(), q = tradePartner();
     if (p < 0 || q < 0) return;
     const checked = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]:checked`)].map((c) => Number(c.value));
     const give: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('give-cash').value) || 0)), spaces: checked('give'), passes: checked('give-pass').length };
@@ -1694,7 +1766,7 @@ import '@fontsource-variable/cinzel';
     $('tr-give-n').textContent = picked(give) ? `${picked(give)} selected` : '';
     $('tr-take-n').textContent = picked(take) ? `${picked(take)} selected` : '';
     $('trade-sum').innerHTML = `<div><small>You give</small><b>${money(vGive)}</b></div><div class="${diff >= 0 ? 'gain' : 'spend'}"><small>${diff >= 0 ? 'You gain' : 'You lose'}</small><b>${money(Math.abs(diff))}</b></div><div><small>You get</small><b>${money(vTake)}</b></div>`;
-    const ok = act(cloneState(state), p, { type: 'propose', to: q, give, take }, Date.now());
+    const ok = act(cloneState(state), p, countering ? { type: 'counter', give, take } : { type: 'propose', to: q, give, take }, Date.now());
     const empty = !vGive && !vTake;
     const fees = [yourFee ? `you pay the bank ${money(yourFee)} interest on the mortgages you take over` : '', theirFee ? `${state.names[q]} pays ${money(theirFee)} on theirs` : ''].filter(Boolean).join('; ');
     $('trade-note').textContent = empty ? 'Pick what you give and what you ask for.'
@@ -1706,7 +1778,7 @@ import '@fontsource-variable/cinzel';
   }
 
   function fillTrade() {
-    const p = viewer(), q = tradePartner();
+    const p = tradeMe(), q = tradePartner();
     $('tr-me').innerHTML = who(p, 'You');
     $('tr-them').innerHTML = who(q, 'They');
     $('trade-give').innerHTML = tiles(p, 'give');
@@ -1718,18 +1790,64 @@ import '@fontsource-variable/cinzel';
     sumTrade();
   }
 
-  function openTrade() {
+  /** Sets the trade sheet's title and button for a new offer or a counter-offer. */
+  function tradeMode(counter: Trade | null) {
+    countering = counter;
+    $('trade-title').textContent = counter ? 'Make a counter-offer' : 'Propose a trade';
+    $('trade-send').textContent = counter ? 'Send counter-offer' : 'Send offer';
+  }
+
+  /**
+   * Opens the trade sheet for a new offer, with `partner` chosen (else the first other player)
+   * and space `want` already ticked on their side; it grows from point `at` (the drawer's Trade
+   * button by default).
+   */
+  function openTrade(partner = -1, want = -1, at?: { x: number; y: number }) {
+    tradeMode(null);
     const p = viewer();
     if (p < 0) return;
     const others = state.names.flatMap((_, q) => (q === p || state.out[q] ? [] : [q]));
-    $('trade-with').innerHTML = others.map((q, k) => `<label class="tw" style="--ring:${COLOURS[q]}"><input type="radio" name="trade-with" value="${q}" ${k === 0 ? 'checked' : ''} /><img src="${tokenImg(state.tokens[q])}" alt="" /><span>${escapeHtml(state.names[q])}<small>${money(state.cash[q])}</small></span></label>`).join('');
+    const chosen = others.includes(partner) ? partner : others[0];
+    $('trade-with').innerHTML = others.map((q) => `<label class="tw" style="--ring:${ink(q)}"><input type="radio" name="trade-with" value="${q}" ${q === chosen ? 'checked' : ''} /><img src="${playerImg(q)}" alt="" /><span>${escapeHtml(state.names[q])}<small>${money(state.cash[q])}</small></span></label>`).join('');
     fillTrade();
+    if (want >= 0) {
+      const box = document.querySelector<HTMLInputElement>(`#trade-sheet input[name="take"][value="${want}"]`);
+      if (box) { box.checked = true; sumTrade(); box.closest('.tile')?.scrollIntoView({ block: 'nearest' }); }
+    }
     const d = $<HTMLDialogElement>('trade-sheet');
     d.showModal();
     const r = $('trade-open').getBoundingClientRect();
-    growFrom(d, r.left + r.width / 2, r.top + r.height / 2);
+    growFrom(d, at?.x ?? r.left + r.width / 2, at?.y ?? r.top + r.height / 2);
   }
-  $('trade-open').addEventListener('click', openTrade);
+  $('trade-open').addEventListener('click', () => openTrade());
+
+  /**
+   * The card's way into a trade for space `i`, owned by `o`: a button that opens the trade sheet
+   * with the owner chosen and this space asked for. Shown to a player who does not own it; off,
+   * with the reason, outside their turn or while buildings in its group block a trade.
+   */
+  function cardTrade(i: number, o: number): string {
+    const me = viewer();
+    if (me < 0 || o === me || state.out[o] || state.phase === 'over') return '';
+    const g = GROUP[i];
+    const others = g >= 0 ? [...GROUP_SPACES[g]].filter((j) => j !== i) : [];
+    const finishes = others.length > 0 && others.every((j) => state.owner[j] === me);
+    const myTurn = me === state.current && (state.phase === 'roll' || state.phase === 'act') && !state.trade && !busy;
+    const why = !tradable(o).includes(i) ? 'Its group has buildings, which must be sold before it can change hands.'
+      : !myTurn ? 'You can make offers on your turn.' : '';
+    return `<div class="card-trade">${finishes ? `<p class="ct-hint">You own the rest of ${escapeHtml(GROUPS[g].name)}: this would complete it.</p>` : ''}`
+      + `<button type="button" class="act primary" data-trade-for="${i}" ${why ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-4-4M17 17H5l4 4" /></svg>Offer ${escapeHtml(state.names[o])} a trade</button>`
+      + `${why ? `<small>${why}</small>` : ''}</div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('#game [data-trade-for]');
+    if (!b || b.disabled) return;
+    const i = Number(b.dataset.tradeFor);
+    const o = state.owner[i];
+    const r = b.getBoundingClientRect();
+    closeSpaceCard();
+    openTrade(o, i, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  });
   $('trade-with').addEventListener('change', fillTrade);
   $('trade-sheet').addEventListener('change', (e) => { if ((e.target as HTMLElement).closest('.tr-sides')) sumTrade(); });
   $('trade-sheet').addEventListener('input', (e) => { if ((e.target as HTMLElement).closest('.tr-cash')) sumTrade(); });
@@ -1739,11 +1857,349 @@ import '@fontsource-variable/cinzel';
     sumTrade();
   }));
   $('trade-cancel').addEventListener('click', () => $<HTMLDialogElement>('trade-sheet').close());
+  // Leaving a counter-offer unsent goes back to the offer it was answering.
+  $('trade-sheet').addEventListener('close', () => {
+    if (!countering) return;
+    tradeMode(null);
+    if (state.trade && controls(state.trade.to)) openOffer();
+  });
   $('trade-send').addEventListener('click', () => {
     const t = sumTrade();
     if (!t?.ok) return;
+    const counter = countering;
+    countering = null;
     $<HTMLDialogElement>('trade-sheet').close();
-    personDoes({ type: 'propose', to: t.q, give: t.give, take: t.take });
+    tradeMode(null);
+    personDoes(counter ? { type: 'counter', give: t.give, take: t.take } : { type: 'propose', to: t.q, give: t.give, take: t.take });
+  });
+
+  // ---- An offer to this phone's player, in its own popup ----
+  // It opens by itself when an offer arrives. Accept and Decline wake up only after a moment, so
+  // a tap meant for something else (Roll sits where the answer used to be) cannot answer it.
+
+  /** The offer the popup was last opened for, so a dismissed offer does not keep reopening. */
+  let offerShown = '';
+  /** When the popup's answer buttons wake up (ms, performance clock). */
+  let offerAwake = 0;
+  let offerTimer = 0;
+  const OFFER_GUARD_MS = 700;
+
+  /** The group space `i` belongs to would become whole for `p` if `p` also had `incoming`. */
+  const completes = (p: number, i: number, incoming: readonly number[]) => GROUP[i] >= 0
+    && [...GROUP_SPACES[GROUP[i]]].every((j) => state.owner[j] === p || incoming.includes(j))
+    && ![...GROUP_SPACES[GROUP[i]]].every((j) => state.owner[j] === p);
+
+  /**
+   * One side of an offer: cash, then the properties grouped by colour group (a badge on a group
+   * the trade would complete for `receiver`), then passes. `me` is this phone's player.
+   */
+  function offerItems(side: TradeSide, receiver: number, me: number): string {
+    const items: string[] = [];
+    if (side.cash) items.push(`<div class="of-cash"><small>Cash</small><b>${money(side.cash)}</b></div>`);
+    const groups = new Map<string, number[]>();
+    for (const i of side.spaces) {
+      const name = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities';
+      groups.set(name, [...(groups.get(name) ?? []), i]);
+    }
+    for (const [name, spaces] of groups) {
+      const whole = completes(receiver, spaces[0], side.spaces);
+      const badge = whole ? `<em class="of-badge ${receiver === me ? 'good' : 'warn'}">${receiver === me ? 'Completes your group' : 'Completes their group'}</em>` : '';
+      const cards = spaces.map((i) => `<div class="of-prop${state.mortgaged[i] ? ' mortgaged' : ''}" style="--band:${bandOf(i)}"><img src="${thumb(i)}" alt="" /><span>${escapeHtml(SPACES[i].name)}<small>${money(PRICE[i])}${state.mortgaged[i] ? ' · mortgaged' : ''}</small></span></div>`).join('');
+      items.push(`<div class="of-group" style="--band:${bandOf(spaces[0])}"><p class="of-ghead"><i></i>${escapeHtml(name)}${badge}</p>${cards}</div>`);
+    }
+    if (side.passes) items.push(`<div class="of-cash pass"><small>Green corridor pass</small><b>${side.passes > 1 ? `${side.passes} passes` : '1 pass'}</b></div>`);
+    return items.join('') || '<p class="of-none">Nothing</p>';
+  }
+
+  /** Fills the popup for offer `t`, made to this phone's player. */
+  function fillOffer(t: Trade) {
+    const me = t.to, them = t.from;
+    const img = $<HTMLImageElement>('of-token');
+    img.src = playerImg(them);
+    img.style.setProperty('--ring', ink(them));
+    $('of-kicker').textContent = t.round ? `Counter-offer ${t.round} of ${MAX_COUNTERS}` : 'Trade offer';
+    $('offer-title').textContent = `${state.names[them]} ${t.round ? 'answers with a counter-offer' : 'offers a trade'}`;
+    $('of-get').innerHTML = offerItems(t.give, me, me);
+    $('of-give').innerHTML = offerItems(t.take, them, me);
+    // Past a few properties a side switches to compact rows, so big trades stay readable.
+    $('of-get').classList.toggle('compact', t.give.spaces.length > 3);
+    $('of-give').classList.toggle('compact', t.take.spaces.length > 3);
+    $('of-sides').scrollTop = 0;
+    const worth = (side: TradeSide) => side.cash + side.passes * JAIL_FINE + side.spaces.reduce((v, i) => v + tradeValue(i), 0);
+    const vGet = worth(t.give), vGive = worth(t.take), diff = vGet - vGive;
+    $('of-sum').innerHTML = `<div><small>You get</small><b>${money(vGet)}</b></div><div class="${diff >= 0 ? 'gain' : 'spend'}"><small>${diff >= 0 ? 'You gain' : 'You lose'}</small><b>${money(Math.abs(diff))}</b></div><div><small>You give</small><b>${money(vGive)}</b></div>`;
+    const yourFee = mortgageFee(t.give.spaces, state.mortgaged);
+    $('of-note').textContent = `By list price, mortgaged places at half.${yourFee ? ` You would pay the bank ${money(yourFee)} interest on the mortgages you take over.` : ''}${t.round >= MAX_COUNTERS ? ' No more counter-offers: accept or decline.' : ''}`;
+    $<HTMLButtonElement>('of-counter').disabled = t.round >= MAX_COUNTERS;
+  }
+
+  /** Opens the popup for the offer waiting on this phone's player, answer buttons asleep for a moment. */
+  function openOffer() {
+    const t = state.trade;
+    if (!t || !controls(t.to)) return;
+    fillOffer(t);
+    offerShown = JSON.stringify(t);
+    const d = $<HTMLDialogElement>('offer');
+    for (const id of ['of-accept', 'of-decline']) $<HTMLButtonElement>(id).disabled = true;
+    offerAwake = performance.now() + OFFER_GUARD_MS;
+    clearTimeout(offerTimer);
+    offerTimer = window.setTimeout(() => { for (const id of ['of-accept', 'of-decline']) $<HTMLButtonElement>(id).disabled = false; }, OFFER_GUARD_MS);
+    if (!d.open) {
+      d.showModal();
+      growFrom(d, innerWidth / 2, innerHeight / 2);
+    }
+  }
+
+  /** Opens the popup when a new offer reaches this phone's player, and closes it once the offer is gone. */
+  function drawOffer() {
+    const t = state.phase === 'over' ? null : state.trade;
+    const d = $<HTMLDialogElement>('offer');
+    if (!t || !controls(t.to)) {
+      offerShown = '';
+      if (d.open) d.close();
+      return;
+    }
+    if (JSON.stringify(t) !== offerShown && !$<HTMLDialogElement>('trade-sheet').open) openOffer();
+  }
+
+  /** Answers the offer from the popup, unless the buttons are still asleep. */
+  function answerOffer(action: Action) {
+    if (performance.now() < offerAwake) return;
+    $<HTMLDialogElement>('offer').close();
+    personDoes(action);
+  }
+  $('of-accept').addEventListener('click', () => answerOffer({ type: 'accept' }));
+  $('of-decline').addEventListener('click', () => answerOffer({ type: 'reject' }));
+  // Counter: the trade sheet, filled in with the offer turned round, ready to change and send back.
+  $('of-counter').addEventListener('click', () => {
+    const t = state.trade;
+    if (!t || !controls(t.to) || t.round >= MAX_COUNTERS) return;
+    $<HTMLDialogElement>('offer').close();
+    tradeMode(t);
+    $('trade-with').innerHTML = `<label class="tw" style="--ring:${ink(t.from)}"><input type="radio" name="trade-with" value="${t.from}" checked /><img src="${playerImg(t.from)}" alt="" /><span>${escapeHtml(state.names[t.from])}<small>${money(state.cash[t.from])}</small></span></label>`;
+    fillTrade();
+    const tick = (name: string, values: number[]) => document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]`)
+      .forEach((c, k) => { c.checked = name.endsWith('-pass') ? k < values.length : values.includes(Number(c.value)); });
+    tick('give', t.take.spaces);
+    tick('take', t.give.spaces);
+    tick('give-pass', Array.from({ length: t.take.passes }, (_, k) => k));
+    tick('take-pass', Array.from({ length: t.give.passes }, (_, k) => k));
+    $<HTMLInputElement>('give-cash').value = String(t.take.cash);
+    $<HTMLInputElement>('take-cash').value = String(t.give.cash);
+    sumTrade();
+    const d = $<HTMLDialogElement>('trade-sheet');
+    d.showModal();
+    growFrom(d, innerWidth / 2, innerHeight / 2);
+  });
+
+  // ---- The end-of-game summary ----
+  // A popup with tabs: standings, net worth over the game, awards and the numbers behind them, all
+  // from the statistics the rules keep (`state.stats`). It opens when the game ends, and earlier
+  // for this phone's player if they go bankrupt while the others play on.
+
+  type SummaryTab = 'standings' | 'worth' | 'awards' | 'numbers';
+  /** Summaries already shown this game: 'over', or 'out:<seat>' for a player who went bankrupt. */
+  const summaryShown = new Set<string>();
+  let summaryTab: SummaryTab = 'standings';
+  let summaryTimer = 0;
+
+  const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+  /** Whether "you" fits player `p`: this phone's person in a room, or the only person at a one-device table. */
+  const isYou = (p: number) => (room ? owners[p] === self : !computer[p] && computer.filter((c) => !c).length === 1);
+  /** A player of this phone who went bankrupt while others play on, or -1. */
+  const myOut = () => state.out.findIndex((o, p) => o === 1 && controls(p));
+  /** The summary that fits now: 'over' once the game has ended, else this phone's bankrupt player's. */
+  const summaryKind = () => (state.phase === 'over' ? 'over' : `out:${myOut()}`);
+
+  /** Opens the summary when the game ends, or when this phone's player goes bankrupt, once each. */
+  function watchSummary() {
+    if (!state || $('game').classList.contains('setting-up')) return;
+    const kind = state.phase === 'over' ? 'over' : myOut() >= 0 ? `out:${myOut()}` : '';
+    if (!kind || summaryShown.has(kind)) return;
+    summaryShown.add(kind);
+    clearTimeout(summaryTimer);
+    // After the last move has played out on the table.
+    summaryTimer = window.setTimeout(() => { if (state.phase === 'over' || kind !== 'over') openSummary(kind); }, 1400);
+  }
+
+  /** Players from first place to last: the winner, those still in by net worth, then the bankrupt, last out first. */
+  function standings(): number[] {
+    const seats = [...state.out.keys()], st = state.stats;
+    const alive = seats.filter((p) => !state.out[p]).sort((a, b) => Number(b === state.winner) - Number(a === state.winner) || netWorth(state, b) - netWorth(state, a));
+    const out = seats.filter((p) => state.out[p]).sort((a, b) => (st ? st.outTurn[b] - st.outTurn[a] : 0));
+    return [...alive, ...out];
+  }
+
+  const chip = (p: number) => `<img class="sm-chip" src="${playerImg(p)}" alt="" style="--ring:${ink(p)}" />`;
+  const nameOf = (p: number) => `${escapeHtml(state.names[p])}${isYou(p) ? ' <em class="sm-you">you</em>' : ''}`;
+
+  function drawStandings(): string {
+    const st = state.stats;
+    return `<ol class="sm-standings">${standings().map((p, k) => {
+      const owned = state.owner.reduce((t, o) => t + (o === p ? 1 : 0), 0);
+      const right = state.out[p]
+        ? `<b class="sm-out">Bankrupt</b><small>${st && st.outTurn[p] >= 0 ? `on turn ${st.outTurn[p]}` : ''}</small>`
+        : `<b>${money(netWorth(state, p))}</b><small>${owned} propert${owned === 1 ? 'y' : 'ies'}</small>`;
+      return `<li class="${k < 3 ? `medal m${k + 1}` : ''}${state.out[p] ? ' gone' : ''}"><span class="sm-place">${ordinal(k + 1)}</span>${chip(p)}<span class="sm-name">${nameOf(p)}</span><span class="sm-right">${right}</span></li>`;
+    }).join('')}</ol>`;
+  }
+
+  /** Everyone's net worth over the game as lines in their colours; a cross where a player went bankrupt. */
+  function drawWorth(): string {
+    const st = state.stats!;
+    const n = state.out.length, len = st.worth[0].length;
+    // Drawn at the width it is shown at, so its labels stay readable on a phone.
+    const W = Math.round(Math.max(320, Math.min(680, $('sm-body').clientWidth || 640)));
+    const narrow = W < 480;
+    const H = narrow ? 240 : 300, L = narrow ? 48 : 58, R = narrow ? 78 : 104, T = 14, B = 30;
+    // The last sample is taken as the game ends, within the last turn.
+    const turnAt = (k: number) => Math.min(k, st.turns);
+    let top = 1;
+    for (const w of st.worth) for (const v of w) if (v > top) top = v;
+    // Round the top up to a tidy step, so the grid lines land on round sums.
+    const step = 10 ** Math.floor(Math.log10(top / 4)) * [1, 2, 2.5, 5, 10].find((m) => 10 ** Math.floor(Math.log10(top / 4)) * m * 4 >= top)!;
+    const ceil = step * 4;
+    const x = (k: number) => L + (len > 1 ? k / (len - 1) : 0) * (W - L - R);
+    const y = (v: number) => T + (1 - v / ceil) * (H - T - B);
+    const every = Math.max(1, Math.ceil(len / 240));
+    let grid = '';
+    for (let g = 0; g <= 4; g++) grid += `<line x1="${L}" x2="${W - R}" y1="${y(g * step)}" y2="${y(g * step)}" class="sm-grid" /><text x="${L - 8}" y="${y(g * step) + 4}" class="sm-axis" text-anchor="end">${g ? money(g * step) : '0'}</text>`;
+    const turns = [0, Math.round((len - 1) / 2), len - 1].filter((v, k, a) => a.indexOf(v) === k);
+    grid += turns.map((k, n) => `<text x="${x(k)}" y="${H - 8}" class="sm-axis" text-anchor="${n === 0 ? 'start' : n === turns.length - 1 ? 'end' : 'middle'}">${k ? `Turn ${turnAt(k)}` : 'Start'}</text>`).join('');
+    const ends: { p: number; y: number; label: string }[] = [];
+    let lines = '';
+    for (let p = 0; p < n; p++) {
+      const last = st.outTurn[p] >= 0 ? Math.min(len - 1, st.outTurn[p] + 1) : len - 1;
+      const pts: string[] = [];
+      for (let k = 0; k <= last; k += every) pts.push(`${x(k).toFixed(1)},${y(st.worth[p][k]).toFixed(1)}`);
+      if ((last % every) !== 0) pts.push(`${x(last).toFixed(1)},${y(st.worth[p][last]).toFixed(1)}`);
+      lines += `<polyline points="${pts.join(' ')}" fill="none" stroke="${ink(p)}" stroke-width="${p === state.winner ? 3.2 : 2.2}" stroke-linejoin="round" stroke-linecap="round" />`;
+      if (st.outTurn[p] >= 0) lines += `<path d="M${x(last) - 5} ${y(0) - 5}l10 10m0 -10l-10 10" stroke="${ink(p)}" stroke-width="2.4" stroke-linecap="round" />`;
+      else ends.push({ p, y: y(st.worth[p][len - 1]), label: state.names[p] });
+    }
+    // Names at the right end of the lines still running, nudged apart so they never overlap.
+    ends.sort((a, b) => a.y - b.y);
+    for (let k = 1; k < ends.length; k++) ends[k].y = Math.max(ends[k].y, ends[k - 1].y + 15);
+    const cut = narrow ? 9 : 12;
+    const labels = ends.map((e) => `<text x="${W - R + 8}" y="${e.y + 4}" class="sm-end" fill="${ink(e.p)}">${escapeHtml(e.label.length > cut ? `${e.label.slice(0, cut - 1)}…` : e.label)}</text>`).join('');
+    const peak = st.worth.map((w, p) => ({ p, v: Math.max(...w), k: w.indexOf(Math.max(...w)) })).sort((a, b) => b.v - a.v)[0];
+    return `<svg class="sm-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Net worth over the game">${grid}${lines}${labels}</svg>
+      <p class="sm-caption">Net worth after every turn: cash, property at list price (half if mortgaged) and buildings at half their cost. The richest anyone got was ${escapeHtml(state.names[peak.p])}, with ${money(peak.v)} on turn ${turnAt(peak.k)}.</p>`;
+  }
+
+  /** Fun awards from the statistics: who led each one, and the busiest and most lucrative squares. */
+  function drawAwards(): string {
+    const st = state.stats!;
+    const n = state.out.length;
+    const lead = (values: number[]) => { let best = -1; for (let p = 0; p < n; p++) if (values[p] > 0 && (best < 0 || values[p] > values[best])) best = p; return best; };
+    const peak = st.worth.map((w) => Math.max(...w));
+    const people: [string, string, number[], (v: number) => string][] = [
+      ['Landlord', 'Collected the most rent', st.rentCollected, (v) => money(v)],
+      ['Most generous tenant', 'Paid the most rent', st.rentPaid, (v) => money(v)],
+      ['Peak fortune', 'Richest at any point', peak, (v) => money(v)],
+      ['Builder', 'Built the most flats and towers', st.built, (v) => `${v} built`],
+      ['Deal maker', 'Took part in the most trades', st.trades, (v) => `${v} trade${v === 1 ? '' : 's'}`],
+      ['Auction hawk', 'Won the most auctions', st.auctionsWon, (v) => `${v} won`],
+      ['Silk Board regular', 'Stuck in traffic the most', st.jailed, (v) => `${v} time${v === 1 ? '' : 's'}`],
+      ['Road warrior', 'Most laps round Bengaluru', st.laps, (v) => `${v} lap${v === 1 ? '' : 's'}`],
+      ['Lucky dice', 'Rolled the most doubles', st.doubles, (v) => `${v} double${v === 1 ? '' : 's'}`],
+      ['Taxpayer of the year', 'Paid the most tax', st.taxPaid, (v) => money(v)],
+    ];
+    const cards = people.flatMap(([title, what, values, fmt]) => {
+      const p = lead(values);
+      return p < 0 ? [] : [`<div class="sm-award" style="--ring:${ink(p)}">${chip(p)}<div><small>${what}</small><b>${title}</b><span>${nameOf(p)} · ${fmt(values[p])}</span></div></div>`];
+    });
+    const best = (values: number[]) => values.reduce((b, v, i) => (v > values[b] ? i : b), 0);
+    const golden = best(st.spaceRent), busy = best(st.landings);
+    const place = (i: number, title: string, line: string) => `<div class="sm-award place" style="--band:${bandOf(i)}"><img class="sm-thumb" src="${thumb(i)}" alt="" /><div><small>${title}</small><b>${escapeHtml(SPACES[i].name)}</b><span>${line}</span></div></div>`;
+    if (st.spaceRent[golden] > 0) cards.push(place(golden, 'Golden address', `${money(st.spaceRent[golden])} in rent`));
+    if (st.landings[busy] > 0) cards.push(place(busy, 'Busiest junction', `landed on ${st.landings[busy]} times`));
+    return `<div class="sm-awards">${cards.join('')}</div>`;
+  }
+
+  /** Every player's numbers side by side. */
+  function drawNumbers(): string {
+    const st = state.stats!;
+    const order = standings();
+    const rows: [string, (p: number) => string][] = [
+      ['Net worth now', (p) => (state.out[p] ? '–' : money(netWorth(state, p)))],
+      ['Peak net worth', (p) => money(Math.max(...st.worth[p]))],
+      ['Rent collected', (p) => money(st.rentCollected[p])],
+      ['Rent paid', (p) => money(st.rentPaid[p])],
+      ['Tax paid', (p) => money(st.taxPaid[p])],
+      ['Bought on landing', (p) => String(st.bought[p])],
+      ['Auctions won', (p) => (st.auctionsWon[p] ? `${st.auctionsWon[p]} · ${money(st.auctionSpend[p])}` : '0')],
+      ['Flats and towers built', (p) => String(st.built[p])],
+      ['Trades', (p) => String(st.trades[p])],
+      ['Laps of the board', (p) => String(st.laps[p])],
+      ['Stuck at Silk Board', (p) => String(st.jailed[p])],
+      ['Doubles', (p) => String(st.doubles[p])],
+    ];
+    return `<div class="sm-table-wrap"><table class="sm-table"><thead><tr><th></th>${order.map((p) => `<th>${chip(p)}<span>${escapeHtml(state.names[p])}</span></th>`).join('')}</tr></thead>
+      <tbody>${rows.map(([label, f]) => `<tr><th>${label}</th>${order.map((p) => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function drawSummaryBody() {
+    const has = !!state.stats;
+    if (!has) summaryTab = 'standings';
+    document.querySelectorAll<HTMLButtonElement>('#summary [data-sm]').forEach((b) => {
+      b.hidden = !has && b.dataset.sm !== 'standings';
+      b.setAttribute('aria-pressed', String(b.dataset.sm === summaryTab));
+      b.setAttribute('aria-selected', String(b.dataset.sm === summaryTab));
+    });
+    $('sm-body').innerHTML = summaryTab === 'worth' ? drawWorth() : summaryTab === 'awards' ? drawAwards() : summaryTab === 'numbers' ? drawNumbers() : drawStandings();
+    $('sm-body').scrollTop = 0;
+  }
+
+  /** Opens the summary: `kind` is 'over' for the end of the game, or 'out:<seat>' for a player who went bankrupt. */
+  function openSummary(kind: string) {
+    if (!state || (kind !== 'over' && myOut() < 0)) return;
+    const over = kind === 'over';
+    const order = standings();
+    const p = over ? state.winner : Number(kind.slice(4));
+    const turns = state.stats?.turns;
+    const timed = over && state.out.filter((o) => !o).length > 1;
+    const img = $<HTMLImageElement>('sm-token');
+    img.src = playerImg(p);
+    img.style.setProperty('--ring', ink(p));
+    $('summary').classList.toggle('lost', !over);
+    $('sm-kicker').textContent = over ? `${timed ? "Time's up" : 'Last one standing'}${turns ? ` · ${turns} turns` : ''}` : 'Bankrupt';
+    $('sm-title').textContent = over ? (isYou(p) ? 'You win!' : `${state.names[p]} wins`)
+      : `${isYou(p) ? 'You are' : `${state.names[p]} is`} out, in ${ordinal(order.indexOf(p) + 1)} place`;
+    $('sm-sub').textContent = over
+      ? (timed ? `Richest when the clock ran out, with ${money(netWorth(state, p))}.` : `The last one left on the streets of Bengaluru, with ${money(netWorth(state, p))}.`)
+      : 'The others play on: watch how it ends, or start again.';
+    drawSummaryBody();
+    const canRestart = !room || hosting;
+    const buttons: [string, string, boolean][] = over
+      ? [['sm-done', 'Close', false], ...(canRestart ? [['sm-new', 'New game', true] as [string, string, boolean]] : [])]
+      : [...(canRestart ? [['sm-new', 'New game', false] as [string, string, boolean]] : []), ['sm-done', 'Keep watching', true]];
+    $('sm-buttons').innerHTML = buttons.map(([id, label, primary]) => `<button type="button" class="act${primary ? ' primary' : ''}" id="${id}">${label}</button>`).join('');
+    const d = $<HTMLDialogElement>('summary');
+    // Never in anyone's way: on a phone or laptop shared with people still playing, a bankrupt
+    // player's summary floats over the table as a panel the game plays on behind; on their own
+    // device (or at the end) it is a popup. Nothing in the game waits for it either way.
+    const othersHere = state.out.some((o, q) => !o && q !== p && controls(q));
+    const floating = !over && othersHere;
+    d.classList.toggle('floating', floating);
+    if (d.open && d.matches(':modal') === floating) d.close();
+    if (!d.open) {
+      if (floating) d.show(); else d.showModal();
+      growFrom(d, innerWidth / 2, floating ? 80 : innerHeight / 2);
+    }
+  }
+  document.querySelectorAll<HTMLButtonElement>('#summary [data-sm]').forEach((b) => b.addEventListener('click', () => {
+    summaryTab = b.dataset.sm as SummaryTab;
+    drawSummaryBody();
+  }));
+  $('summary').addEventListener('click', (e) => {
+    const id = (e.target as HTMLElement).closest('button')?.id;
+    if (id === 'sm-done' || id === 'sm-close') $<HTMLDialogElement>('summary').close();
+    else if (id === 'sm-new') {
+      $<HTMLDialogElement>('summary').close();
+      // A game still running asks before it is left; a finished one does not.
+      $('exit').click();
+    }
   });
 
   /**
@@ -1811,6 +2267,7 @@ import '@fontsource-variable/cinzel';
       seat.owner = person?.id;
       seat.name = person ? person.name.slice(0, 18) : `Player ${i + 1}`;
       seat.token = TOKENS[i];
+      seat.colour = '';
     });
     renderSeats();
   }
@@ -2054,7 +2511,7 @@ import '@fontsource-variable/cinzel';
   .seats :global(.seat) {
     display: grid;
     grid-template-columns: 46px minmax(0, 1fr) auto auto;
-    grid-template-areas: 'token name kind remove' 'token pick pick pick';
+    grid-template-areas: 'token name kind remove' 'token pick pick pick' 'token colours colours colours';
     align-items: center;
     gap: 6px 8px;
     padding: 8px 8px 8px 6px;
@@ -2081,6 +2538,11 @@ import '@fontsource-variable/cinzel';
   .seats :global(.token-pick label:has(input:checked)) { background: color-mix(in srgb, var(--seat) 26%, transparent); box-shadow: inset 0 0 0 2px var(--seat); }
   .seats :global(.token-pick label:has(input:disabled)) { opacity: .22; cursor: not-allowed; transform: none; }
   .seats :global(.token-pick img) { display: block; width: 36px; height: 36px; padding: 2px; object-fit: contain; }
+  .seats :global(.colour-pick) { grid-area: colours; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px 2px; }
+  .seats :global(.colour-pick label) { position: relative; width: 22px; height: 22px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 -2px 3px rgb(0 0 0 / .25), inset 0 1px 2px rgb(255 255 255 / .35), 0 0 0 1px rgb(0 0 0 / .12); cursor: pointer; transition: transform .25s cubic-bezier(.2, 1.6, .4, 1); }
+  @media (hover: hover) { .seats :global(.colour-pick label:hover) { transform: scale(1.12); } }
+  .seats :global(.colour-pick label:has(input:checked)) { outline: 2px solid var(--swatch); outline-offset: 2px; }
+  .seats :global(.colour-pick label:has(input:disabled)) { opacity: .2; cursor: not-allowed; transform: none; }
   .setup :global(input[type='radio']) { position: absolute; opacity: 0; pointer-events: none; }
   .setup :global(label:has(input:focus-visible)) { outline: 2px solid var(--marigold); outline-offset: 2px; border-radius: 999px; }
   .pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -2118,6 +2580,8 @@ import '@fontsource-variable/cinzel';
     .seats :global(.seat-name) { font-size: 14px; padding: 4px 6px; }
     .seats :global(.kind span) { padding: 4px 7px; font-size: 11.5px; }
     .seats :global(.token-pick img) { width: 30px; height: 30px; }
+    .seats :global(.colour-pick) { gap: 5px; }
+    .seats :global(.colour-pick label) { width: 20px; height: 20px; }
   }
 
   .scene:global(.pointer) { cursor: pointer; }
@@ -2444,7 +2908,7 @@ import '@fontsource-variable/cinzel';
   .auction.done .auc-wait { font-size: 15px; color: var(--ink); }
 
   .confirm { width: min(380px, calc(100vw - 32px)); padding: 18px; border-radius: 26px; color: var(--ink); }
-  .confirm::backdrop, .trade-sheet::backdrop { background: rgb(10 6 2 / .45); backdrop-filter: blur(4px); }
+  .confirm::backdrop, .trade-sheet::backdrop, .offer::backdrop { background: rgb(10 6 2 / .45); backdrop-filter: blur(4px); }
   .cf-head { display: flex; gap: 12px; align-items: center; }
   .cf-head :global(img) { width: 64px; height: 64px; border-radius: 16px; object-fit: cover; box-shadow: 0 0 0 3px var(--band); }
   .cf-head :global(small) { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
@@ -2463,7 +2927,7 @@ import '@fontsource-variable/cinzel';
 
   .trade-sheet { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px; border-radius: 28px; color: var(--ink); overflow: auto; }
   .tr-head { display: flex; justify-content: space-between; align-items: center; }
-  .tr-head h2 { margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 26px; }
+  .tr-head h2 { margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 26px; text-transform: none; letter-spacing: -.01em; }
   .tr-label { margin: 12px 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
   .tr-with { display: flex; flex-wrap: wrap; gap: 8px; }
   .tr-with :global(.tw) { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 4px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-weight: 800; font-size: 13px; cursor: pointer; transition: transform .25s, box-shadow .25s; }
@@ -2500,6 +2964,112 @@ import '@fontsource-variable/cinzel';
   .trade-sheet { width: min(900px, calc(100vw - 24px)); }
   .tr-cash > span { font-size: 12px; font-weight: 800; color: var(--ink-soft); margin-right: 4px; }
   .tr-swap { align-self: center; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--chip-on); }
+  /* The way into a trade from a property's card. */
+  .card-body :global(.card-trade) { display: grid; gap: 6px; margin: 10px 0 12px; }
+  .card-body :global(.card-trade .act) { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; font-family: inherit; }
+  .card-body :global(.card-trade .act svg) { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .card-body :global(.card-trade .act:disabled) { opacity: .5; cursor: default; }
+  .card-body :global(.card-trade small) { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+  .card-body :global(.ct-hint) { margin: 0; padding: 7px 10px; border-radius: 12px; background: color-mix(in srgb, #2f9e5c 15%, transparent); color: #2f9e5c; font-size: 12.5px; font-weight: 800; }
+
+  /* ---- The end-of-game summary ---- */
+  .summary { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; border-radius: 28px; color: var(--ink); overflow: hidden; }
+  .summary[open] { display: flex; flex-direction: column; gap: 12px; }
+  .summary::backdrop { background: rgb(10 6 2 / .5); backdrop-filter: blur(4px); }
+  /* On a shared device while others play on: a panel near the top, the table and the bar usable below. */
+  .summary.floating { position: fixed; inset: max(12px, env(safe-area-inset-top)) 0 auto; margin: 0 auto; max-height: min(64dvh, 620px); z-index: 7; box-shadow: 0 24px 60px -20px rgb(0 0 0 / .55); }
+  .sm-head { display: flex; align-items: center; gap: 14px; flex: none; }
+  .sm-token { width: 68px; height: 68px; flex: none; border-radius: 50%; object-fit: contain; background: radial-gradient(circle at 50% 35%, #fff6d8, #f0c95a 70%, #b8862a); box-shadow: 0 0 0 3px var(--ring), 0 0 0 7px color-mix(in srgb, var(--marigold) 35%, transparent), 0 10px 24px -8px rgb(0 0 0 / .5); }
+  .summary.lost .sm-token { background: var(--paper); box-shadow: 0 0 0 3px var(--ring); filter: grayscale(.35); }
+  .sm-titles { flex: 1; min-width: 0; }
+  .sm-titles small { display: block; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--marigold); }
+  .sm-titles h2 { margin: 2px 0 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 30px; line-height: 1.1; letter-spacing: -.01em; text-transform: none; text-shadow: var(--emboss); }
+  .sm-titles p { margin: 4px 0 0; font-size: 13.5px; font-weight: 600; color: var(--ink-soft); }
+  .sm-head .icon-btn { align-self: flex-start; }
+  .sm-tabs { flex: none; }
+  .sm-tabs button { font-family: inherit; }
+  .sm-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .sm-buttons { flex: none; display: flex; justify-content: flex-end; gap: 8px; }
+  .sm-buttons .act { font-family: inherit; min-width: 120px; }
+  .sm-body :global(.sm-chip) { width: 34px; height: 34px; border-radius: 50%; object-fit: contain; background: var(--paper); box-shadow: 0 0 0 2px var(--ring); flex: none; }
+  .sm-body :global(.sm-you) { margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--chip-on); font-style: normal; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+  /* Standings */
+  .sm-body :global(.sm-standings) { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .sm-body :global(.sm-standings li) { display: grid; grid-template-columns: 44px 40px 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 18px; background: var(--chip); border: 1px solid var(--glass-edge); }
+  .sm-body :global(.sm-standings li.gone) { opacity: .72; }
+  .sm-body :global(.sm-place) { font-family: 'Fraunces Variable', Georgia, serif; font-size: 20px; font-weight: 700; color: var(--ink-soft); }
+  .sm-body :global(.medal.m1) { background: linear-gradient(100deg, color-mix(in srgb, #e9b949 26%, var(--chip)), var(--chip) 70%); box-shadow: inset 3px 0 0 #e0a21b; }
+  .sm-body :global(.medal.m1 .sm-place) { color: #c88a12; }
+  .sm-body :global(.medal.m2 .sm-place) { color: #8d97a6; }
+  .sm-body :global(.medal.m3 .sm-place) { color: #b07446; }
+  .sm-body :global(.sm-name) { min-width: 0; font-weight: 800; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sm-body :global(.sm-right) { display: grid; justify-items: end; }
+  .sm-body :global(.sm-right b) { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sm-body :global(.sm-right .sm-out) { color: var(--terra); font-size: 14px; }
+  .sm-body :global(.sm-right small) { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
+  /* Net worth chart */
+  .sm-body :global(.sm-chart) { display: block; width: 100%; height: auto; }
+  .sm-body :global(.sm-grid) { stroke: var(--rule); stroke-width: 1; }
+  .sm-body :global(.sm-axis) { fill: var(--ink-soft); font-size: 11px; font-weight: 600; font-family: inherit; }
+  .sm-body :global(.sm-end) { font-size: 12px; font-weight: 800; font-family: inherit; }
+  .sm-body :global(.sm-caption) { margin: 6px 2px 0; font-size: 12.5px; line-height: 1.45; font-weight: 600; color: var(--ink-soft); }
+  /* Awards */
+  .sm-body :global(.sm-awards) { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+  .sm-body :global(.sm-award) { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 16px; background: var(--chip); border: 1px solid var(--glass-edge); box-shadow: inset 3px 0 0 var(--ring, var(--band)); }
+  .sm-body :global(.sm-award.place) { box-shadow: inset 3px 0 0 var(--band); }
+  .sm-body :global(.sm-award small) { display: block; font-size: 11px; font-weight: 700; color: var(--ink-soft); }
+  .sm-body :global(.sm-award b) { display: block; font-family: 'Fraunces Variable', Georgia, serif; font-size: 16px; line-height: 1.2; }
+  .sm-body :global(.sm-award span) { display: block; font-size: 12.5px; font-weight: 700; }
+  .sm-body :global(.sm-thumb) { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; border-bottom: 3px solid var(--band); }
+  /* Numbers */
+  .sm-body :global(.sm-table-wrap) { overflow-x: auto; }
+  .sm-body :global(.sm-table) { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .sm-body :global(.sm-table th), .sm-body :global(.sm-table td) { padding: 7px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--rule); }
+  .sm-body :global(.sm-table tbody th) { position: sticky; left: 0; text-align: left; font-weight: 700; color: var(--ink-soft); background: var(--glass); }
+  .sm-body :global(.sm-table thead th) { vertical-align: bottom; font-size: 12px; font-weight: 800; }
+  .sm-body :global(.sm-table thead th .sm-chip) { display: block; width: 28px; height: 28px; margin: 0 0 4px auto; }
+  .sm-body :global(.sm-table td) { font-weight: 700; }
+
+  /* ---- An offer to this player ---- */
+  /* Header, summary and buttons stay put; only the two sides scroll when a trade is big. */
+  .offer { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; border-radius: 28px; color: var(--ink); overflow: hidden; }
+  .offer[open] { display: flex; flex-direction: column; }
+  .of-head, .offer .tr-sum, .offer .tr-note, .of-buttons { flex: none; }
+  .of-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .of-head img { width: 56px; height: 56px; border-radius: 50%; object-fit: contain; background: var(--paper); box-shadow: 0 0 0 3px var(--ring); flex: none; }
+  .of-head small { display: block; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--marigold); }
+  .of-head h2 { margin: 2px 0 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 24px; line-height: 1.15; text-transform: none; letter-spacing: -.01em; }
+  .of-sides { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: start; padding-bottom: 4px; }
+  .of-side { display: grid; align-content: start; gap: 8px; padding: 12px; border-radius: 20px; background: var(--chip); border: 1px solid var(--glass-edge); }
+  .of-get { box-shadow: inset 0 3px 0 #2f9e5c; }
+  .of-give { box-shadow: inset 0 3px 0 var(--terra); }
+  .of-label { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+  .of-items { display: grid; gap: 8px; }
+  .of-arrow { display: grid; place-items: center; color: var(--ink-soft); }
+  .of-arrow svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .of-items :global(.of-prop) { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; padding: 6px; border-radius: 14px; background: var(--paper); border: 1px solid var(--rule); }
+  .of-items :global(.of-prop img) { width: 64px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 9px; border-bottom: 3px solid var(--band); }
+  .of-items :global(.of-prop.mortgaged img) { filter: grayscale(1); }
+  .of-items :global(.of-prop span) { min-width: 0; font-weight: 800; font-size: 14px; line-height: 1.2; }
+  .of-items :global(.of-prop small) { display: block; margin-top: 2px; font-weight: 600; font-size: 11.5px; color: var(--ink-soft); }
+  .of-items :global(.of-group) { display: grid; gap: 6px; }
+  .of-items :global(.of-ghead) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 12px; font-weight: 800; color: var(--ink-soft); }
+  .of-items :global(.of-ghead i) { width: 10px; height: 10px; border-radius: 3px; background: var(--band); }
+  .of-items :global(.of-badge) { display: inline-block; padding: 2px 8px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 800; }
+  .of-items:global(.compact) :global(.of-prop) { grid-template-columns: 40px 1fr; gap: 8px; padding: 4px 8px 4px 4px; border-radius: 12px; }
+  .of-items:global(.compact) :global(.of-prop img) { width: 40px; aspect-ratio: 1; border-radius: 8px; border-bottom-width: 2px; }
+  .of-items:global(.compact) :global(.of-prop span) { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; }
+  .of-items:global(.compact) :global(.of-prop small) { margin: 0; flex: none; }
+  .of-items :global(.of-badge.good) { background: color-mix(in srgb, #2f9e5c 18%, transparent); color: #2f9e5c; }
+  .of-items :global(.of-badge.warn) { background: color-mix(in srgb, var(--terra) 18%, transparent); color: var(--terra); }
+  .of-items :global(.of-cash) { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 12px; border-radius: 14px; background: var(--paper); border: 1px solid var(--rule); }
+  .of-items :global(.of-cash small) { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+  .of-items :global(.of-cash b) { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .of-items :global(.of-cash.pass b) { font-size: 15px; color: #2f9e5c; }
+  .of-items :global(.of-none) { margin: 6px 0; font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+  .of-buttons { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; margin-top: 14px; }
+  .of-buttons .act { font-family: inherit; font-size: 15px; }
+  .of-buttons .act:disabled { opacity: .45; cursor: default; }
   .tr-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
   .tr-sum :global(div) { display: grid; justify-items: center; padding: 10px; border-radius: 16px; background: var(--chip); }
   .tr-sum :global(small) { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
@@ -2540,6 +3110,15 @@ import '@fontsource-variable/cinzel';
     .drawer { bottom: 12px; top: auto; height: 62%; width: auto; left: 12px; }
     .tr-sides { grid-template-columns: 1fr; }
     .tr-head h2 { font-size: 20px; }
+    .offer { padding: 16px; }
+    .of-head h2 { font-size: 20px; }
+    .of-sides { grid-template-columns: 1fr; padding-bottom: 16px; }
+    .of-arrow { transform: rotate(90deg); }
+    .summary { padding: 16px; }
+    .sm-token { width: 54px; height: 54px; }
+    .sm-titles h2 { font-size: 23px; }
+    .sm-body :global(.sm-standings li) { grid-template-columns: 34px 34px 1fr auto; gap: 8px; padding: 8px 10px; }
+    .sm-buttons .act { flex: 1; min-width: 0; }
     .trade-sheet { padding: 14px; }
     .tr-props { max-height: 34dvh; }
     .tr-swap { justify-self: center; transform: rotate(90deg); }

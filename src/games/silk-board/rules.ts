@@ -68,8 +68,18 @@ export type Phase = 'roll' | 'buy' | 'auction' | 'act' | 'debt' | 'over';
 
 /** One side of a trade: what that player hands over. */
 export interface TradeSide { cash: number; spaces: number[]; passes: number }
-/** A trade proposed by `from` to `to`, waiting for `to`'s answer. */
-export interface Trade { from: number; to: number; give: TradeSide; take: TradeSide }
+/**
+ * A trade proposed by `from` to `to`, waiting for `to`'s answer: accept, decline, or a counter
+ * (new terms going back the other way).
+ */
+export interface Trade {
+  from: number; to: number; give: TradeSide; take: TradeSide;
+  /** Counter-offers so far in this exchange: 0 for an opening offer. */
+  round: number;
+}
+
+/** Counter-offers one exchange allows; after that the offer can only be accepted or declined. */
+export const MAX_COUNTERS = 3;
 
 /** The two decks, as indices: 0 Kismat, 1 Lottery. */
 export const DECKS: Card[][] = [KISMAT_CARDS, LOTTERY_CARDS];
@@ -80,6 +90,8 @@ export interface State {
   /** Seats, fixed for the game. */
   names: string[];
   tokens: string[];
+  /** Per player: colour id (see colours.ts); empty when the game was made without colours, as headless games are. */
+  colours: string[];
   /** Per player (lakhs). */
   cash: Int32Array;
   /** Per player: board index. */
@@ -144,6 +156,56 @@ export interface State {
   endsAt: number;
   /** The winner, or -1. */
   winner: number;
+  /** What happened over the game, for the end-of-game summary; null when not recorded (see `newGame`). */
+  stats: Stats | null;
+}
+
+/**
+ * A game's statistics, kept by `act` when a game asks for them (the page does; headless games
+ * and the computers' search copies do not). Plain arrays, so a snapshot carries them as JSON.
+ * Per-player arrays are indexed by seat; money is in lakhs.
+ */
+export interface Stats {
+  /** Player turns played so far. */
+  turns: number;
+  /** Per player, net worth at the start and after each turn: `worth[p][k]` after `k` turns (0 once out). */
+  worth: number[][];
+  rentPaid: number[];
+  rentCollected: number[];
+  taxPaid: number[];
+  /** Times each player passed Majestic and collected the salary. */
+  laps: number[];
+  /** Times each player was sent to Silk Board. */
+  jailed: number[];
+  doubles: number[];
+  /** Properties bought on landing, and won at auction, and what the auctions cost. */
+  bought: number[];
+  auctionsWon: number[];
+  auctionSpend: number[];
+  /** Flats and towers built (bought or won at auction). */
+  built: number[];
+  /** Trades each player took part in. */
+  trades: number[];
+  /** The turn each player went bankrupt on, or -1. */
+  outTurn: number[];
+  /** Per space: landings, and rent charged there. */
+  landings: number[];
+  spaceRent: number[];
+}
+
+function newStats(s: State): Stats {
+  const n = s.out.length, zeros = () => new Array<number>(n).fill(0);
+  return {
+    turns: 0, worth: Array.from({ length: n }, (_, p) => [netWorth(s, p)]), rentPaid: zeros(), rentCollected: zeros(), taxPaid: zeros(),
+    laps: zeros(), jailed: zeros(), doubles: zeros(), bought: zeros(), auctionsWon: zeros(), auctionSpend: zeros(), built: zeros(),
+    trades: zeros(), outTurn: new Array<number>(n).fill(-1), landings: new Array<number>(N_SPACES).fill(0), spaceRent: new Array<number>(N_SPACES).fill(0),
+  };
+}
+
+/** Appends every player's net worth to the statistics' series. */
+function sampleWorth(s: State) {
+  const st = s.stats;
+  if (st) for (let p = 0; p < s.out.length; p++) st.worth[p].push(s.out[p] ? 0 : netWorth(s, p));
 }
 
 /** Everything a player can do; `act` decides whether it is allowed now. */
@@ -160,6 +222,8 @@ export type Action =
   | { type: 'mortgage'; space: number }
   | { type: 'unmortgage'; space: number }
   | { type: 'propose'; to: number; give: TradeSide; take: TradeSide }
+  /** Answer the trade offered to this player with new terms: `give` is what they hand over, `take` what they ask for. */
+  | { type: 'counter'; give: TradeSide; take: TradeSide }
   | { type: 'accept' }
   | { type: 'reject' }
   | { type: 'pay-debt' }
@@ -186,11 +250,14 @@ function shuffle(s: State, order: Uint8Array) {
 
 // ---- Setting up, copying and sending ----
 
-/** A new game for `players` (name and token each), seated in the given order. */
-export function newGame(players: { name: string; token: string }[], rules: Rules, seed: number, now: number): State {
+/**
+ * A new game for `players` (name, token and optionally colour each), seated in the given order.
+ * `stats` keeps statistics for the end-of-game summary (see `Stats`); headless games leave it off.
+ */
+export function newGame(players: { name: string; token: string; colour?: string }[], rules: Rules, seed: number, now: number, stats = false): State {
   const n = players.length;
   const s: State = {
-    rules, names: players.map((p) => p.name), tokens: players.map((p) => p.token),
+    rules, names: players.map((p) => p.name), tokens: players.map((p) => p.token), colours: players.map((p) => p.colour ?? ''),
     cash: new Int32Array(n).fill(STARTING_CASH), pos: new Uint8Array(n).fill(START), jail: new Int8Array(n).fill(-1),
     passes: new Uint8Array(n), out: new Uint8Array(n),
     owner: new Int8Array(N_SPACES).fill(-1), flats: new Uint8Array(N_SPACES), mortgaged: new Uint8Array(N_SPACES),
@@ -198,9 +265,10 @@ export function newGame(players: { name: string; token: string }[], rules: Rules
     deckOrder: DECKS.map((cards) => new Uint8Array(cards.length)), deckAt: new Uint8Array(2), passOut: new Uint8Array(2),
     auctionSpace: -1, auctionLot: 0, auctionMin: 1, auctionQueue: [], auctionThen: 0, auctionBid: 0, auctionLeader: -1, auctionIn: 0, auctionTurn: -1, trade: null,
     debt: 0, debtTo: -1, cardDeck: -1, cardIndex: -1,
-    seed: seed | 0, endsAt: rules.end.kind === 'time' ? now + rules.end.minutes * 60_000 : 0, winner: -1,
+    seed: seed | 0, endsAt: rules.end.kind === 'time' ? now + rules.end.minutes * 60_000 : 0, winner: -1, stats: null,
   };
   for (const order of s.deckOrder) shuffle(s, order);
+  if (stats) s.stats = newStats(s);
   return s;
 }
 
@@ -209,8 +277,9 @@ const ARRAYS = ['cash', 'pos', 'jail', 'passes', 'out', 'owner', 'flats', 'mortg
 /** An independent copy of `s` (typed arrays sliced, the rest copied), for keeping a snapshot. */
 export function cloneState(s: State): State {
   const c = {
-    ...s, names: [...s.names], tokens: [...s.tokens], deckOrder: s.deckOrder.map((d) => d.slice()),
+    ...s, names: [...s.names], tokens: [...s.tokens], colours: [...s.colours], deckOrder: s.deckOrder.map((d) => d.slice()),
     dice: s.dice && ([...s.dice] as [number, number]), trade: s.trade && structuredClone(s.trade), auctionQueue: [...s.auctionQueue],
+    stats: s.stats && structuredClone(s.stats),
   } as State;
   for (const key of ARRAYS) (c as unknown as Record<string, unknown>)[key] = s[key].slice();
   return c;
@@ -219,12 +288,12 @@ export function cloneState(s: State): State {
 /**
  * Makes `into` equal to `from` without allocating (beyond a pending auction queue), for search
  * loops that try many actions from one position. `into` must come from `cloneState` of the same
- * game (same number of players). The dice, trade, rules and names are shared, not copied: `act`
+ * game (same number of players). The copy keeps no statistics. The dice, trade, rules, names, tokens and colours are shared, not copied: `act`
  * replaces them rather than changing them in place. Keep this in step with `State`; the smoke
  * test compares it with `cloneState`.
  */
 export function copyState(into: State, from: State): State {
-  into.rules = from.rules; into.names = from.names; into.tokens = from.tokens;
+  into.rules = from.rules; into.names = from.names; into.tokens = from.tokens; into.colours = from.colours;
   into.cash.set(from.cash); into.pos.set(from.pos); into.jail.set(from.jail); into.passes.set(from.passes); into.out.set(from.out);
   into.owner.set(from.owner); into.flats.set(from.flats); into.mortgaged.set(from.mortgaged);
   into.deckOrder[0].set(from.deckOrder[0]); into.deckOrder[1].set(from.deckOrder[1]);
@@ -240,6 +309,8 @@ export function copyState(into: State, from: State): State {
   into.trade = from.trade; into.debt = from.debt; into.debtTo = from.debtTo;
   into.cardDeck = from.cardDeck; into.cardIndex = from.cardIndex;
   into.seed = from.seed; into.endsAt = from.endsAt; into.winner = from.winner;
+  // Search copies try actions that never happen; they keep no statistics.
+  into.stats = null;
   return into;
 }
 
@@ -458,6 +529,7 @@ function goBankrupt(s: State, p: number, to: number, log: Log): boolean {
   s.passes[p] = 0;
   s.out[p] = 1;
   s.debt = 0;
+  if (s.stats) s.stats.outTurn[p] = s.stats.turns;
   log?.push(`${s.names[p]} is bankrupt${to < 0 ? '' : `; ${s.names[to]} takes everything${classic && buildings ? `, with ${money(buildings)} for the buildings` : ''}`}.`);
   if (to >= 0 && classic) {
     // The creditor pays 10% on each mortgage they take over; a property they cannot pay for goes back to the bank.
@@ -481,6 +553,7 @@ function goBankrupt(s: State, p: number, to: number, log: Log): boolean {
 function finish(s: State, winner: number, log: Log) {
   s.phase = 'over';
   s.winner = winner;
+  sampleWorth(s);
   log?.push(`${s.names[winner]} wins!`);
 }
 
@@ -489,12 +562,14 @@ function finish(s: State, winner: number, log: Log) {
 function moveTo(s: State, p: number, to: number, log: Log) {
   if (to < s.pos[p]) {
     s.cash[p] += SALARY;
+    if (s.stats) s.stats.laps[p]++;
     log?.push(`${s.names[p]} passes Majestic and collects ${money(SALARY)}.`);
   }
   s.pos[p] = to;
 }
 
 function sendToJail(s: State, p: number, log: Log) {
+  if (s.stats) s.stats.jailed[p]++;
   s.pos[p] = JAIL;
   s.jail[p] = 0;
   s.again = false;
@@ -514,12 +589,15 @@ function land(s: State, log: Log, factor = 0, roll = 0) {
   const kind = KIND[i];
   const total = roll || (s.dice ? s.dice[0] + s.dice[1] : 7);
   s.phase = 'act';
+  const st = s.stats;
+  if (st) st.landings[i]++;
   if (PRICE[i]) {
     const o = s.owner[i];
     if (o < 0) { s.phase = 'buy'; return; }
     let rent = rentFor(s, i, p, total);
     if (factor && rent) rent = kind === K.metro ? rent * factor : kind === K.utility ? total * factor : rent;
     if (rent) {
+      if (st) { st.rentPaid[p] += rent; st.rentCollected[o] += rent; st.spaceRent[i] += rent; }
       log?.push(`${s.names[p]} pays ${money(rent)} rent to ${s.names[o]} for ${SPACES[i].name}.`);
       pay(s, p, rent, o, false, log);
     }
@@ -528,6 +606,7 @@ function land(s: State, log: Log, factor = 0, roll = 0) {
   if (kind === K.tax) {
     const due = taxDue(s, p, i);
     const how = due < TAX[i] ? ` (${Math.round(TAX_RATE[i] * 100)}% of ${money(taxWorth(s, p))})` : '';
+    if (st) st.taxPaid[p] += due;
     log?.push(`${s.names[p]} pays ${SPACES[i].name}: ${money(due)}${how}.`);
     pay(s, p, due, -1, true, log);
     return;
@@ -620,6 +699,7 @@ function endTurn(s: State, now: number, log: Log) {
     finish(s, best, log);
     return;
   }
+  if (s.stats) { s.stats.turns++; sampleWorth(s); }
   do s.current = (s.current + 1) % s.out.length; while (s.out[s.current]);
   s.phase = 'roll';
   s.dice = null;
@@ -690,11 +770,13 @@ function advanceAuction(s: State, from: number, now: number, log: Log) {
     if (w >= 0 && at >= 0) {
       s.cash[w] -= s.auctionBid;
       s.flats[at] = tower ? TOWER : s.flats[at] + 1;
+      if (s.stats) { s.stats.built[w]++; s.stats.auctionsWon[w]++; s.stats.auctionSpend[w] += s.auctionBid; }
       log?.push(`${s.names[w]} wins ${tower ? 'the tower' : 'the flat'} for ${money(s.auctionBid)} and builds in ${SPACES[at].name}.`);
     } else log?.push(`Nobody bid; the ${tower ? 'tower stays' : 'flat stays'} with the bank.`);
   } else if (w >= 0) {
     s.cash[w] -= s.auctionBid;
     s.owner[i] = w;
+    if (s.stats) { s.stats.auctionsWon[w]++; s.stats.auctionSpend[w] += s.auctionBid; }
     log?.push(`${s.names[w]} wins ${SPACES[i].name} for ${money(s.auctionBid)}.`);
   } else log?.push(`Nobody bid; ${SPACES[i].name} stays with the bank.`);
   s.auctionSpace = -1;
@@ -777,6 +859,7 @@ export function act(s: State, player: number, action: Action, now: number, log?:
         land(s, log);
         return true;
       }
+      if (double && s.stats) s.stats.doubles[player]++;
       if (double && ++s.doubles === 3) { sendToJail(s, player, log); return true; }
       s.again = double;
       moveTo(s, player, (s.pos[player] + d1 + d2) % N_SPACES, log);
@@ -803,6 +886,7 @@ export function act(s: State, player: number, action: Action, now: number, log?:
       if (!mine || s.phase !== 'buy' || s.cash[player] < PRICE[i]) return false;
       s.cash[player] -= PRICE[i];
       s.owner[i] = player;
+      if (s.stats) s.stats.bought[player]++;
       log?.push(`${name} buys ${SPACES[i].name} for ${money(PRICE[i])}.`);
       s.phase = 'act';
       return true;
@@ -835,6 +919,7 @@ export function act(s: State, player: number, action: Action, now: number, log?:
       if (shortageAuction(s, player, i, log)) return true;
       s.cash[player] -= BUILD[i];
       s.flats[i] = s.flats[i] === 4 ? TOWER : s.flats[i] + 1;
+      if (s.stats) s.stats.built[player]++;
       log?.push(`${name} builds ${s.flats[i] === TOWER ? 'an apartment tower' : 'a flat'} in ${SPACES[i].name}.`);
       return true;
     }
@@ -868,8 +953,18 @@ export function act(s: State, player: number, action: Action, now: number, log?:
         || !action.give || !action.take || !validSide(s, player, action.give) || !validSide(s, to, action.take)
         || (emptySide(action.give) && emptySide(action.take))
         || !feesAffordable(s, player, to, action.give, action.take)) return false;
-      s.trade = { from: player, to, give: structuredClone(action.give), take: structuredClone(action.take) };
+      s.trade = { from: player, to, give: structuredClone(action.give), take: structuredClone(action.take), round: 0 };
       log?.push(`${name} offers ${s.names[to]} a trade.`);
+      return true;
+    }
+    case 'counter': {
+      const t = s.trade;
+      if (!t || t.to !== player || t.round >= MAX_COUNTERS || !action.give || !action.take
+        || !validSide(s, player, action.give) || !validSide(s, t.from, action.take)
+        || (emptySide(action.give) && emptySide(action.take))
+        || !feesAffordable(s, player, t.from, action.give, action.take)) return false;
+      s.trade = { from: player, to: t.from, give: structuredClone(action.give), take: structuredClone(action.take), round: t.round + 1 };
+      log?.push(`${name} makes ${s.names[t.from]} a counter-offer.`);
       return true;
     }
     case 'accept': case 'reject': {
@@ -885,6 +980,7 @@ export function act(s: State, player: number, action: Action, now: number, log?:
         log?.push('The offer no longer works and lapses.');
         return true;
       }
+      if (s.stats) { s.stats.trades[t.from]++; s.stats.trades[t.to]++; }
       handOver(s, t.from, t.to, t.give);
       handOver(s, t.to, t.from, t.take);
       log?.push(`${name} accepts the trade with ${s.names[t.from]}.`);

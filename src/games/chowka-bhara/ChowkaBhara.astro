@@ -128,7 +128,7 @@ const COLOURS = [
             <option value="4">a computer's last move leaves you last</option>
           </select>
         </label>
-        <p class="hint muted">The jump plays a quick game behind the scenes with one human, then resumes one finishing move before the end.</p>
+        <p class="hint muted">The jump plays a quick game behind the scenes, then resumes one finishing move before the end; "you" is the first seat, which must be a person.</p>
       </fieldset>
       <div class="setup-actions">
         <button type="submit" class="btn primary start-button" id="start-button">Start game</button>
@@ -1575,15 +1575,22 @@ const COLOURS = [
         sub: `Every place decided after ${steps} steps.`,
       };
     }
+    const latest = placings[placings.length - 1];
+    const decided = placings.length === 1 ? '1st place' : `${placings.length} places`;
     return {
-      title: mine === winner ? 'You won!' : `${seated[winner].name} won${mine >= 0 ? '' : '!'}`,
-      sub: `1st place decided after ${steps} steps.`,
+      title: mine === winner ? 'You won!'
+        : myPlace > 0 ? `You finished ${ordinal(myPlace + 1)}`
+        : mine < 0 && placings.length > 1 ? `${seated[latest].name} finished ${ordinal(placings.length)}`
+        : `${seated[winner].name} won${mine >= 0 ? '' : '!'}`,
+      sub: `${decided} decided after ${steps} steps.${phase === 'over' ? '' : ' The others play on.'}`,
     };
   }
 
   /**
    * Opens (or refreshes) the race replay dialog with the standings and outlook trail so far.
-   * Modal on this device; non-modal online, where the page sits in the lobby's frame.
+   * Modal on this device once the game is over; non-modal online, where the page sits in the
+   * lobby's frame, and while play goes on for the other places, floating above the board so
+   * the players still racing can keep playing.
    */
   function openTrajectory() {
     if (seated.length < 2) return;
@@ -1604,10 +1611,14 @@ const COLOURS = [
       }).join('');
     trajectoryWatchEl.hidden = watchEl.hidden || phase !== 'over';
     trajectoryWatchEl.textContent = watchEl.textContent;
-    $('trajectory-new').hidden = onlineMode;
+    const live = phase !== 'over';
+    $('trajectory-new').hidden = onlineMode || live;
+    const modal = !onlineMode && !live;
+    trajectoryEl.classList.toggle('floating', live);
+    if (trajectoryEl.open && trajectoryEl.matches(':modal') !== modal) trajectoryEl.close();
     if (!trajectoryEl.open) {
-      if (onlineMode) trajectoryEl.show();
-      else trajectoryEl.showModal();
+      if (modal) trajectoryEl.showModal();
+      else trajectoryEl.show();
     }
     unmountTrajectory?.();
     unmountTrajectory = mountTrajectory(trajectoryEl, {
@@ -1615,6 +1626,7 @@ const COLOURS = [
       placings,
       lastStep: positions.length - 1,
       descriptions: historyDescriptions,
+      live,
       players: seated.map((p, i) => ({
         name: p.name,
         colour: p.colour,
@@ -1629,18 +1641,34 @@ const COLOURS = [
   }
 
   /**
-   * Shows the replay button once a game is over, and opens the replay by itself, after a short
-   * pause, once per ending: when first place is decided and again when playing on ends.
+   * While play goes on for the other places, the finish the replay opens for by itself, or
+   * null: online, this phone's player finishing; with several people at this device, first
+   * place and every person who finishes after it.
+   */
+  function liveFinish(): string | null {
+    if (!watching || phase === 'over' || phase === 'setup' || !placings.length) return null;
+    if (onlineMode) return placings.includes(onlineSeat) ? `seat ${onlineSeat}` : null;
+    const latest = placings[placings.length - 1];
+    return humanCount() >= 2 && (placings.length === 1 || seated[latest].level === null) ? `place ${placings.length}` : null;
+  }
+
+  /**
+   * Shows the replay button once someone has finished, and opens the replay by itself, after a
+   * short pause, once per ending: when first place is decided, again when playing on ends,
+   * and for the finishes `liveFinish` picks while the others play on.
    */
   function maybeShowTrajectory() {
-    trajectoryOpenEl.hidden = phase !== 'over' || outlookTrail.length < 2 || onlineEnded;
-    if (phase !== 'over' || onlineEnded || outlookTrail.length < 2) return;
-    const key = `${gameId}|${placings.join(',')}|${watchEl.hidden}`;
+    const ended = phase === 'over';
+    trajectoryOpenEl.hidden = !(ended || (watching && placings.length > 0)) || outlookTrail.length < 2 || onlineEnded;
+    if (onlineEnded || outlookTrail.length < 2) return;
+    const live = liveFinish();
+    if (!ended && live === null) return;
+    const key = ended ? `${gameId}|${placings.join(',')}|${watchEl.hidden}` : `${gameId}|live|${live}`;
     if (trajectoryShown === key) return;
     trajectoryShown = key;
     const id = gameId;
     setTimeout(() => {
-      if (id === gameId && phase === 'over' && trajectoryShown === key) openTrajectory();
+      if (id === gameId && trajectoryShown === key && (phase === 'over') === ended) openTrajectory();
     }, 900 * Math.min(1, Number(speedEl.value)));
   }
 
@@ -2097,17 +2125,23 @@ const COLOURS = [
   }
 
   /**
-   * Places `player`, whose last pawn has reached the centre, and ends their turn. Online, play
-   * always goes on while two or more players remain. On this device the first finish ends the
-   * game: phase 'over', the result recorded for a solo person (a win only for first place),
-   * and the option to play on. While playing on, the last player left takes the last place.
+   * Places `player`, whose last pawn has reached the centre, and ends their turn. Play goes on
+   * by itself while two or more players remain online, or at a device shared by several people
+   * while one of them is still racing: nobody has to stop for someone else's finish. Otherwise
+   * the first finish ends the game: phase 'over', the result recorded for a solo person (a win
+   * only for first place), and the option to play on. While playing on, the last player left
+   * takes the last place.
    */
   function finishPlayer(player: number) {
     const who = seated[player];
     placings.push(player);
     turn = endedTurn();
     const left = seated.map((_, i) => i).filter((i) => !placings.includes(i));
-    if (onlineMode && left.length >= 2) {
+    const sharedTable = !onlineMode && humanCount() >= 2 && left.some((i) => seated[i].level === null);
+    if (left.length >= 2 && (onlineMode || sharedTable)) {
+      if (sharedTable && placings.length === 1) {
+        statusEl.textContent = `${who.name} wins! The others play on for the remaining places.`;
+      }
       watching = true;
       lastEl.textContent = `${who.name} finishes ${ordinal(placings.length)}.`;
       recordHistory(lastEl.textContent);
@@ -2169,7 +2203,7 @@ const COLOURS = [
     matchbarEl.hidden = false;
     $('thrower').hidden = false;
     buildPawns();
-    const endgame = debugAllowed && soloHuman() && seated[0].level === null ? Number(f.get('endgame')) : 0;
+    const endgame = debugAllowed && seated[0].level === null ? Number(f.get('endgame')) : 0;
     rehearsed = false;
     if (endgame && jumpToEndgame(endgame)) return;
     startTurn();
@@ -3944,6 +3978,19 @@ const COLOURS = [
     position: static;
     margin: 1rem auto 0;
     max-height: none;
+  }
+
+  /* Opened while the others play on: floats near the top, short enough to leave the controls below it in reach. */
+  .trajectory.floating[open],
+  html[data-room] .trajectory.floating[open] {
+    position: fixed;
+    inset: 0.75rem 0 auto;
+    z-index: 40;
+    margin: 0 auto;
+    width: min(40rem, 100vw - 1.5rem);
+    max-height: min(60dvh, 36rem);
+    box-shadow: 0 18px 50px rgb(0 0 0 / 0.4);
+    border-radius: 20px;
   }
 
   .trajectory-card {

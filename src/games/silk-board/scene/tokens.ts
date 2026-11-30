@@ -18,7 +18,7 @@ export const TOKEN_IDS: readonly TokenId[] = ['auto', 'bike', 'convertible', 'mp
 /** Height of the base's top face: vehicles stand on it. */
 const BASE_TOP = 0.05;
 /** Each vehicle's length on its base (the base is 0.57 across), so they read at a similar size. */
-const LENGTH: Record<TokenId, number> = { auto: 0.5, bike: 0.52, convertible: 0.56, mpv: 0.54, sedan: 0.56, bus: 0.6 };
+export const TOKEN_LENGTH: Record<TokenId, number> = { auto: 0.5, bike: 0.52, convertible: 0.56, mpv: 0.54, sedan: 0.56, bus: 0.6 };
 
 const models = new Map<TokenId, THREE.Object3D>();
 let loading: Promise<void> | null = null;
@@ -40,7 +40,7 @@ export function loadTokens(): Promise<void> {
       try {
         const gltf = await loader.loadAsync(`/games/silk-board/tokens/${id}.glb`);
         const model = gltf.scene;
-        model.scale.setScalar(LENGTH[id]);
+        model.scale.setScalar(TOKEN_LENGTH[id]);
         model.position.y = BASE_TOP;
         model.traverse((o) => {
           const m = o as THREE.Mesh;

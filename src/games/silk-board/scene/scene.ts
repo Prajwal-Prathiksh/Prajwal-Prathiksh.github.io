@@ -17,6 +17,7 @@ import { DAY, NIGHT, RELIEF, drawBoardFace, valueNoise, drawCardBack, drawDieFac
 import { BoardLabels, type LabelMode } from './labels';
 import { BOARD, CARD_D, CARD_W, FRAMES, PILES, bandSpot, spaceAt, tokenSpot } from './layout';
 import { TOKEN_IDS, buildToken, loadTokens, type TokenId } from './tokens';
+import { PLAYER_COLOURS } from '../colours';
 
 const V3 = THREE.Vector3;
 /** Tokens are modelled about 0.5 units long; this sizes them to the spaces (0.82 wide). */
@@ -277,7 +278,7 @@ export class BoardScene {
     await tokens;
     this.timings.tokens = performance.now() - t;
     const all = new THREE.Group();
-    TOKEN_IDS.forEach((id, k) => all.add(buildToken(id, ['#e2513b', '#2f7fd8', '#2ea05a', '#e0a21b', '#8e4fc9', '#17a3a3'][k])));
+    TOKEN_IDS.forEach((id, k) => all.add(buildToken(id, PLAYER_COLOURS[k].hex)));
     all.position.y = -0.6;
     all.traverse((o) => { o.frustumCulled = false; });
     this.scene.add(all);

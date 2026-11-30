@@ -5,7 +5,7 @@
 
 import { N_SPACES, PRICE, SPACES, TOWER } from '../board';
 import { randomAction } from '../ai';
-import { CLASSIC_BANK, act, cloneState, copyState, fromPlain, newGame, toPlain, whoActs, type Rules, type State } from '../rules';
+import { CLASSIC_BANK, MAX_COUNTERS, act, cloneState, copyState, fromPlain, newGame, toPlain, whoActs, type Rules, type State } from '../rules';
 
 const fail = (message: string): never => { throw new Error(message); };
 
@@ -90,6 +90,46 @@ if (JSON.stringify(toPlain(fromPlain(JSON.parse(JSON.stringify(toPlain(a)))))) !
 const words: string[] = [];
 play(3, rulesets[0], 7, 400, false, words);
 if (words.length < 100) fail('the log stayed empty');
+
+// Statistics: kept only when asked for, one net-worth sample per turn (and one at the end), rent
+// paid equal to rent collected and to rent per space, and a turn for everyone who went bankrupt.
+{
+  let r = 5;
+  const random = () => { r = (Math.imul(r, 1103515245) + 12345) >>> 0; return r / 4294967296; };
+  for (let g = 0; g < 20; g++) {
+    const s = newGame(Array.from({ length: 2 + (g % 5) }, (_, i) => ({ name: `P${i + 1}`, token: 'auto' })), rulesets[g % 3], 700 + g, 0, true);
+    for (let k = 0; k < 20_000 && s.phase !== 'over'; k++) { const p = whoActs(s); act(s, p, randomAction(s, p, random), k * 400); }
+    const st = s.stats ?? fail('a game asked for statistics kept none');
+    const samples = st.turns + 1 + (s.phase === 'over' ? 1 : 0);
+    if (st.worth.some((w) => w.length !== samples)) fail(`game ${g}: ${samples} net-worth samples expected`);
+    const sum = (a: number[]) => a.reduce((t, x) => t + x, 0);
+    if (sum(st.rentPaid) !== sum(st.rentCollected) || sum(st.rentPaid) !== sum(st.spaceRent)) fail(`game ${g}: rent paid and collected differ`);
+    for (let p = 0; p < s.out.length; p++) if (s.out[p] && st.outTurn[p] < 0) fail(`game ${g}: a bankrupt player has no turn recorded`);
+    if (cloneState(s).stats === st) fail('cloneState shares statistics');
+    const scratch = cloneState(s);
+    if (copyState(scratch, s).stats !== null) fail('copyState kept statistics');
+  }
+  if (newGame([{ name: 'A', token: 'auto' }, { name: 'B', token: 'bike' }], rulesets[0], 1, 0).stats !== null) fail('statistics kept without being asked for');
+}
+
+// Counter-offers: an offer, a counter and a counter back, then acceptance; only the player an
+// offer is made to may counter, and an exchange allows MAX_COUNTERS counters.
+{
+  const s = newGame([{ name: 'A', token: 'auto' }, { name: 'B', token: 'bike' }], rulesets[0], 3, 0);
+  const [x, y] = [SPACES.findIndex((sp) => sp.price), SPACES.findLastIndex((sp) => sp.price)];
+  s.owner[x] = 0; s.owner[y] = 1; s.phase = 'act';
+  const side = (cash: number, spaces: number[]) => ({ cash, spaces, passes: 0 });
+  if (!act(s, 0, { type: 'propose', to: 1, give: side(0, [x]), take: side(0, [y]) }, 0)) fail('a fair offer was refused');
+  if (act(s, 0, { type: 'counter', give: side(0, [x]), take: side(0, [y]) }, 0)) fail('the proposer countered their own offer');
+  if (!act(s, 1, { type: 'counter', give: side(0, [y]), take: side(100, [x]) }, 0)) fail('a counter was refused');
+  if (s.trade?.from !== 1 || s.trade.to !== 0 || s.trade.round !== 1) fail('a counter did not turn the offer round');
+  if (!act(s, 0, { type: 'counter', give: side(50, [x]), take: side(0, [y]) }, 0)) fail('a counter to a counter was refused');
+  const cash0 = s.cash[0], cash1 = s.cash[1];
+  if (!act(s, 1, { type: 'accept' }, 0)) fail('accepting a counter was refused');
+  if (s.owner[x] !== 1 || s.owner[y] !== 0 || s.cash[0] !== cash0 - 50 || s.cash[1] !== cash1 + 50) fail('an accepted counter moved the wrong things');
+  s.trade = { from: 0, to: 1, give: side(0, [y]), take: side(0, [x]), round: MAX_COUNTERS };
+  if (act(s, 1, { type: 'counter', give: side(0, [x]), take: side(0, [y]) }, 0)) fail(`a counter past ${MAX_COUNTERS} was allowed`);
+}
 
 // 3. Speed, without checks or words: what headless games and training will see.
 const started = performance.now();

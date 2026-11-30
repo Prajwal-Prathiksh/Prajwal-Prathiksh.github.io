@@ -38,7 +38,7 @@ export interface TrajectoryPlayer {
   you: boolean;
 }
 
-/** Everything the chart needs from the finished game; players are indexed by player number. */
+/** Everything the chart needs from the game so far; players are indexed by player number. */
 export interface TrajectoryData {
   /** Outlook samples in history order. */
   trail: OutlookSample[];
@@ -49,6 +49,8 @@ export interface TrajectoryData {
   players: TrajectoryPlayer[];
   /** What happened at each history step, by step index. */
   descriptions: string[];
+  /** The game is still going (others play on for the remaining places), so its last step is "now", not the end. */
+  live?: boolean;
 }
 
 /** `1st`, `2nd`, `3rd`, `4th`: correct for the places a game has, not for 11 and up. */
@@ -193,7 +195,7 @@ function chartSvg(races: Race[], data: TrajectoryData, g: Geometry, animate: boo
     if (chance % 0.5 === 0) parts.push(`<text class="tj-axis" x="${g.left - 6}" y="${y + 4}" text-anchor="end">${chance * 100}%</text>`);
   }
   parts.push(`<text class="tj-axis" x="${g.left}" y="${g.height - 6}">Start</text>`);
-  parts.push(`<text class="tj-axis" x="${g.right}" y="${g.height - 6}" text-anchor="end">${races.at(-1)?.winner === null ? 'Stuck' : 'Finish'} · step ${races.at(-1)?.end ?? 0}</text>`);
+  parts.push(`<text class="tj-axis" x="${g.right}" y="${g.height - 6}" text-anchor="end">${data.live ? 'Now' : races.at(-1)?.winner === null ? 'Stuck' : 'Finish'} · step ${races.at(-1)?.end ?? 0}</text>`);
 
   const lines: string[] = [];
   const order = data.players.map((_, i) => i).sort((a, b) => Number(data.players[a].you) - Number(data.players[b].you));
@@ -260,7 +262,7 @@ export function mountTrajectory(root: HTMLElement, data: TrajectoryData): () => 
     const players = data.players.map((p, i) => ({ p, i, chance: sample.chances[i] }))
       .filter(({ i }) => sample.race.points.some((point) => point.chances[i] > 0))
       .sort((a, b) => b.chance - a.chance);
-    readoutEl.innerHTML = `<p class="tj-where"><span class="tj-step">${active ? `Step ${sample.step}` : 'Final'}</span><strong>${heading}</strong>${note ? `<span class="tj-note">${escapeHtml(note)}</span>` : ''}</p>
+    readoutEl.innerHTML = `<p class="tj-where"><span class="tj-step">${active ? `Step ${sample.step}` : data.live ? 'Now' : 'Final'}</span><strong>${heading}</strong>${note ? `<span class="tj-note">${escapeHtml(note)}</span>` : ''}</p>
       <ul class="tj-chips">${players.map(({ p, chance }) => `<li class="${p.you ? 'you' : ''}" style="--ink:${p.ink}"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#pawn-${p.colour}"/></svg>${escapeHtml(p.name)}<b>${percent(chance)}</b></li>`).join('')}</ul>`;
   };
 

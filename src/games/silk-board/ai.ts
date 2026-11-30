@@ -13,7 +13,7 @@ import { decide, newMemory, type Judge } from './decide';
 import { MEDIUM, evaluate, type EvalParams } from './evaluate';
 import { MS_PER_TURN, type Policy } from './match';
 import { netJudge, type NetModel } from './net';
-import { canBuild, canMortgage, canSell, type Action, type State } from './rules';
+import { act, canBuild, canMortgage, canSell, cloneState, type Action, type State } from './rules';
 
 /** The computer levels offered at setup. */
 export type Level = 'easy' | 'medium' | 'hard';
@@ -88,7 +88,16 @@ const BANKRUPT: Action = { type: 'bankrupt' };
 /** A random plausible action for `player`, who must act now (see `whoActs`); always one `act` accepts. */
 export function randomAction(s: State, player: number, random: () => number = Math.random): Action {
   const cash = s.cash[player];
-  if (s.trade && s.trade.to === player) return random() < 0.3 ? ACCEPT : REJECT;
+  if (s.trade && s.trade.to === player) {
+    const t = s.trade, r = random();
+    if (r < 0.3) return ACCEPT;
+    // Now and then a counter: the same terms turned round, with some cash asked for on top.
+    if (r < 0.45) {
+      const counter: Action = { type: 'counter', give: t.take, take: { ...t.give, cash: t.give.cash + 10 * Math.floor(random() * 5) } };
+      if (act(cloneState(s), player, counter, 0)) return counter;
+    }
+    return REJECT;
+  }
   switch (s.phase) {
     case 'auction': {
       const next = Math.max(s.auctionMin, s.auctionBid + 10 * (1 + Math.floor(random() * 5)));

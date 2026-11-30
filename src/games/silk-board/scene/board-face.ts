@@ -402,7 +402,7 @@ function drawLabel(g: G, i: number, w: number, h: number) {
   }
   let foot = '';
   if (sp.kind === 'metro' || sp.kind === 'utility') foot = money(sp.price!);
-  if (sp.kind === 'tax') foot = `Pay ${money(sp.tax!)}`;
+  if (sp.kind === 'tax') foot = sp.taxRate ? `${money(sp.tax!)} or ${Math.round(sp.taxRate * 100)}%` : `Pay ${money(sp.tax!)}`;
   if (sp.kind === 'card') foot = 'Draw a card';
   const sub = sp.kind === 'utility' ? (sp.slug === 'bescom' ? 'Electricity' : 'Water') : sp.kind === 'metro' ? 'Namma Metro' : '';
   const isCard = sp.kind === 'card';

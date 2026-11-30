@@ -44,9 +44,10 @@ function play(players: number, rules: Rules, seed: number, cap: number, verify: 
 }
 
 const rulesets: Rules[] = [
-  { end: { kind: 'last' }, park: 'none', bank: CLASSIC_BANK },
-  { end: { kind: 'last' }, park: 'pot', bank: { flats: null, towers: null } },
-  { end: { kind: 'time', minutes: 30 }, park: 'bonus', bank: { flats: 6, towers: 1 } },
+  { end: { kind: 'last' }, park: 'none', bank: CLASSIC_BANK, shortage: 'auction', bankruptToPlayer: 'classic', bankruptToBank: 'auction' },
+  { end: { kind: 'last' }, park: 'pot', bank: { flats: null, towers: null }, shortage: 'first', bankruptToPlayer: 'simple', bankruptToBank: 'return' },
+  // A scarce bank, so building auctions happen often.
+  { end: { kind: 'time', minutes: 30 }, park: 'bonus', bank: { flats: 6, towers: 1 }, shortage: 'auction', bankruptToPlayer: 'classic', bankruptToBank: 'auction' },
 ];
 
 // 1. Invariants after every action, across player counts and rule sets.

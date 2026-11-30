@@ -37,8 +37,13 @@ export interface Space {
    * group, none mortgaged), 1–4 with that many flats, 5 with an apartment tower.
    */
   rent?: number[];
-  /** Amount (lakhs) a tax space charges. */
+  /** Amount (lakhs) a tax space charges, or the most it charges when it also has a `taxRate`. */
   tax?: number;
+  /**
+   * Share of the lander's total worth a tax space charges instead, when that is less than `tax`
+   * (the classic income tax: $200 or 10%, whichever is less).
+   */
+  taxRate?: number;
   /** Which deck a card space draws from. */
   deck?: Deck;
   /** A metro line's colour, for the board. */
@@ -69,7 +74,7 @@ export const SPACES: Space[] = [
   loc('kengeri', 'Kengeri', 0, 60),
   { slug: 'card-lottery', name: 'Lottery', kind: 'card', deck: 'lottery' },
   loc('hoskote', 'Hoskote', 0, 70),
-  { slug: 'property-tax', name: 'BBMP property tax', kind: 'tax', tax: 200 },
+  { slug: 'property-tax', name: 'BBMP property tax', kind: 'tax', tax: 200, taxRate: 0.1 },
   metro('metro-purple', 'Purple Line', '#8e44ad'),
   loc('electronic-city', 'Electronic City', 1, 100),
   { slug: 'card-kismat', name: 'Kismat', kind: 'card', deck: 'kismat' },
@@ -103,7 +108,7 @@ export const SPACES: Space[] = [
   metro('metro-pink', 'Pink Line', '#e84393'),
   { slug: 'card-kismat', name: 'Kismat', kind: 'card', deck: 'kismat' },
   loc('koramangala', 'Koramangala', 7, 350),
-  { slug: 'pothole-cess', name: 'Pothole cess', kind: 'tax', tax: 100 },
+  { slug: 'pothole-cess', name: 'Pothole cess', kind: 'tax', tax: 100, taxRate: 0.05 },
   loc('indiranagar', 'Indiranagar', 7, 400),
 ];
 
@@ -124,8 +129,10 @@ export const RENT = (() => {
   SPACES.forEach((sp, i) => sp.rent?.forEach((r, k) => { t[i * 6 + k] = r; }));
   return t;
 })();
-/** Tax charged on a tax space, else 0. */
+/** Tax charged on a tax space (its most, when it has a rate), else 0. */
 export const TAX = Uint16Array.from(SPACES, (sp) => sp.tax ?? 0);
+/** Share of total worth a tax space charges when that is less than `TAX`; 0 for a flat tax. */
+export const TAX_RATE = Float32Array.from(SPACES, (sp) => sp.taxRate ?? 0);
 /** 0 for the Kismat deck, 1 for Lottery, -1 for other spaces. */
 export const DECK = Int8Array.from(SPACES, (sp) => (sp.deck === 'kismat' ? 0 : sp.deck === 'lottery' ? 1 : -1));
 /** The board indices of each group's localities. */

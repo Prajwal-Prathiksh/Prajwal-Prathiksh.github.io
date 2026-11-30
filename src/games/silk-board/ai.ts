@@ -3,7 +3,7 @@
 // afford it, bid a little at auctions, sometimes build, raise money when in debt, and answer
 // trades by chance. Allocation-light, because headless games call this for every action.
 
-import { N_SPACES, PRICE } from './board';
+import { BUILD, N_SPACES, PRICE } from './board';
 import { canBuild, canMortgage, canSell, type Action, type State } from './rules';
 
 // Shared action objects for the common cases: `act` only reads them.
@@ -25,8 +25,10 @@ export function computerAction(s: State, player: number, random: () => number = 
   if (s.trade && s.trade.to === player) return random() < 0.3 ? ACCEPT : REJECT;
   switch (s.phase) {
     case 'auction': {
-      const next = s.auctionBid + 10 * (1 + Math.floor(random() * 5));
-      return next <= Math.min(cash - 50, PRICE[s.auctionSpace] * 1.2) && random() < 0.6 ? { type: 'bid', amount: next } : PASS_BID;
+      const next = Math.max(s.auctionMin, s.auctionBid + 10 * (1 + Math.floor(random() * 5)));
+      // A property is worth up to a little over its price; one of the bank's last buildings up to twice its price.
+      const worth = s.auctionLot ? BUILD[s.auctionSpace] * 2 : PRICE[s.auctionSpace] * 1.2;
+      return next <= Math.min(cash - 50, worth) && random() < 0.6 ? { type: 'bid', amount: next } : PASS_BID;
     }
     case 'debt': {
       if (cash >= s.debt) return PAY_DEBT;

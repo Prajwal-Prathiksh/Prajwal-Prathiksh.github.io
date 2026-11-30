@@ -38,15 +38,6 @@ import '@fontsource-variable/cinzel';
         <p class="hint" id="end-hint"></p>
       </section>
       <section class="setup-section">
-        <h2>Cubbon Park</h2>
-        <div class="pills" role="radiogroup" aria-label="Cubbon Park rule">
-          <label><input type="radio" name="park" value="none" checked /><span>Just a park</span></label>
-          <label><input type="radio" name="park" value="pot" /><span>Jackpot</span></label>
-          <label><input type="radio" name="park" value="bonus" /><span>Pays {money(100)}</span></label>
-        </div>
-        <p class="hint" id="park-hint"></p>
-      </section>
-      <section class="setup-section">
         <h2>Buildings in the bank</h2>
         <div class="pills" role="radiogroup" aria-label="Buildings in the bank">
           <label><input type="radio" name="bank" value="classic" checked /><span>Classic</span></label>
@@ -59,6 +50,42 @@ import '@fontsource-variable/cinzel';
         </div>
         <p class="hint" id="bank-hint"></p>
       </section>
+      <details class="advanced" id="advanced">
+        <summary><span>Advanced rules</span><small id="adv-summary">Classic</small></summary>
+      <section class="adv-item">
+        <h3>Cubbon Park</h3>
+        <div class="pills" role="radiogroup" aria-label="Cubbon Park rule">
+          <label><input type="radio" name="park" value="none" checked /><span>Just a park</span></label>
+          <label><input type="radio" name="park" value="pot" /><span>Jackpot</span></label>
+          <label><input type="radio" name="park" value="bonus" /><span>Pays {money(100)}</span></label>
+        </div>
+        <p class="hint" id="park-hint"></p>
+      </section>
+        <section class="adv-item">
+          <h3>When the bank runs short</h3>
+          <div class="pills" role="radiogroup" aria-label="Building shortage">
+            <label><input type="radio" name="shortage" value="auction" checked /><span>Auction the last ones</span></label>
+            <label><input type="radio" name="shortage" value="first" /><span>First come</span></label>
+          </div>
+          <p class="hint" id="shortage-hint"></p>
+        </section>
+        <section class="adv-item">
+          <h3>Bankrupt to a player</h3>
+          <div class="pills" role="radiogroup" aria-label="Bankrupt to a player">
+            <label><input type="radio" name="bankruptToPlayer" value="classic" checked /><span>Classic</span></label>
+            <label><input type="radio" name="bankruptToPlayer" value="simple" /><span>Simple</span></label>
+          </div>
+          <p class="hint" id="btp-hint"></p>
+        </section>
+        <section class="adv-item">
+          <h3>Bankrupt to the bank</h3>
+          <div class="pills" role="radiogroup" aria-label="Bankrupt to the bank">
+            <label><input type="radio" name="bankruptToBank" value="auction" checked /><span>Auction everything</span></label>
+            <label><input type="radio" name="bankruptToBank" value="return" /><span>Back to the bank</span></label>
+          </div>
+          <p class="hint" id="btb-hint"></p>
+        </section>
+      </details>
       <button class="start" id="start" type="submit">Start game</button>
     </form>
 
@@ -74,9 +101,19 @@ import '@fontsource-variable/cinzel';
         <span class="bank-item" id="bank-towers-left"><i class="bk-tower" aria-hidden="true"></i><b></b><small>towers</small></span>
       </div>
       <div class="tools">
-        <button type="button" class="pill glass" id="speed-cycle" title="Game speed (S)">
-          <svg viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0" /><path d="M12 16l4-5" /></svg><span id="speed-name">Normal</span>
-        </button>
+        <div class="speed-wrap">
+          <button type="button" class="pill glass" id="speed-cycle" title="Game speed (S cycles)" aria-haspopup="menu" aria-expanded="false" aria-controls="speed-menu">
+            <svg viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0" /><path d="M12 16l4-5" /></svg><span id="speed-name">Normal</span>
+            <svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" /></svg>
+          </button>
+          <div class="speed-menu glass" id="speed-menu" role="menu" hidden>
+            <button type="button" role="menuitemradio" data-speed="1.8">Slow<small>1.8×</small></button>
+            <button type="button" role="menuitemradio" data-speed="1">Normal<small>1×</small></button>
+            <button type="button" role="menuitemradio" data-speed="0.4">Fast<small>2.5×</small></button>
+            <button type="button" role="menuitemradio" data-speed="0.2">Very fast<small>5×</small></button>
+            <button type="button" role="menuitemradio" data-speed="0.1">Ultra<small>10×</small></button>
+          </div>
+        </div>
         <button type="button" class="pill glass" id="theme-cycle" aria-label="Theme">
           <svg viewBox="0 0 24 24" class="t-auto"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></svg>
           <svg viewBox="0 0 24 24" class="t-light"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
@@ -242,7 +279,7 @@ import '@fontsource-variable/cinzel';
    */
   import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITIES, UTILITY_FACTOR, JAIL_FINE, SALARY, MAX_FLATS, MAX_TOWERS, money } from './board';
   import {
-    CLASSIC_BANK, act, bankLeft, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
+    CLASSIC_BANK, act, bankLeft, mortgageFee, taxDue, taxWorth, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
     type Action, type Rules, type State, type TradeSide,
   } from './rules';
   import { computerAction } from './ai';
@@ -325,13 +362,23 @@ import '@fontsource-variable/cinzel';
     document.querySelectorAll<HTMLElement>('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === v)));
   }
   const nextPace = () => SPEEDS[(SPEEDS.findIndex(([, x]) => x === pace) + 1) % SPEEDS.length][1];
-  $('speed-cycle').addEventListener('click', () => {
-    setPace(nextPace());
-    toast(`Speed: ${$('speed-name').textContent}`);
-  });
-  document.querySelectorAll<HTMLElement>('[data-speed]').forEach((b) => b.addEventListener('click', () => setPace(Number(b.dataset.speed))));
+  /** Opens or closes the speed menu under its button. */
+  function speedMenu(open: boolean) {
+    const m = $('speed-menu');
+    if (open === !m.hidden) return;
+    $('speed-cycle').setAttribute('aria-expanded', String(open));
+    m.hidden = !open;
+    if (open && !reduceMotion) m.animate([{ opacity: 0, transform: 'translateY(-6px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: SPRING.easing });
+  }
+  $('speed-cycle').addEventListener('click', () => speedMenu($('speed-menu').hidden === true));
+  document.querySelectorAll<HTMLElement>('[data-speed]').forEach((b) => b.addEventListener('click', () => { setPace(Number(b.dataset.speed)); speedMenu(false); }));
+  document.addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest('.speed-wrap')) speedMenu(false); });
   addEventListener('keydown', (e) => {
-    if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement) && !$('game').classList.contains('setting-up')) $('speed-cycle').click();
+    if (e.key === 'Escape') speedMenu(false);
+    if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement) && !$('game').classList.contains('setting-up')) {
+      setPace(nextPace());
+      toast(`Speed: ${$('speed-name').textContent}`);
+    }
   });
   setPace(pace);
 
@@ -455,12 +502,24 @@ import '@fontsource-variable/cinzel';
     classic: `32 flats and 12 towers, as in the classic game. When they run out, nobody can build until someone sells.`,
     unlimited: 'The bank never runs out: build as much as you can afford.',
     custom: 'Your own stock. A scarce bank makes buildings a race; a tower gives four flats back to the bank.',
+    'shortage-auction': 'Classic: when more players could build than the bank has buildings left, each of the last ones goes to the highest bidder.',
+    'shortage-first': 'Whoever builds first gets the last flats and towers.',
+    'btp-classic': 'Classic: the creditor gets the cash, everything owned, and the buildings sold back at half price; they pay 10% interest on each mortgage they take over.',
+    'btp-simple': 'The creditor gets the cash and everything owned; buildings are lost, and mortgages pass over free.',
+    'btb-auction': 'Classic: every property is auctioned at once, its mortgage cleared.',
+    'btb-return': 'Properties go back to the bank, for anyone who lands on them to buy.',
   };
   function showHints() {
     const f = new FormData($<HTMLFormElement>('setup'));
     $('end-hint').textContent = HINTS[String(f.get('end'))];
     $('park-hint').textContent = HINTS[String(f.get('park'))];
     $('bank-hint').textContent = HINTS[String(f.get('bank'))];
+    $('shortage-hint').textContent = HINTS[`shortage-${f.get('shortage')}`] + (f.get('bank') === 'unlimited' ? ' (An unlimited bank never runs short.)' : '');
+    $('btp-hint').textContent = HINTS[`btp-${f.get('bankruptToPlayer')}`];
+    $('btb-hint').textContent = HINTS[`btb-${f.get('bankruptToBank')}`];
+    // The collapsed section says how many rules differ from the classic game.
+    const changed = [f.get('park') !== 'none', f.get('shortage') !== 'auction', f.get('bankruptToPlayer') !== 'classic', f.get('bankruptToBank') !== 'auction'].filter(Boolean).length;
+    $('adv-summary').textContent = changed ? `${changed} change${changed > 1 ? 's' : ''} from classic` : 'Classic';
     $('bank-custom').hidden = f.get('bank') !== 'custom';
     $('minutes').hidden = f.get('end') !== 'time';
   }
@@ -554,6 +613,9 @@ import '@fontsource-variable/cinzel';
       end: f.get('end') === 'time' ? { kind: 'time', minutes: Number(f.get('minutes')) } : { kind: 'last' },
       park: f.get('park') as Rules['park'],
       bank: bankRule(f),
+      shortage: f.get('shortage') as Rules['shortage'],
+      bankruptToPlayer: f.get('bankruptToPlayer') as Rules['bankruptToPlayer'],
+      bankruptToBank: f.get('bankruptToBank') as Rules['bankruptToBank'],
     };
     const playing = seats.filter((s) => s.kind !== 'off');
     state = newGame(playing.map((s) => ({ name: s.name, token: s.token })), rules, (Math.random() * 2 ** 31) | 0, Date.now());
@@ -1012,8 +1074,13 @@ import '@fontsource-variable/cinzel';
       band = sp.slug === 'bescom' ? '#f0a422' : '#3f8fd0'; kicker = sp.slug === 'bescom' ? 'Utility · Electricity' : 'Utility · Water'; price = money(sp.price!);
       rows = row('One owned', `${UTILITY_FACTOR[1]} × dice`) + row('Both owned', `${UTILITY_FACTOR[2]} × dice`);
     } else if (sp.kind === 'tax') {
-      band = '#d9a35a'; kicker = 'Tax'; price = `Pay ${money(sp.tax!)}`;
-      note = sp.slug === 'property-tax' ? 'The city sends its annual bill.' : 'Every road needs fixing. Pay the cess.';
+      band = '#d9a35a'; kicker = 'Tax';
+      const pct = Math.round((sp.taxRate ?? 0) * 100);
+      price = sp.taxRate ? `${money(sp.tax!)} or ${pct}% of your worth` : `Pay ${money(sp.tax!)}`;
+      const v = viewer();
+      const yours = v >= 0 && sp.taxRate ? ` You would pay ${money(taxDue(state, v, i))} now (${pct}% of ${money(taxWorth(state, v))} is ${money(Math.round((sp.taxRate) * taxWorth(state, v)))}).` : '';
+      note = (sp.slug === 'property-tax' ? 'The city sends its annual bill.' : 'Every road needs fixing. Pay the cess.')
+        + (sp.taxRate ? ` Whichever is less: ${money(sp.tax!)}, or ${pct}% of your total worth (cash, the printed price of everything you own and what your buildings cost).${yours}` : '');
     } else {
       [kicker, price, note] = SPACE_TEXT[sp.slug] ?? SPACE_TEXT[sp.kind];
       band = ({ start: '#f2c230', jail: '#b8492f', park: '#3f8f4e', 'go-to-jail': '#e8692e', 'card-kismat': '#b8492f', 'card-lottery': '#3f8f4e' } as Record<string, string>)[sp.slug in SPACE_TEXT ? sp.slug : sp.kind] ?? band;
@@ -1329,20 +1396,27 @@ import '@fontsource-variable/cinzel';
       if (auctionShown >= 0) finishAuction();
       return;
     }
-    const i = state.auctionSpace, sp = SPACES[i];
-    const opening = auctionShown !== i;
+    const i = state.auctionSpace, sp = SPACES[i], lot = state.auctionLot;
+    const opening = auctionShown !== i * 4 + lot;
     if (opening) {
       clearTimeout(auctionTimer);
       el.classList.remove('done');
       $<HTMLImageElement>('auc-art').src = `/games/silk-board/spaces/${sp.slug}.avif`;
       el.style.setProperty('--band', bandOf(i));
-      $('auc-kicker').textContent = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utility';
-      $('auc-title').textContent = sp.name;
-      $('auc-list').textContent = `List price ${money(PRICE[i])}${sp.rent ? ` · rent from ${money(sp.rent[0])}` : ''} · any bid can win`;
+      if (lot) {
+        // One of the bank's last flats or towers: the builder places it on this space if they win.
+        $('auc-kicker').textContent = `The bank's last ${lot === 2 ? 'towers' : 'flats'}`;
+        $('auc-title').textContent = lot === 2 ? 'An apartment tower' : 'A flat';
+        $('auc-list').textContent = `${state.names[state.current]} wants it for ${sp.name}. Opens at ${money(state.auctionMin)}; the winner builds it on their own group.`;
+      } else {
+        $('auc-kicker').textContent = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utility';
+        $('auc-title').textContent = sp.name;
+        $('auc-list').textContent = `List price ${money(PRICE[i])}${sp.rent ? ` · rent from ${money(sp.rent[0])}` : ''} · any bid can win${state.auctionQueue.length ? ` · ${state.auctionQueue.length} more to come` : ''}`;
+      }
       auctionBidShown = -1;
     }
     const bid = state.auctionBid, lead = state.auctionLeader, turn = state.auctionTurn;
-    setText($('auc-bid'), bid ? money(bid) : 'No bids yet');
+    setText($('auc-bid'), bid ? money(bid) : lot ? `Opens at ${money(state.auctionMin)}` : 'No bids yet');
     setHTML($('auc-leader'), lead >= 0 ? `<img src="${tokenImg(state.tokens[lead])}" alt="" />${escapeHtml(state.names[lead])} leads` : 'Opening bid is yours to make');
     if (bid !== auctionBidShown && auctionBidShown >= 0 && !reduceMotion) $('auc-bid').animate([{ transform: 'scale(1.18)', color: 'var(--marigold)' }, { transform: 'none' }], { duration: 420, easing: SPRING.easing });
     auctionBidShown = bid;
@@ -1358,26 +1432,35 @@ import '@fontsource-variable/cinzel';
     if (!person) $('auc-wait').textContent = turn >= 0 ? `${state.names[turn]} is thinking…` : '';
     if (person) {
       const cash = state.cash[turn];
-      setHTML($('auc-steps'), [10, 50, 100, 250].map((step) => `<button type="button" class="act${step === 10 ? ' primary' : ''}" data-raise="${step}" ${bid + step > cash || busy ? 'disabled' : ''}>+${money(step)}<small>${money(bid + step)}</small></button>`).join(''));
+      setHTML($('auc-steps'), [10, 50, 100, 250].map((step) => {
+        const to = raiseTo(step);
+        const opening = !bid && lot;
+        return `<button type="button" class="act${step === 10 ? ' primary' : ''}" data-raise="${step}" ${to > cash || busy ? 'disabled' : ''}>${opening ? money(to) : `+${money(step)}`}<small>${opening ? (step === 10 ? 'opening bid' : `+${money(step)} over`) : money(to)}</small></button>`;
+      }).join(''));
       const input = $<HTMLInputElement>('auc-amount');
-      if (opening || Number(input.value) <= bid) input.value = String(Math.min(cash, bid + 10));
-      input.min = String(bid + 1);
+      if (opening || Number(input.value) <= bid) input.value = String(Math.min(cash, raiseTo(10)));
+      input.min = String(Math.max(bid + 1, state.auctionMin));
       input.max = String(cash);
       checkCustomBid();
     }
     if (opening) {
-      auctionShown = i;
+      auctionShown = i * 4 + lot;
       el.hidden = false;
       if (!reduceMotion && scene) { const at = scene.screenOf(i); growFrom(el, at.x, at.y); }
     }
   }
 
+  /** The bid a quick raise makes: `step` over the highest bid, and never under the opening price. */
+  const raiseTo = (step: number) => (state.auctionBid ? state.auctionBid + step
+    : state.auctionLot ? state.auctionMin + (step === 10 ? 0 : step) : Math.max(state.auctionMin, step));
+
   /** Checks the typed bid and says why it cannot be placed. */
   function checkCustomBid() {
     const turn = state.auctionTurn;
     const v = Math.floor(Number($<HTMLInputElement>('auc-amount').value) || 0);
-    const why = v <= state.auctionBid ? `Bid more than ${money(state.auctionBid)}` : v > state.cash[turn] ? `You have ${money(state.cash[turn])}` : '';
-    $('auc-hint').textContent = why || `Bid ${money(v)}${v > PRICE[state.auctionSpace] ? `, ${money(v - PRICE[state.auctionSpace])} over the list price` : ''}`;
+    const why = v < state.auctionMin ? `Bid at least ${money(state.auctionMin)}` : v <= state.auctionBid ? `Bid more than ${money(state.auctionBid)}` : v > state.cash[turn] ? `You have ${money(state.cash[turn])}` : '';
+    const list = state.auctionLot ? 0 : PRICE[state.auctionSpace];
+    $('auc-hint').textContent = why || `Bid ${money(v)}${list && v > list ? `, ${money(v - list)} over the list price` : ''}`;
     $('auc-hint').classList.toggle('bad', !!why);
     $<HTMLButtonElement>('auc-bid-btn').disabled = !!why || busy;
   }
@@ -1401,12 +1484,12 @@ import '@fontsource-variable/cinzel';
 
   $('auc-steps').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-raise]');
-    if (b) personDoes({ type: 'bid', amount: state.auctionBid + Number(b.dataset.raise) });
+    if (b) personDoes({ type: 'bid', amount: raiseTo(Number(b.dataset.raise)) });
   });
   $('auc-amount').addEventListener('input', checkCustomBid);
   document.querySelectorAll<HTMLButtonElement>('[data-nudge]').forEach((b) => b.addEventListener('click', () => {
     const input = $<HTMLInputElement>('auc-amount');
-    input.value = String(Math.max(state.auctionBid + 1, (Number(input.value) || 0) + Number(b.dataset.nudge)));
+    input.value = String(Math.max(state.auctionBid + 1, state.auctionMin, (Number(input.value) || 0) + Number(b.dataset.nudge)));
     checkCustomBid();
   }));
   $('auc-bid-btn').addEventListener('click', () => personDoes({ type: 'bid', amount: Math.floor(Number($<HTMLInputElement>('auc-amount').value)) }));
@@ -1424,6 +1507,10 @@ import '@fontsource-variable/cinzel';
   /** Selectable property tiles for one side of the trade. */
   /** Selectable property tiles for one side of the trade, grouped by colour group, in a compact grid that stays tidy however many there are. */
   const tiles = (p: number, name: string) => {
+    // Green corridor passes can change hands too; each is worth the jail fine.
+    const passes = Array.from({ length: state.passes[p] }, (_, k) =>
+      `<label class="tile pass"><input type="checkbox" name="${name}-pass" value="${k}" /><span class="pass-face">Green corridor pass</span><span>Leave Silk Board free<small>worth about ${money(JAIL_FINE)}</small></span><i class="tick" aria-hidden="true"></i></label>`).join('');
+    const passGroup = passes ? `<div class="tg"><p class="tg-head" style="--band:#2e9e57">Passes</p><div class="tg-grid">${passes}</div></div>` : '';
     const groups = new Map<string, number[]>();
     for (const i of tradable(p)) {
       const key = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities';
@@ -1431,7 +1518,7 @@ import '@fontsource-variable/cinzel';
     }
     return [...groups].map(([g, spaces]) => `<div class="tg"><p class="tg-head" style="--band:${bandOf(spaces[0])}">${escapeHtml(g)}</p><div class="tg-grid">${spaces.map((i) =>
       `<label class="tile${state.mortgaged[i] ? ' mortgaged' : ''}" style="--band:${bandOf(i)}" title="${escapeHtml(SPACES[i].name)}, ${money(PRICE[i])}${state.mortgaged[i] ? ', mortgaged' : ''}"><input type="checkbox" name="${name}" value="${i}" /><img src="${thumb(i)}" alt="" loading="lazy" /><span>${escapeHtml(SPACES[i].name)}<small>${money(PRICE[i])}${state.mortgaged[i] ? ' · M' : ''}</small></span><i class="tick" aria-hidden="true"></i></label>`).join('')}</div></div>`).join('')
-      || '<p class="note">Nothing tradable.</p>';
+      + passGroup || '<p class="note">Nothing tradable.</p>';
   };
   const who = (p: number, label: string) => `<img src="${tokenImg(state.tokens[p])}" alt="" style="--ring:${COLOURS[p]}" /><span><small>${label}</small>${escapeHtml(state.names[p])}</span><b>${money(state.cash[p])}</b>`;
   const tradePartner = () => Number(document.querySelector<HTMLInputElement>('#trade-with input:checked')?.value ?? -1);
@@ -1441,17 +1528,23 @@ import '@fontsource-variable/cinzel';
     const p = viewer(), q = tradePartner();
     if (p < 0 || q < 0) return;
     const checked = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]:checked`)].map((c) => Number(c.value));
-    const give: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('give-cash').value) || 0)), spaces: checked('give'), passes: 0 };
-    const take: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('take-cash').value) || 0)), spaces: checked('take'), passes: 0 };
-    const vGive = give.cash + give.spaces.reduce((t, i) => t + tradeValue(i), 0);
-    const vTake = take.cash + take.spaces.reduce((t, i) => t + tradeValue(i), 0);
+    const give: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('give-cash').value) || 0)), spaces: checked('give'), passes: checked('give-pass').length };
+    const take: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('take-cash').value) || 0)), spaces: checked('take'), passes: checked('take-pass').length };
+    const vGive = give.cash + give.passes * JAIL_FINE + give.spaces.reduce((t, i) => t + tradeValue(i), 0);
+    const vTake = take.cash + take.passes * JAIL_FINE + take.spaces.reduce((t, i) => t + tradeValue(i), 0);
+    const yourFee = mortgageFee(take.spaces, state.mortgaged), theirFee = mortgageFee(give.spaces, state.mortgaged);
     const diff = vTake - vGive;
-    $('tr-give-n').textContent = give.spaces.length ? `${give.spaces.length} selected` : '';
-    $('tr-take-n').textContent = take.spaces.length ? `${take.spaces.length} selected` : '';
+    const picked = (t: TradeSide) => t.spaces.length + t.passes;
+    $('tr-give-n').textContent = picked(give) ? `${picked(give)} selected` : '';
+    $('tr-take-n').textContent = picked(take) ? `${picked(take)} selected` : '';
     $('trade-sum').innerHTML = `<div><small>You give</small><b>${money(vGive)}</b></div><div class="${diff >= 0 ? 'gain' : 'spend'}"><small>${diff >= 0 ? 'You gain' : 'You lose'}</small><b>${money(Math.abs(diff))}</b></div><div><small>You get</small><b>${money(vTake)}</b></div>`;
     const ok = act(cloneState(state), p, { type: 'propose', to: q, give, take }, Date.now());
     const empty = !vGive && !vTake;
-    $('trade-note').textContent = empty ? 'Pick what you give and what you ask for.' : ok ? 'Values use list prices; mortgaged places count half.' : give.cash > state.cash[p] ? `You only have ${money(state.cash[p])}.` : take.cash > state.cash[q] ? `${state.names[q]} only has ${money(state.cash[q])}.` : 'That offer does not work.';
+    const fees = [yourFee ? `you pay the bank ${money(yourFee)} interest on the mortgages you take over` : '', theirFee ? `${state.names[q]} pays ${money(theirFee)} on theirs` : ''].filter(Boolean).join('; ');
+    $('trade-note').textContent = empty ? 'Pick what you give and what you ask for.'
+      : ok ? `Values use list prices; mortgaged places count half.${fees ? ` On top, ${fees}.` : ''}`
+      : give.cash > state.cash[p] ? `You only have ${money(state.cash[p])}.` : take.cash > state.cash[q] ? `${state.names[q]} only has ${money(state.cash[q])}.`
+      : fees ? `Not enough cash for the mortgage interest: ${fees}.` : 'That offer does not work.';
     $<HTMLButtonElement>('trade-send').disabled = !ok;
     return { q, give, take, ok };
   }
@@ -1693,6 +1786,14 @@ import '@fontsource-variable/cinzel';
   /* Buildings left in the bank */
   .topbar { justify-content: flex-start; }
   .tools { margin-left: auto; }
+  .speed-wrap { position: relative; }
+  #speed-cycle .chev { width: 14px; height: 14px; margin-left: -2px; opacity: .7; transition: transform .25s; }
+  #speed-cycle[aria-expanded='true'] .chev { transform: rotate(180deg); }
+  .speed-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 170px; display: grid; gap: 2px; padding: 6px; border-radius: 16px; z-index: 8; transform-origin: top right; }
+  .speed-menu button { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; }
+  .speed-menu button small { font-size: 12px; font-weight: 700; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .speed-menu button:hover { background: var(--chip); }
+  .speed-menu button[aria-pressed='true'] { background: var(--chip-on); box-shadow: inset 3px 0 0 var(--marigold); }
   .bank { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 14px; border-radius: 999px; font-variant-numeric: tabular-nums; }
   .bank-item { display: flex; align-items: center; gap: 5px; font-size: 13px; }
   .bank-item b { display: inline-block; font-size: 16px; font-weight: 800; }
@@ -1704,6 +1805,14 @@ import '@fontsource-variable/cinzel';
   .bk-tower { width: 10px; height: 17px; background: linear-gradient(#e2513b, #a83322); clip-path: polygon(50% 0, 100% 22%, 100% 100%, 0 100%, 0 22%); }
   .setting-up .bank { display: none; }
   .props-sum :global(.props-bank) { grid-column: 1 / -1; margin: 0; padding: 7px 10px; border-radius: 12px; background: var(--chip); font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+  .advanced { border-radius: 18px; background: var(--chip); border: 1px solid var(--glass-edge); }
+  .advanced summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; list-style: none; cursor: pointer; font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+  .advanced summary::-webkit-details-marker { display: none; }
+  .advanced summary::after { content: ''; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .3s; margin-left: 4px; }
+  .advanced[open] summary::after { transform: rotate(-135deg); }
+  .advanced summary small { margin-left: auto; font-size: 11.5px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--marigold); }
+  .adv-item { padding: 4px 14px 12px; }
+  .adv-item h3 { margin: 0 0 6px; font-size: 13px; font-weight: 800; color: var(--ink); }
   .bank-custom { display: grid; gap: 6px; margin-top: 8px; }
   .bank-custom label { display: grid; grid-template-columns: 64px 40px 1fr 40px; gap: 6px; align-items: center; font-size: 13px; font-weight: 700; color: var(--ink-soft); }
   .bank-custom input { height: 40px; min-width: 0; padding: 0 12px; border-radius: 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 800; text-align: center; }
@@ -2016,6 +2125,7 @@ import '@fontsource-variable/cinzel';
   .tr-props :global(.tile input) { position: absolute; opacity: 0; pointer-events: none; }
   .tr-props :global(.tile img) { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 3px solid var(--band); }
   .tr-props :global(.tile.mortgaged img) { filter: grayscale(1); }
+  .tr-props :global(.tile .pass-face) { display: grid; place-items: center; aspect-ratio: 16 / 9; padding: 6px; background: linear-gradient(135deg, #3fb86a, #1f7a44); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-align: center; white-space: normal; border-bottom: 3px solid #1f7a44; }
   .tr-props :global(.tile span) { padding: 5px 7px 6px; font-weight: 700; font-size: 12px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tr-props :global(.tile small) { display: block; font-weight: 600; font-size: 11px; color: var(--ink-soft); }
   .tr-props :global(.tick) { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; background: rgb(0 0 0 / .25); box-shadow: 0 1px 4px rgb(0 0 0 / .35); transition: background .2s, border-color .2s, transform .3s cubic-bezier(.2, 1.6, .4, 1); }

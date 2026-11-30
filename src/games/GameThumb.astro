@@ -20,6 +20,31 @@ const pebbles = [
   ['#a9c6f2', '#2c5aa0', '#10284f'],
 ];
 
+// Chopsticks gloves, in the geometry of ./chopsticks/Hand.astro (a 100 x 124 box): each finger
+// is raised or sunk behind the palm to the knuckle line.
+const gloveFingers = [[23, 18], [38.5, 9], [54, 15], [69, 28]];
+const gloves = ([
+  // [centre x, top y, fingers up, far side, mirrored]
+  [104, 17, 1, true, false],
+  [216, 17, 3, true, true],
+  [104, 103, 2, false, true],
+  [216, 103, 1, false, false],
+] as const).map(([cx, y, up, far, mirrored]) => ({
+  far,
+  selected: !far && cx < 160,
+  target: far && cx > 160,
+  transform: `translate(${cx - 33} ${y}) scale(0.66)`,
+  inner: [far ? 'rotate(180 50 62)' : '', mirrored ? 'translate(100 0) scale(-1 1)' : ''].join(' ').trim() || undefined,
+  fingers: gloveFingers.map(([x, top], i) => ({ x, y: i < up ? top : 46, h: 70 - top, shine: Math.max(8, 42 - top) })),
+}));
+
+// Wordling: two guesses and the solving row, then an empty row of wells.
+const wordRows = [
+  ['STARE', 'aparr'],
+  ['PILOT', 'capac'],
+  ['PLANT', 'ccccc'],
+] as const;
+
 // Chowka Bhara comes on two boards, drawn from the game's own geometry.
 const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([size, x, y, cell]) => {
   const board = boardFor(size);
@@ -68,72 +93,115 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
   {
     slug === 'tic-tac-toe' && (
       <g>
-        <rect width="320" height="200" fill="#1c2127" />
-        <g stroke="#e9e5dc" stroke-width="5" stroke-linecap="round" opacity="0.85">
-          <path d="M135 38v124M185 38v124M98 75h124M98 125h124" />
+        <defs>
+          <linearGradient id={id('wood')} x1="0" y1="0" x2="1" y2="0.25">
+            <stop offset="0" class="ttt-wood-a" />
+            <stop offset="0.4" class="ttt-wood-b" />
+            <stop offset="0.7" class="ttt-wood-a" />
+            <stop offset="1" class="ttt-wood-b" />
+          </linearGradient>
+          <radialGradient id={id('slate')} cx="45%" cy="35%" r="80%">
+            <stop offset="0" class="ttt-slate" />
+            <stop offset="1" class="ttt-slate-deep" />
+          </radialGradient>
+        </defs>
+        <rect x="-4" y="-4" width="328" height="208" class="ttt-wall" />
+        <rect x="76" y="10" width="168" height="174" rx="10" fill={`url(#${id('wood')})`} />
+        <rect x="76" y="10" width="168" height="174" rx="10" fill="none" stroke="#000" stroke-opacity="0.25" />
+        <rect x="88" y="22" width="144" height="144" rx="3" fill={`url(#${id('slate')})`} stroke="#000" stroke-opacity="0.35" />
+        <g fill="none" stroke="#f6f2e6" stroke-width="3.2" stroke-linecap="round" opacity="0.85">
+          <path d="M136 30l0.6 128M184 29l-0.4 129" stroke-dasharray="22 2 30 1.5 40 2" />
+          <path d="M95 70l130 0.8M96 118l129-0.6" stroke-dasharray="34 2 26 1.5 50 2" />
         </g>
-        <g stroke="#7cb7e0" stroke-width="7" stroke-linecap="round">
-          <path d="M102 42l16 16M118 42l-16 16" />
-          <path d="M152 92l16 16M168 92l-16 16" />
-          <path d="M202 142l16 16M218 142l-16 16" />
+        <g fill="none" stroke="#ff8b6b" stroke-width="5" stroke-linecap="round" opacity="0.92">
+          <path d="M100 34l24 24M124 34l-24 24" />
+          <path d="M148 82l24 24M172 82l-24 24" />
+          <path d="M196 130l24 24M220 130l-24 24" />
         </g>
-        <g fill="none" stroke="#e8b44d" stroke-width="7">
-          <circle cx="160" cy="50" r="11" />
-          <circle cx="110" cy="150" r="11" />
+        <g fill="none" stroke="#ffd45e" stroke-width="4.5" opacity="0.85">
+          <circle cx="160" cy="46" r="13" />
+          <circle cx="112" cy="94" r="13" />
         </g>
+        <path d="M100 34L220 154" stroke="#fff4d6" stroke-width="11" stroke-linecap="round" opacity="0.22" />
+        <path d="M100 34L220 154" stroke="#fffaf0" stroke-width="5" stroke-linecap="round" opacity="0.95" />
+        <rect x="76" y="176" width="168" height="10" rx="3" class="ttt-ledge" />
+        <rect x="176" y="172" width="22" height="5" rx="2.5" fill="#ff9f86" />
+        <rect x="203" y="172" width="16" height="5" rx="2.5" fill="#ffe08a" />
       </g>
     )
   }
   {
     slug === 'chopsticks' && (
       <g>
-        <rect width="320" height="200" fill="#232830" />
-        <g fill="#2f353e" stroke="#aeb6c0" stroke-width="3" stroke-linejoin="round">
-          {/* Two hands facing each other: two fingers against one. */}
-          <g transform="translate(70 36)">
-            <rect x="18" y="0" width="13" height="56" rx="6.5" fill="#3c4b5c" />
-            <rect x="33" y="-6" width="13" height="62" rx="6.5" fill="#3c4b5c" />
-            <rect x="48" y="30" width="13" height="26" rx="6.5" />
-            <rect x="63" y="38" width="13" height="20" rx="6.5" />
-            <rect x="14" y="44" width="64" height="52" rx="20" />
-            <rect x="4" y="54" width="16" height="34" rx="8" transform="rotate(-22 12 70)" />
+        <defs>
+          <radialGradient id={id('felt')} cx="50%" cy="45%" r="70%">
+            <stop offset="0" class="chop-felt" />
+            <stop offset="1" class="chop-felt-deep" />
+          </radialGradient>
+          <radialGradient id={id('glow')}>
+            <stop offset="0" stop-color="#ffc49a" stop-opacity="0.75" />
+            <stop offset="1" stop-color="#ffc49a" stop-opacity="0" />
+          </radialGradient>
+          <linearGradient id={id('rim')} x1="0" y1="0" x2="1" y2="0.15">
+            <stop offset="0" stop-color="#6e3a1b" />
+            <stop offset="0.3" stop-color="#8b4c25" />
+            <stop offset="0.55" stop-color="#74401f" />
+            <stop offset="0.8" stop-color="#8f522a" />
+            <stop offset="1" stop-color="#6a3719" />
+          </linearGradient>
+        </defs>
+        <rect x="-4" y="-4" width="328" height="208" fill={`url(#${id('rim')})`} />
+        <rect x="9" y="9" width="302" height="182" rx="16" fill={`url(#${id('felt')})`} stroke="#000" stroke-opacity="0.3" />
+        <path d="M24 100h272" stroke="#fff" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="7 6" />
+        <ellipse cx="104" cy="140" rx="54" ry="50" fill={`url(#${id('glow')})`} />
+        <circle cx="216" cy="58" r="39" fill="none" stroke="#fff" stroke-opacity="0.85" stroke-width="2.4" stroke-dasharray="7 5" />
+        {gloves.map((g) => (
+          <g transform={g.transform} class={g.far ? 'chop-far' : 'chop-near'}>
+            <g transform={g.selected ? 'translate(0 -8)' : undefined}>
+              <g transform={g.inner}>
+                {g.fingers.map((f) => (
+                  <g>
+                    <rect class="glove-cloth" x={f.x} y={f.y} width="14" height={f.h} rx="7" />
+                    <rect x={f.x + 3.5} y={f.y + 5} width="3.2" height={f.shine} rx="1.6" fill="#fff" opacity="0.5" />
+                  </g>
+                ))}
+                <rect class="glove-cloth" x="19" y="54" width="68" height="52" rx="20" />
+                <path class="glove-stitch" d="M40 70v14M53 68v16M66 70v14" />
+                <g transform="rotate(30 21 82)">
+                  <rect class="glove-cloth" x="12" y="64" width="17" height="34" rx="8.5" />
+                </g>
+                <path class="glove-cuff" d="M29 97h48l5 21q0.6 4 -3.4 4h-51.2q-4 0 -3.4 -4z" />
+                <path d="M28.2 103.5h49.6l1.2 5.5h-52z" fill="#fff" opacity="0.55" />
+              </g>
+            </g>
           </g>
-          <g transform="translate(250 164) rotate(180)">
-            <rect x="18" y="0" width="13" height="56" rx="6.5" fill="#3c4b5c" />
-            <rect x="33" y="30" width="13" height="26" rx="6.5" />
-            <rect x="48" y="32" width="13" height="24" rx="6.5" />
-            <rect x="63" y="38" width="13" height="20" rx="6.5" />
-            <rect x="14" y="44" width="64" height="52" rx="20" />
-            <rect x="4" y="54" width="16" height="34" rx="8" transform="rotate(-22 12 70)" />
-          </g>
-        </g>
+        ))}
       </g>
     )
   }
   {
     slug === 'wordling' && (
-      <g font-family="ui-sans-serif, system-ui, sans-serif" font-weight="700" font-size="28" text-anchor="middle">
-        <rect width="320" height="200" fill="#16191d" />
-        {['W', 'O', 'R', 'D', 'S'].map((ch, i) => {
-          const state = ['absent', 'present', 'correct', 'absent', 'correct'][i];
-          const fill = state === 'correct' ? '#7cb7e0' : state === 'present' ? '#d9a441' : '#22262b';
-          return (
-            <g transform={`translate(${46 + i * 48} 52)`}>
-              <rect width="42" height="42" rx="6" fill={fill} />
-              {state === 'present' && <circle cx="35" cy="7" r="3" fill="#121417" />}
-              <text x="21" y="31" fill={state === 'absent' ? '#6b727b' : '#121417'}>{ch}</text>
-            </g>
-          );
-        })}
-        {['P', 'L', 'A', 'Y'].map((ch, i) => (
-          <g transform={`translate(${46 + i * 48} 104)`}>
-            <rect width="42" height="42" rx="6" fill="none" stroke="#8b9097" stroke-width="2" />
-            <text x="21" y="31" fill="#e6e4e0">{ch}</text>
-          </g>
+      <g font-family="ui-sans-serif, system-ui, sans-serif" font-weight="800" font-size="21" text-anchor="middle">
+        <rect x="-4" y="-4" width="328" height="208" class="word-bg" />
+        <rect x="58" y="14" width="204" height="172" rx="14" class="word-tray" />
+        <rect x="58" y="14" width="204" height="172" rx="14" fill="none" class="word-tray-line" />
+        {wordRows.map(([word, marks], r) =>
+          [...word].map((ch, i) => {
+            const state = marks[i] === 'c' ? 'correct' : marks[i] === 'p' ? 'present' : 'absent';
+            return (
+              <g transform={`translate(${68 + i * 37.5} ${24 + r * 39})`} class={`word-${state}`}>
+                <rect y="3" width="33" height="33" rx="6" class="word-edge" />
+                <rect width="33" height="33" rx="6" class="word-face" />
+                <rect x="2" y="1.5" width="29" height="8" rx="4" fill="#fff" opacity="0.1" />
+                {state === 'present' && <circle cx="27.5" cy="5.5" r="2.2" class="word-dot" />}
+                <text x="16.5" y="24.5" class="word-ink">{ch}</text>
+              </g>
+            );
+          }),
+        )}
+        {[0, 1, 2, 3, 4].map((i) => (
+          <rect x={68 + i * 37.5} y="141" width="33" height="33" rx="6" class="word-well" />
         ))}
-        <g transform="translate(238 104)">
-          <rect width="42" height="42" rx="6" fill="none" stroke="#2a2e34" stroke-width="2" />
-        </g>
       </g>
     )
   }
@@ -298,9 +366,122 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
 </svg>
 
 <style>
+  /* Overflow shows the backgrounds drawn a few units past the viewBox, which the card's frame
+     clips: they cover the frame's own background where a fractional edge would let it show. */
   .thumb {
     display: block;
     width: 100%;
     height: 100%;
+    overflow: visible;
+  }
+
+  /* Theme-aware fills follow each game's own palette in light and dark. */
+  .ttt-wall {
+    fill: light-dark(#e9dcc6, #171a1e);
+  }
+
+  .ttt-wood-a {
+    stop-color: light-dark(#a96a33, #7e5030);
+  }
+
+  .ttt-wood-b {
+    stop-color: light-dark(#c98c4f, #9c663e);
+  }
+
+  .ttt-slate {
+    stop-color: light-dark(#37594a, #2c3337);
+  }
+
+  .ttt-slate-deep {
+    stop-color: light-dark(#213a2e, #1a1e21);
+  }
+
+  .ttt-ledge {
+    fill: light-dark(#8f5626, #5e3a1f);
+  }
+
+  .chop-felt {
+    stop-color: light-dark(#3a8d66, #2a6249);
+  }
+
+  .chop-felt-deep {
+    stop-color: light-dark(#1f5a3e, #15382a);
+  }
+
+  .chop-near {
+    --glove: #ff9459;
+    --glove-ink: #873311;
+    --cuff: #ffd25e;
+  }
+
+  .chop-far {
+    --glove: #a895ff;
+    --glove-ink: #3b2c93;
+    --cuff: #5ed6c5;
+  }
+
+  .glove-cloth,
+  .glove-cuff {
+    fill: var(--glove);
+    stroke: var(--glove-ink);
+    stroke-width: 2.6;
+    stroke-linejoin: round;
+  }
+
+  .glove-cuff {
+    fill: var(--cuff);
+  }
+
+  .glove-stitch {
+    fill: none;
+    stroke: var(--glove-ink);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    opacity: 0.45;
+  }
+
+  .word-bg {
+    fill: light-dark(#fbfaf8, #121417);
+  }
+
+  .word-tray {
+    fill: light-dark(#f1eee8, #1b1e23);
+  }
+
+  .word-tray-line {
+    stroke: light-dark(rgb(60 45 20 / 0.12), rgb(255 255 255 / 0.08));
+  }
+
+  .word-correct {
+    --tile: light-dark(#1f5f8b, #7cb7e0);
+    --ink: light-dark(#fff, #121417);
+  }
+
+  .word-present {
+    --tile: light-dark(#c47f17, #d9a441);
+    --ink: light-dark(#fff, #121417);
+  }
+
+  .word-absent {
+    --tile: light-dark(#8f959c, #2b3036);
+    --ink: light-dark(#fff, #8a919a);
+  }
+
+  .word-face {
+    fill: var(--tile);
+  }
+
+  .word-edge {
+    fill: color-mix(in srgb, var(--tile) 62%, light-dark(#0d2638, #000));
+  }
+
+  .word-ink,
+  .word-dot {
+    fill: var(--ink);
+  }
+
+  .word-well {
+    fill: light-dark(#e6e2da, #111316);
+    stroke: light-dark(rgb(60 45 20 / 0.1), rgb(255 255 255 / 0.04));
   }
 </style>

@@ -492,3 +492,9 @@ the round-480 network with rate 0.0001 and a pool of the three proven networks (
 and 480): checks 1.51 and 1.60 at rounds 640 and 660. Head-to-head against round 480, the
 round-660 network scores 1.23 ± 0.11 (classic 4 players 1.41, scarce bank 1.34, held-out odd
 bank 1.42; the rest level or better within noise). It ships.
+
+Round 700 (check 1.63 ± 0.10) against round 660, head-to-head: 1.23 ± 0.10 (scarce bank 1.75,
+timed 20 minutes 1.44, held-out odd bank 1.27; classic 2–4 players level within noise). It
+ships. Each shipped network so far has beaten the previous one head-to-head: round 260 over
+round 100, league round 480 over round 260 (1.27), round 660 over 480 (1.23), round 700 over 660
+(1.23).

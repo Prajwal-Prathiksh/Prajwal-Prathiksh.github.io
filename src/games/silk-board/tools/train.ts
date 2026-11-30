@@ -27,6 +27,7 @@
 //     [--rate=0.001] [--anchor=0.02] [--batch=128] [--epochs=1] [--window=3] [--keep=0.25]
 //     [--explore=0.004] [--league=0.25] [--distill=0] [--check-every=10] [--check-seeds=12]
 //     [--workers=N] [--max-turns=800] [--output=src/games/silk-board/data/net.json] [--fresh]
+//     [--from=<network file>]
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -36,7 +37,7 @@ import { makeComputers, roundsLeft } from '../ai';
 import { MEDIUM, evaluate } from '../evaluate';
 import { MAX_ACTIVE, baseLogit, encodeView, prepare } from '../features';
 import { playMatch, type Policy } from '../match';
-import { NET_FILE, chances, forward, newNet, packNet, type NetModel } from '../net';
+import { NET_FILE, chances, forward, newNet, packNet, unpackNet, type NetModel } from '../net';
 import { SUITE, sampleSetup } from '../setups';
 import { netWorth, type State } from '../rules';
 
@@ -363,6 +364,15 @@ async function main() {
     start = { ...newNet(c.hidden, 7), w1: f32(c.model.w1), b1: Float32Array.from(c.model.b1), w2: Float32Array.from(c.model.w2), b2: c.model.b2, generation: c.model.generation, games: c.model.games };
     round = c.round; best = c.best;
     console.log(`Resuming at round ${round} (best check ${best.toFixed(2)}).`);
+  }
+  // --from=<network file> continues from a saved network (such as the best one so far) instead
+  // of the checkpoint's latest weights, keeping the checkpoint's round count and best score.
+  const from = args.get('from');
+  if (from) {
+    const loaded = unpackNet(JSON.parse(readFileSync(from, 'utf8')));
+    if (!loaded) throw new Error(`${from} is not a network for the current inputs`);
+    start = { ...loaded, generation: start.generation, games: start.games };
+    console.log(`Weights from ${from}.`);
   }
   // The network and Adam's moments in shared memory; every worker trains the same copy.
   const H = start.hidden, N = start.inputs, size = N * H + 2 * H + 1;

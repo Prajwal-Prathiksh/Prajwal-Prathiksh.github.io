@@ -78,3 +78,14 @@ export const publications = [
     year: 2020,
   },
 ];
+
+/** Open-source work listed on the About page: `href` is where to see it in use, `source` its repository. */
+export const projects = [
+  {
+    title: 'epiphany',
+    summary:
+      'A Typst package for explanatory technical documents: a picture, plain words, then symbols, with storyboarded pseudocode. One source builds a PDF and a web page with live figures.',
+    href: 'https://prajwal-prathiksh.github.io/epiphany/',
+    source: 'https://github.com/Prajwal-Prathiksh/epiphany',
+  },
+];

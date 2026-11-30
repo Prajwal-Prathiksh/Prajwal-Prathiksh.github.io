@@ -12,7 +12,8 @@
 // protocol between this page and a game frame is in room-frame.ts.
 //
 // Messages between phones are JSON objects with a `type`. Host to guests: room (the whole room
-// state, after every change), start, snapshot, pause, resume, end. Guests to host: name and
+// state, after every change), start, snapshot, pause, resume, end. Guests to host: name,
+// pick (start a game: anyone in the room may choose), back (return everyone to the room) and
 // command.
 //
 // In an online room the host also opens a direct WebRTC link to each guest, negotiated through
@@ -90,7 +91,6 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&'
 const HOST_TTL = 3 * 60 * 60_000;
 const gameInfo = (slug: string | null) => ROOM_GAMES.find((g) => g.slug === slug) ?? null;
 const fits = (slug: string, people: number) => { const r = gameInfo(slug)?.room; return !!r && people >= r.min && people <= r.max; };
-const seatsText = (r: { min: number; max: number }) => r.min === r.max ? `${r.min} players` : `${r.min}–${r.max} players`;
 
 const newRoom = (): RoomState => ({ type: 'room', people: [], game: null, wins: {} });
 /** A well-formed RoomState from untrusted input (a host's message or a saved room). */
@@ -329,17 +329,19 @@ function render() {
   }).join('') + (room.people.length < MAX_PEOPLE ? '<li class="person open"><span class="presence">+</span><span class="person-name muted">Room for more</span></li>' : '');
   const count = room.people.length;
   const waitingOn = room.people.filter((p) => !p.ready).map((p) => p.name);
-  const order = [...ROOM_GAMES].sort((a, b) => Number(b.slug === suggested) - Number(a.slug === suggested));
-  pickerEl.innerHTML = order.map((g) => {
-    const ok = fits(g.slug, count);
-    const why = ok ? (waitingOn.length ? `Waiting for ${waitingOn.join(', ')}` : '') : `Needs ${seatsText(g.room!)}`;
-    return `<button type="button" class="game-pick" data-game="${g.slug}" ${hosting && ok && !waitingOn.length ? '' : 'disabled'} title="${escapeHtml(why)}">
-      <strong>${escapeHtml(g.name)}</strong><small>${seatsText(g.room!)}${ok ? '' : ' · not with ' + count}</small>
-    </button>`;
-  }).join('');
-  $('picker-note').textContent = hosting
-    ? (count < 2 ? 'Invite a friend to start playing.' : waitingOn.length ? `Waiting for ${waitingOn.join(', ')} to come back.` : 'Pick a game to play together.')
-    : `${hostName} picks the game.`;
+  // The cards are the Playroom's own (GameCard.astro), rendered once by the page: here they are
+  // only switched on or off, given a note, and the game a page linked here with comes first.
+  const inRoom = room.people.some((p) => p.id === self);
+  for (const card of pickerEl.querySelectorAll<HTMLButtonElement>('[data-game]')) {
+    const game = card.dataset.game!;
+    const ok = fits(game, count);
+    card.disabled = !inRoom || !ok || waitingOn.length > 0;
+    card.querySelector('.card-note')!.textContent = ok ? '' : count < 2 ? 'Needs a friend in the room' : `Not for ${count} players`;
+    (card.parentElement as HTMLElement).style.order = game === suggested ? '-1' : '0';
+  }
+  $('picker-note').textContent = count < 2 ? 'Invite a friend to start playing.'
+    : waitingOn.length ? `Waiting for ${waitingOn.join(', ')} to come back.`
+    : 'Anyone in the room can pick the next game.';
   for (const [, row] of requests) {
     const accept = row.querySelector<HTMLButtonElement>('.accept');
     if (accept) accept.disabled = room.people.length >= MAX_PEOPLE || !!room.game;
@@ -448,8 +450,10 @@ function clearRequest(id: string) { requests.get(id)?.remove(); requests.delete(
 function onHostData(from: string, data: Data) {
   if (room.game) {
     if (data.type === 'command' && JSON.stringify(data).length < 2048) postFrame({ type: 'command', from, command: data.command });
+    else if (data.type === 'back' && room.people.some((p) => p.id === from)) backToRoom();
     return;
   }
+  if (data.type === 'pick' && typeof data.game === 'string' && room.people.some((p) => p.id === from)) { startGame(data.game); return; }
   const person = room.people.find((p) => p.id === from);
   if (person && data.type === 'name' && typeof data.name === 'string') {
     person.name = data.name.trim().slice(0, 24) || 'Player';
@@ -536,7 +540,7 @@ function openGame(game: string, restore: Snapshot | null = null) {
   $('match').hidden = false;
   document.querySelector('h1')!.textContent = gameInfo(game)?.name ?? 'Playing';
   document.querySelector('.intro')?.setAttribute('hidden', '');
-  $('back-to-room').hidden = !hosting;
+  $('back-to-room').hidden = false;
   matchNote.textContent = hosting
     ? `You're hosting${mode === 'online' ? ` room ${prettyCode(code)}` : ''}. If you switch apps, the game waits for you.`
     : `${hostName} is hosting.`;
@@ -572,13 +576,16 @@ function startGame(game: string) {
   openGame(game);
   saveHost();
 }
+// Anyone in the room may pick: a guest's pick goes to the host, which starts it if it still fits.
 pickerEl.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-game]');
-  if (button && !button.disabled) startGame(button.dataset.game!);
+  if (!button || button.disabled) return;
+  if (hosting) startGame(button.dataset.game!);
+  else toHost({ type: 'pick', game: button.dataset.game });
 });
 
 /** Host: ends the game for everyone and brings them back to the room. */
-$<HTMLButtonElement>('back-to-room').onclick = () => {
+function backToRoom() {
   if (!hosting || !room.game) return;
   room.game = null;
   inGame = new Set();
@@ -586,7 +593,8 @@ $<HTMLButtonElement>('back-to-room').onclick = () => {
   tellGuests({ type: 'end' });
   closeGame('Pick the next game.');
   broadcast();
-};
+}
+$<HTMLButtonElement>('back-to-room').onclick = () => { if (hosting) backToRoom(); else toHost({ type: 'back' }); };
 
 // Messages from this phone's game frame: `ready` (send it `init` and anything queued),
 // `snapshot` (host: keep it, forward it, save), `command` (guest: forward to the host),
@@ -640,12 +648,12 @@ function onGuestData(data: Data) {
   } else if (data.type === 'snapshot' && playing) {
     postFrame({ type: 'snapshot', snapshot: data.snapshot });
   } else if (data.type === 'end') {
-    closeGame(`${hostName} is picking the next game.`);
+    closeGame('Back in the room. Pick the next game.');
   } else if (data.type === 'room' && Array.isArray(data.people)) {
     const first = !room.people.some((p) => p.id === self);
     room = roomOf(data);
     render();
-    if (!playing && first) say(`You are in. ${hostName} picks the game.`);
+    if (!playing && first) say('You are in. Pick a game together.');
   }
 }
 
@@ -1073,7 +1081,7 @@ async function joinNearby(payload: string) {
         showLinkState('direct');
         hostPresence(true);
         toHost({ type: 'name', name: cleanName() });
-        if (!playing) say(`Connected to ${hostName}. ${hostName} picks the game.`);
+        if (!playing) say(`Connected to ${hostName}. Pick a game together.`);
       },
       peer(_id, _name, online) { if (!online) hostPresence(false); },
       data: (_from, data) => onGuestData(data),

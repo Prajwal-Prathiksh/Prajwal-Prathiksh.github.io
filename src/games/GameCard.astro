@@ -1,0 +1,131 @@
+---
+// One game's card: its thumbnail, name, player line and blurb. The Playroom page shows it as a
+// link to the game; the Play with friends room shows the same card as a button that starts the
+// game for the room (`as="button"`, with `data-game` for room.ts and a `.card-note` line that
+// room.ts fills in, e.g. why a game is unavailable). Thumbnails with cowrie shells need
+// <CowrieSprite /> once on the page.
+import GameThumb from './GameThumb.astro';
+import type { games } from './catalog';
+
+interface Props {
+  game: (typeof games)[number];
+  /** `link` (default) opens the game's page; `button` is a pick in the room's game picker. */
+  as?: 'link' | 'button';
+}
+
+const { game, as = 'link' } = Astro.props;
+---
+
+{as === 'button' ? (
+  <button type="button" class="card" data-game={game.slug}>
+    <span class="art"><GameThumb slug={game.slug} /></span>
+    <span class="body">
+      <span class="name">{game.name}</span>
+      <span class="meta">{game.meta}</span>
+      <span class="blurb muted">{game.blurb}</span>
+      <span class="card-note" aria-live="polite"></span>
+    </span>
+  </button>
+) : (
+  <a class="card" href={`/playroom/${game.slug}/`}>
+    <span class="art"><GameThumb slug={game.slug} /></span>
+    <span class="body">
+      <span class="name">{game.name}</span>
+      <span class="meta">{game.meta}</span>
+      <span class="blurb muted">{game.blurb}</span>
+    </span>
+  </a>
+)}
+
+<style>
+  .card {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--surface);
+    color: var(--fg);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      translate 0.2s ease,
+      box-shadow 0.2s ease,
+      border-color 0.2s ease,
+      opacity 0.2s ease;
+  }
+
+  .card:hover:not(:disabled),
+  .card:focus-visible {
+    translate: 0 -3px;
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+    box-shadow: 0 12px 28px rgb(0 0 0 / 0.25);
+  }
+
+  /* A room game that does not fit the room's head count, or cannot start yet. */
+  .card:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  .art {
+    display: block;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: #111;
+  }
+
+  .art :global(.thumb) {
+    transition: scale 0.35s ease;
+  }
+
+  .card:hover:not(:disabled) .art :global(.thumb) {
+    scale: 1.04;
+  }
+
+  .body {
+    display: grid;
+    gap: 0.2rem;
+    align-content: start;
+    padding: 0.8rem 0.95rem 1rem;
+  }
+
+  .name {
+    font-size: 1.1rem;
+    font-weight: 600;
+  }
+
+  .meta {
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--accent);
+  }
+
+  .blurb {
+    font-size: 0.92rem;
+    line-height: 1.45;
+  }
+
+  .card-note {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .card-note:empty {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card,
+    .art :global(.thumb) {
+      transition: none;
+    }
+  }
+</style>

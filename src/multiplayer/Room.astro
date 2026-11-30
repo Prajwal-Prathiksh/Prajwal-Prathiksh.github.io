@@ -5,6 +5,12 @@
 // the game frame and the scanner dialogs. All behaviour lives in ./room.ts, which finds these
 // elements by id, so ids here are its contract.
 import Base from '../layouts/Base.astro';
+import CowrieSprite from '../components/CowrieSprite.astro';
+import GameCard from '../games/GameCard.astro';
+import { games } from '../games/catalog';
+
+/** The games a room can play, as the same cards as the Playroom page. */
+const roomGames = games.filter((g) => g.room);
 ---
 
 <Base title="Play with friends" description="Play the Playroom's games with friends on separate phones: online with a room code, or nearby on the same Wi-Fi or hotspot with no internet.">
@@ -126,7 +132,10 @@ import Base from '../layouts/Base.astro';
     <section class="room-block" aria-labelledby="games-title">
       <h2 id="games-title">Games</h2>
       <p id="picker-note" class="muted note"></p>
-      <div id="game-picker" class="game-picker"></div>
+      <CowrieSprite />
+      <ul id="game-picker" class="game-picker">
+        {roomGames.map((g) => <li data-slot={g.slug}><GameCard game={g} as="button" /></li>)}
+      </ul>
     </section>
 
     <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -248,11 +257,7 @@ import Base from '../layouts/Base.astro';
   .people :global(.person.here .presence) { color: light-dark(#1d7a47, #7fd6a2); }
   .people :global(.person-name) { display: grid; flex: 1 1 auto; }
   .people :global(.person-name small), .people :global(.wins) { color: var(--muted); font-size: .8rem; }
-  .game-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .6rem; }
-  .game-picker :global(.game-pick) { display: grid; gap: .2rem; text-align: left; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); color: var(--fg); font: inherit; cursor: pointer; }
-  .game-picker :global(.game-pick small) { color: var(--muted); font-size: .8rem; }
-  .game-picker :global(.game-pick:hover:not(:disabled)) { border-color: var(--accent); }
-  .game-picker :global(.game-pick:disabled) { opacity: .45; cursor: not-allowed; }
+  .game-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .9rem; margin: 0; padding: 0; list-style: none; }
   .match-head { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; }
   .suggested:empty { display: none; }
   .room-foot { display: flex; justify-content: flex-end; margin-top: 1rem; }

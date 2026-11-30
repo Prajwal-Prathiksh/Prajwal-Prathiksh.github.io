@@ -1923,7 +1923,7 @@ import '@fontsource-variable/cinzel';
     --terra: #b8492f;
     --terra-deep: #8f3320;
     --marigold: #f0a422;
-    --glass: rgb(255 249 238 / .64);
+    --glass: rgb(255 249 238 / .8);
     --glass-edge: rgb(255 255 255 / .7);
     /** Chips and buttons on glass, the selected one, and card paper. */
     --chip: rgb(255 255 255 / .5);
@@ -1937,7 +1937,10 @@ import '@fontsource-variable/cinzel';
     z-index: 50;
     color: var(--ink);
     color-scheme: light;
-    font-family: 'Manrope Variable', system-ui, sans-serif;
+    /* Apple's own UI font on Apple devices: SF is drawn with sizes and hinting tuned for its
+       screens, and small bold Manrope reads soft beside it. Elsewhere, Manrope. The board and
+       cards keep their own typefaces. */
+    font-family: -apple-system, BlinkMacSystemFont, 'Manrope Variable', system-ui, sans-serif;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
@@ -1946,7 +1949,7 @@ import '@fontsource-variable/cinzel';
   @media (prefers-color-scheme: dark) {
     :global(:root:not([data-theme='light'])) .game {
       --ink: #f4ead9; --ink-soft: #bcae97; --terra: #ff8a62; --terra-deep: #ffb08f;
-      --glass: rgb(30 26 24 / .62); --glass-edge: rgb(255 255 255 / .12);
+      --glass: rgb(30 26 24 / .8); --glass-edge: rgb(255 255 255 / .12);
       --chip: rgb(255 255 255 / .08); --chip-on: rgb(255 255 255 / .18); --paper: #2b241f; --rule: rgb(255 240 220 / .12);
     --emboss: 0 -1px 0 rgb(0 0 0 / .7), 0 1px 0 rgb(255 255 255 / .14), 0 2px 4px rgb(0 0 0 / .45);
       color-scheme: dark;
@@ -1955,7 +1958,7 @@ import '@fontsource-variable/cinzel';
   }
   :global(:root[data-theme='dark']) .game {
     --ink: #f4ead9; --ink-soft: #bcae97; --terra: #ff8a62; --terra-deep: #ffb08f;
-    --glass: rgb(30 26 24 / .62); --glass-edge: rgb(255 255 255 / .12);
+    --glass: rgb(30 26 24 / .8); --glass-edge: rgb(255 255 255 / .12);
     --chip: rgb(255 255 255 / .08); --chip-on: rgb(255 255 255 / .18); --paper: #2b241f; --rule: rgb(255 240 220 / .12);
     --emboss: 0 -1px 0 rgb(0 0 0 / .7), 0 1px 0 rgb(255 255 255 / .14), 0 2px 4px rgb(0 0 0 / .45);
     color-scheme: dark;

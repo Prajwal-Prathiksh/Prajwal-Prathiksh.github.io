@@ -21,6 +21,7 @@
     "silk-board:smoke": "node scripts/run-ts-tool.mjs src/games/silk-board/tools/smoke.ts",
     "silk-board:arena": "node scripts/run-ts-tool.mjs src/games/silk-board/tools/arena.ts",
     "silk-board:train": "node scripts/run-ts-tool.mjs src/games/silk-board/tools/train.ts",
+    "silk-board:pieces": "node src/games/silk-board/tools/pieces.mjs",
     "chowka:train": "node scripts/run-ts-tool.mjs src/games/chowka-bhara/tools/train.ts",
     "four-in-a-row:book": "node scripts/run-ts-tool.mjs src/games/four-in-a-row/tools/book.ts",
     "astro": "astro"

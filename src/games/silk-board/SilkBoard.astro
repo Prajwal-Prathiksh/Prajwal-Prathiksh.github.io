@@ -139,6 +139,8 @@ import '@fontsource-variable/cinzel';
       </div>
     </header>
 
+    <div class="rail glass" id="rail"></div>
+
     <aside class="drawer glass" id="drawer" aria-label="Menu" hidden>
       <div class="drawer-head">
         <div class="tabs" role="tablist">
@@ -199,9 +201,13 @@ import '@fontsource-variable/cinzel';
     </div>
 
     <div class="space-card glass" id="space-card" role="dialog" aria-labelledby="card-title" hidden>
+      <div class="card-grab" id="card-grab" aria-hidden="true"></div>
       <div class="card-band" id="card-band">
-        <img class="card-art" id="card-art" alt="" decoding="async" hidden />
-        <img class="card-icon" id="card-icon" alt="" />
+        <img class="card-art" id="card-art" alt="" decoding="async" draggable="false" hidden />
+        <div class="card-head">
+          <img class="card-icon" id="card-icon" alt="" draggable="false" />
+          <div class="card-titles" id="card-titles"></div>
+        </div>
       </div>
       <button type="button" class="icon-btn card-close" id="card-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       <div class="card-body" id="card-body"></div>
@@ -269,6 +275,36 @@ import '@fontsource-variable/cinzel';
       <p class="tr-note" id="trade-note"></p>
       <div class="cf-buttons"><button type="button" class="act primary" id="trade-send">Send offer</button></div>
     </dialog>
+    <dialog class="offer glass" id="offer" aria-labelledby="offer-title">
+      <header class="of-head">
+        <img id="of-token" alt="" />
+        <div><small id="of-kicker">Trade offer</small><h2 id="offer-title"></h2></div>
+      </header>
+      <div class="of-sides" id="of-sides">
+        <section class="of-side of-get"><p class="of-label">You get</p><div class="of-items" id="of-get"></div></section>
+        <div class="of-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 7h12l-4-4M17 17H5l4 4" /></svg></div>
+        <section class="of-side of-give"><p class="of-label">You give</p><div class="of-items" id="of-give"></div></section>
+      </div>
+      <div class="tr-sum" id="of-sum"></div>
+      <p class="tr-note" id="of-note"></p>
+      <div class="of-buttons">
+        <button type="button" class="act" id="of-decline">Decline</button>
+        <button type="button" class="act" id="of-counter">Counter</button>
+        <button type="button" class="act primary" id="of-accept">Accept</button>
+      </div>
+    </dialog>
+    <dialog class="summary glass" id="summary" aria-labelledby="sm-title">
+      <header class="sm-head">
+        <img class="sm-token" id="sm-token" alt="" />
+        <div class="sm-titles"><small id="sm-kicker"></small><h2 id="sm-title"></h2><p id="sm-sub"></p></div>
+        <button type="button" class="icon-btn" id="sm-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      </header>
+      <div class="seg sm-tabs" role="tablist" aria-label="Game summary">
+        <button type="button" role="tab" data-sm="standings">Standings</button><button type="button" role="tab" data-sm="worth">Net worth</button><button type="button" role="tab" data-sm="awards">Awards</button><button type="button" role="tab" data-sm="numbers">Numbers</button>
+      </div>
+      <div class="sm-body" id="sm-body"></div>
+      <div class="sm-buttons" id="sm-buttons"></div>
+    </dialog>
     <div class="toast glass" id="toast" role="status"></div>
     <section class="stats glass" id="stats" aria-label="Performance" hidden>
       <div class="stats-head">
@@ -294,7 +330,7 @@ import '@fontsource-variable/cinzel';
   import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITIES, UTILITY_FACTOR, JAIL_FINE, SALARY, MAX_FLATS, MAX_TOWERS, money } from './board';
   import {
     CLASSIC_BANK, act, bankLeft, toPlain, fromPlain, mortgageFee, taxDue, taxWorth, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
-    type Action, type Rules, type State, type TradeSide,
+    MAX_COUNTERS, type Action, type Rules, type State, type Trade, type TradeSide,
   } from './rules';
   import { makeComputers, randomAction, type Level } from './ai';
   import { unpackNet, type NetModel } from './net';
@@ -302,15 +338,16 @@ import '@fontsource-variable/cinzel';
   import { recordResult } from '../../shared/scores';
   import { iconUrl, shade } from './scene/board-face';
   import { CREDITS } from './credits';
+  import { COMPUTER_NAMES, PLAYER_COLOURS, TOKENS, assignColours, colourById } from './colours';
   import type { BoardScene } from './scene/scene';
   import { inRoom, roomLink, type RoomLink, type RoomPerson } from '../../multiplayer/room-frame';
 
-  /** A setup row. `owner` is the room person who plays it (Play with friends only). */
-  type Seat = { kind: 'person' | 'computer' | 'off'; name: string; token: string; owner?: string };
-  const TOKENS = ['auto', 'bike', 'convertible', 'mpv', 'sedan', 'bus'];
+  /**
+   * A setup row. `colour` is the colour id the player chose, or '' to take their token's own
+   * colour (see `assignColours`); `owner` is the room person who plays it (Play with friends only).
+   */
+  type Seat = { kind: 'person' | 'computer' | 'off'; name: string; token: string; colour: string; owner?: string };
   const TOKEN_NAMES: Record<string, string> = { auto: 'Auto', bike: 'Bike', convertible: 'Convertible', mpv: 'MPV', sedan: 'Sedan', bus: 'Bus' };
-  /** Player colours, in seat order: token bases, owner strips and the player chips. */
-  const COLOURS = ['#e2513b', '#2f7fd8', '#2ea05a', '#e0a21b', '#8e4fc9', '#17a3a3'];
   // ---- Play with friends (see the room section at the end) ----
 
   /** The room this page plays in, or null on one device; set at the end of the script. */
@@ -329,8 +366,13 @@ import '@fontsource-variable/cinzel';
   const controls = (p: number) => p >= 0 && (room ? owners[p] === self && !!self : !computer[p]);
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-  /** A token's picture (its 3D model rendered on a transparent background), for the 2D chips. */
-  const tokenImg = (id: string) => `/games/silk-board/pieces/${id}.avif`;
+  /** A token's picture on an enamel base of colour `colour` (an id), rendered from its 3D model by tools/pieces.ts. */
+  const tokenImg = (token: string, colour: string) => `/games/silk-board/pieces/${token}-${colour}.avif`;
+  /** Player `p`'s colour in the game being played; a game made without colours takes them in palette order. */
+  const colourOf = (p: number) => PLAYER_COLOURS.find((c) => c.id === state.colours?.[p]) ?? PLAYER_COLOURS[p % PLAYER_COLOURS.length];
+  /** Player `p`'s colour as CSS. */
+  const ink = (p: number) => colourOf(p).hex;
+  const playerImg = (p: number) => tokenImg(state.tokens[p], colourOf(p).id);
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -476,6 +518,7 @@ import '@fontsource-variable/cinzel';
       const fit = new ResizeObserver(() => fitInsets());
       fit.observe($('hud'));
       fit.observe($('setup'));
+      fit.observe($('rail'));
       // The theme may have changed while the table was being built.
       s.setTheme(isNight());
       return s;
@@ -497,7 +540,7 @@ import '@fontsource-variable/cinzel';
     setStats(statsOn);
     $('loading').hidden = true;
     previewTokens();
-    fitInsets();
+    placeRail();
     $('scene').classList.add('shown');
   }), 0);
 
@@ -550,27 +593,37 @@ import '@fontsource-variable/cinzel';
   // ---- Setup: a glass panel on the table; the chosen tokens wait on Majestic in 3D ----
 
   const seats: Seat[] = [
-    { kind: 'person', name: 'Player 1', token: 'auto' },
-    { kind: 'computer', name: 'Computer 1', token: 'bike' },
-    { kind: 'computer', name: 'Computer 2', token: 'convertible' },
-    { kind: 'off', name: 'Player 4', token: 'mpv' },
-    { kind: 'off', name: 'Player 5', token: 'sedan' },
-    { kind: 'off', name: 'Player 6', token: 'bus' },
+    { kind: 'person', name: 'Player 1', token: 'auto', colour: '' },
+    { kind: 'computer', name: COMPUTER_NAMES.bike, token: 'bike', colour: '' },
+    { kind: 'computer', name: COMPUTER_NAMES.convertible, token: 'convertible', colour: '' },
+    { kind: 'off', name: 'Player 4', token: 'mpv', colour: '' },
+    { kind: 'off', name: 'Player 5', token: 'sedan', colour: '' },
+    { kind: 'off', name: 'Player 6', token: 'bus', colour: '' },
   ];
   const seatsEl = $('seats');
   const active = () => seats.filter((s) => s.kind !== 'off');
+  /** The seated players' colour ids, in seat order. */
+  const seatColours = () => assignColours(active());
+  /** A name the page gave (not one typed), so it may follow the seat's kind and token. */
+  const givenName = (name: string) => /^(Player|Computer) \d+$/.test(name) || Object.values(COMPUTER_NAMES).includes(name);
 
   /**
-   * Redraws the seat rows. Each seated player shows in the colour they will play in (by seat
-   * order), with their token; a token another player holds cannot be picked.
+   * Redraws the seat rows. Each seated player shows in the colour they will play in, with their
+   * token in it. A token another player holds cannot be picked, nor a colour another player
+   * chose; a colour that is only another token's own goes to whoever picks it, and the other
+   * player moves on to their next colour.
    */
   function renderSeats() {
     let k = 0;
     const seated = active().length;
+    const colours = seatColours();
     seatsEl.innerHTML = seats.map((seat, i) => {
       if (seat.kind === 'off') return '';
-      const colour = COLOURS[k++];
-      const taken = new Set(seats.filter((s, j) => j !== i && s.kind !== 'off').map((s) => s.token));
+      const mine = colours[k++];
+      const colour = colourById(mine).hex;
+      const others = seats.filter((s, j) => j !== i && s.kind !== 'off');
+      const taken = new Set(others.map((s) => s.token));
+      const chosen = new Set(others.map((s) => s.colour).filter(Boolean));
       // In a room, each person's row is theirs: their name, always a person, never removed; the
       // other rows can only be computers.
       const held = !!seat.owner;
@@ -579,12 +632,14 @@ import '@fontsource-variable/cinzel';
         : `<span class="kind" role="radiogroup" aria-label="Who plays">${(['person', 'computer'] as const).map((kind) =>
           `<label><input type="radio" name="kind-${i}" value="${kind}" ${kind === seat.kind ? 'checked' : ''}/><span>${kind === 'person' ? 'Person' : 'Computer'}</span></label>`).join('')}</span>`;
       return `<li class="seat" style="--seat:${colour}">
-        <span class="seat-token"><img src="${tokenImg(seat.token)}" alt="" /></span>
+        <span class="seat-token"><img src="${tokenImg(seat.token, mine)}" alt="" /></span>
         <input class="seat-name" name="name-${i}" maxlength="18" value="${escapeHtml(seat.name)}" aria-label="Player name" autocomplete="off" ${held ? 'readonly' : ''} />
         ${who}
         <button type="button" class="seat-remove" data-remove="${i}" aria-label="Remove ${escapeHtml(seat.name)}" ${seated <= 2 || held ? 'hidden' : ''}><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" /></svg></button>
         <span class="token-pick" role="radiogroup" aria-label="Token">${TOKENS.map((t) =>
-          `<label title="${TOKEN_NAMES[t]}"><input type="radio" name="token-${i}" value="${t}" ${t === seat.token ? 'checked' : ''} ${taken.has(t) ? 'disabled' : ''}/><img src="${tokenImg(t)}" alt="${TOKEN_NAMES[t]}" /></label>`).join('')}</span>
+          `<label title="${TOKEN_NAMES[t]}"><input type="radio" name="token-${i}" value="${t}" ${t === seat.token ? 'checked' : ''} ${taken.has(t) ? 'disabled' : ''}/><img src="${tokenImg(t, mine)}" alt="${TOKEN_NAMES[t]}" /></label>`).join('')}</span>
+        <span class="colour-pick" role="radiogroup" aria-label="Colour">${PLAYER_COLOURS.map((c) =>
+          `<label title="${c.name}" style="--swatch:${c.hex}"><input type="radio" name="colour-${i}" value="${c.id}" ${c.id === mine ? 'checked' : ''} ${chosen.has(c.id) ? 'disabled' : ''} aria-label="${c.name}"/></label>`).join('')}</span>
       </li>`;
     }).join('');
     $<HTMLButtonElement>('add-seat').hidden = seated >= seats.length;
@@ -597,7 +652,7 @@ import '@fontsource-variable/cinzel';
     if (!scene || !$('game').classList.contains('setting-up')) return;
     // A guest's table stays empty until the host starts: the host's choices are not known yet.
     const list = room && !hosting ? [] : active();
-    scene.setPlayers(list.map((s) => s.token), COLOURS);
+    scene.setPlayers(list.map((s) => s.token), seatColours().map((c) => colourById(c).hex));
     scene.place(list.map(() => 0), list.map(() => 0));
   }
 
@@ -655,14 +710,20 @@ import '@fontsource-variable/cinzel';
     const i = Number(at);
     if (field === 'kind') {
       const seat = seats[i];
-      // A default name follows the switch between person and computer; a typed one stays.
-      if (/^(Player|Computer) \d+$/.test(seat.name)) {
-        const n = seats.filter((s, j) => j < i && s.kind === input.value).length + 1;
-        seat.name = input.value === 'person' ? `Player ${n}` : `Computer ${n}`;
+      // A given name follows the switch between person and computer; a typed one stays.
+      if (givenName(seat.name)) {
+        const n = seats.filter((s, j) => j < i && s.kind === 'person').length + 1;
+        seat.name = input.value === 'person' ? `Player ${n}` : COMPUTER_NAMES[seat.token];
       }
       seat.kind = input.value as Seat['kind'];
       renderSeats();
-    } else if (field === 'token') { seats[i].token = input.value; renderSeats(); }
+    } else if (field === 'token') {
+      const seat = seats[i];
+      // A computer's given name is its token's character, so it changes with the token.
+      if (seat.kind === 'computer' && givenName(seat.name)) seat.name = COMPUTER_NAMES[input.value];
+      seat.token = input.value;
+      renderSeats();
+    } else if (field === 'colour') { seats[i].colour = input.value; renderSeats(); }
     else if (field === 'name') seats[i].name = input.value.trim() || `Player ${i + 1}`;
     else {
       if (field === 'level') {
@@ -678,8 +739,8 @@ import '@fontsource-variable/cinzel';
     if (i < 0) return;
     const used = new Set(active().map((s) => s.token));
     seats[i].kind = 'computer';
-    seats[i].name = `Computer ${seats.filter((s) => s.kind === 'computer').length}`;
     if (used.has(seats[i].token)) seats[i].token = TOKENS.find((t) => !used.has(t))!;
+    seats[i].name = COMPUTER_NAMES[seats[i].token];
     renderSeats();
   });
   seatsEl.addEventListener('click', (e) => {
@@ -743,7 +804,8 @@ import '@fontsource-variable/cinzel';
       bankruptToBank: f.get('bankruptToBank') as Rules['bankruptToBank'],
     };
     const playing = seats.filter((s) => s.kind !== 'off');
-    state = newGame(playing.map((s) => ({ name: s.name, token: s.token })), rules, (Math.random() * 2 ** 31) | 0, Date.now());
+    const colours = seatColours();
+    state = newGame(playing.map((s, k) => ({ name: s.name, token: s.token, colour: colours[k] })), rules, (Math.random() * 2 ** 31) | 0, Date.now(), true);
     computer = playing.map((s) => s.kind === 'computer');
     owners = playing.map((s) => (s.kind === 'person' && s.owner) || '');
     log = [`${state.names[0]} goes first.`];
@@ -757,6 +819,7 @@ import '@fontsource-variable/cinzel';
    */
   async function beginPlay(run: boolean) {
     const id = ++gameId;
+    summaryShown.clear();
     if (run) computers = makeComputers(level, state.out.length, { model: level === 'hard' ? await loadNet() : null });
     busy = false;
     const t0 = performance.now();
@@ -767,7 +830,7 @@ import '@fontsource-variable/cinzel';
     if (id !== gameId) return;
     $('loading').hidden = true;
     setMode('play');
-    scene.setPlayers(state.tokens, COLOURS);
+    scene.setPlayers(state.tokens, state.tokens.map((_, p) => ink(p)));
     sync();
     // Compiles every shader now, so the first roll or tap does not stall on it.
     await scene.warm();
@@ -856,7 +919,7 @@ import '@fontsource-variable/cinzel';
   function sync() {
     if (!scene) return;
     scene.place(state.pos, state.out);
-    scene.setBoard(state.owner, state.flats, state.mortgaged, COLOURS);
+    scene.setBoard(state.owner, state.flats, state.mortgaged, state.tokens.map((_, p) => ink(p)));
   }
 
   /** Lets computers act, one action at a time with a pause between, until a person must act or the game ends. */
@@ -902,21 +965,37 @@ import '@fontsource-variable/cinzel';
   // ---- Overlays ----
 
   /**
+   * Where an overlay (a direct child of the game layer, which fills the screen) is laid out, in
+   * screen pixels, leaving out animations and `transform`: while an overlay glides or springs
+   * in, the table is fitted to where it will rest, not to where it happens to be mid-way.
+   */
+  function layoutBox(el: HTMLElement) {
+    const left = el.offsetLeft, top = el.offsetTop;
+    return { left, top, right: left + el.offsetWidth, bottom: top + el.offsetHeight, width: el.offsetWidth, height: el.offsetHeight };
+  }
+
+  /**
    * Tells the scene how much of the screen the overlays cover: the top bar and the bottom bar in
    * play; while setting up, the panel (on the left of wide screens, at the bottom of phones).
    */
   function fitInsets(glide = false) {
     if (!scene) return;
-    const top = document.querySelector('.topbar')!.getBoundingClientRect().bottom + 8;
+    const rail = $('rail');
+    const top = Math.max(layoutBox(document.querySelector<HTMLElement>('.topbar')!).bottom, rail.offsetParent ? layoutBox(rail).bottom : 0) + 8;
     if ($('game').classList.contains('setting-up')) {
-      const r = $('setup').getBoundingClientRect();
+      const r = layoutBox($('setup'));
       // A panel down the left of a wide screen; across the bottom of a phone.
       const side = r.width < innerWidth * 0.6;
       scene.setInsets(side ? { top, bottom: 16, left: r.right + 12 } : { top, bottom: tableHeight() - r.top + 8 }, glide);
       return;
     }
-    const hud = $('hud').getBoundingClientRect();
-    scene.setInsets({ top, bottom: tableHeight() - hud.top + 10 }, glide);
+    const hud = layoutBox($('hud'));
+    // Not laid out yet (the bar appears as play begins); the observer calls again once it is.
+    if (!hud.height) return;
+    // A short, wide screen (a phone on its side) has the bar down the right; the board takes the
+    // rest, its top corners beside the top bar's buttons.
+    if (sideQuery.matches) scene.setInsets({ top: 10, bottom: 10, right: innerWidth - hud.left + 10 }, glide);
+    else scene.setInsets({ top, bottom: tableHeight() - hud.top + 10 }, glide);
   }
 
   /** Buildings left in the bank, at the top of the table; hidden when the bank never runs out. */
@@ -940,13 +1019,173 @@ import '@fontsource-variable/cinzel';
     show('bank-towers-left', left.towers, state.rules.bank.towers);
   }
 
+  /** Cash in a few characters, for the narrow player chips: ₹12.5 Cr, ₹85 L. */
+  const shortMoney = (lakhs: number) => (Math.abs(lakhs) >= 100 ? `₹${+(lakhs / 100).toFixed(Math.abs(lakhs) >= 1000 ? 1 : 2)} Cr` : `₹${lakhs} L`);
+  /** The cash each player's chip last showed, with the game it belongs to, so a change can be shown as it happens. */
+  let shownCash: { game: number; cash: number[] } = { game: -1, cash: [] };
+
+  /**
+   * The player chips: token, name (where there is room) and cash for everyone, the current player
+   * marked. A change in anyone's cash rises from their chip as a gain or a loss.
+   */
   function drawPlayers() {
     setHTML($('players'), state.names.map((name, p) => {
       const tags = [state.jail[p] >= 0 ? 'At Silk Board' : '', computer[p] ? 'Computer' : ''].filter(Boolean).join(' · ');
-      return `<li><button type="button" class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}" data-player="${p}" style="--ring:${COLOURS[p]}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}: see their card">
-        <img src="${tokenImg(state.tokens[p])}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${state.out[p] ? 'Out' : money(state.cash[p])}</span></button></li>`;
+      const cash = state.out[p] ? 'Out' : money(state.cash[p]);
+      return `<li><button type="button" class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}" data-player="${p}" style="--ring:${ink(p)}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}: ${cash}, see their card">
+        <img src="${playerImg(p)}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${cash}</span><span class="cash-s">${state.out[p] ? 'Out' : shortMoney(state.cash[p])}</span></button></li>`;
     }).join(''));
+    const cash = Array.from(state.cash);
+    if (shownCash.game === gameId && shownCash.cash.length === cash.length) {
+      cash.forEach((c, p) => { if (c !== shownCash.cash[p] && !state.out[p]) cashDelta(p, c - shownCash.cash[p]); });
+    }
+    shownCash = { game: gameId, cash };
   }
+
+  /** Shows a gain or loss of `by` lakhs over player `p`'s cash on their chip for a moment, then fades to the new total. */
+  function cashDelta(p: number, by: number) {
+    const chip = $('players').querySelector<HTMLElement>(`[data-player="${p}"]`);
+    const game = $('game');
+    if (!chip || !chip.offsetParent) return;
+    // It rises from the cash figure the chip shows (full or short, whichever this layout uses).
+    const figure = [...chip.querySelectorAll<HTMLElement>('.cash, .cash-s')].find((el) => el.offsetParent) ?? chip;
+    const r = figure.getBoundingClientRect(), g = game.getBoundingClientRect();
+    const el = document.createElement('span');
+    el.className = `cash-delta ${by > 0 ? 'gain' : 'loss'}`;
+    el.textContent = `${by > 0 ? '+' : '−'}${shortMoney(Math.abs(by))}`;
+    el.style.left = `${r.left - g.left + r.width / 2}px`;
+    el.style.top = `${r.top - g.top + r.height / 2}px`;
+    // At least as wide as the figure it covers, so none of the old total shows at its sides.
+    el.style.minWidth = `${r.width + 12}px`;
+    game.append(el);
+    const done = () => el.remove();
+    if (reduceMotion) { setTimeout(done, 1600); return; }
+    el.animate([
+      { transform: 'translate(-50%, -50%) scale(.6)', opacity: 0 },
+      { transform: 'translate(-50%, -50%) scale(1.06)', opacity: 1, offset: 0.12 },
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.2 },
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.78 },
+      { transform: 'translate(-50%, -80%) scale(.96)', opacity: 0 },
+    ], { duration: 1800, easing: 'cubic-bezier(.2, .8, .3, 1)' }).finished.then(done, done);
+  }
+
+  /**
+   * Phones held upright show the player chips in a strip under the top bar, apart from the bottom
+   * bar, so everyone's cash stays in view while a card or the menu covers the bottom of the screen.
+   */
+  const railQuery = matchMedia('(max-width: 700px) and (orientation: portrait)');
+  /** A phone on its side: the bar is a panel down the right (the same query as the page's styles). */
+  const sideQuery = matchMedia('(orientation: landscape) and (max-height: 500px)');
+  function placeRail() {
+    const players = $('players');
+    const home = railQuery.matches ? $('rail') : $('hud');
+    if (players.parentElement !== home) home.prepend(players);
+    fitInsets();
+  }
+  /**
+   * The overlays that move when the phone turns, by a key that survives the move: the top bar's
+   * buttons, the bar, the player strip, an open card or menu, the setup panel, and each player's
+   * chip (which moves between the strip and the bar). Only those on screen.
+   */
+  function tracked(): [string, HTMLElement][] {
+    const out: [string, HTMLElement][] = [];
+    const add = (key: string, el: HTMLElement | null) => { if (el?.offsetParent) out.push([key, el]); };
+    document.querySelectorAll<HTMLElement>('.topbar .brand, .topbar .bank, .topbar .tools > *').forEach((el, k) => add(`top${k}`, el));
+    for (const id of ['hud', 'rail', 'space-card', 'drawer', 'setup']) add(id, $(id));
+    $('players').querySelectorAll<HTMLElement>('[data-player]').forEach((el) => add(`p${el.dataset.player}`, el));
+    return out;
+  }
+  /** Where each tracked overlay was in the last laid-out frame (see `rememberLayout`), and the screen's size then. */
+  let lastRects = new Map<string, DOMRect>();
+  let lastSize = { w: innerWidth, h: innerHeight };
+  /**
+   * Records where the overlays sit. A turn of the phone reports itself only once the new layout
+   * is in place, so the old places must already be known: this runs after every render and
+   * twice a second, which costs a dozen rectangle reads.
+   */
+  function rememberLayout() {
+    lastRects = new Map(tracked().map(([key, el]) => [key, el.getBoundingClientRect()]));
+    lastSize = { w: innerWidth, h: innerHeight };
+  }
+  let rememberQueued = 0;
+  const rememberSoon = () => { rememberQueued ||= requestAnimationFrame(() => { rememberQueued = 0; rememberLayout(); }); };
+  setInterval(() => { if (!document.hidden && !reorienting) rememberLayout(); }, 500);
+
+  /**
+   * Turning the phone lays the screen out afresh, and the whole screen turns with it as one
+   * movement: every overlay swings along an arc around the screen's centre from where it was to
+   * where it now sits (the bar from the bottom round to the right, and back), leaning into the
+   * turn and straightening as it lands, while the table slides across to its new place with a
+   * slight turn of its own. One easing for all of it, so the pieces start and land together; the
+   * top bar's buttons follow a beat apart. Nothing leaves the screen on the way. Both layout
+   * queries can change in one turn; this runs once, a frame later.
+   */
+  let reorienting = false;
+  function reorient() {
+    if (reorienting) return;
+    reorienting = true;
+    // The old places, taken now: they are the last ones recorded before the turn.
+    const before = lastRects, size = lastSize;
+    requestAnimationFrame(() => { reorienting = false; relayout(before, size); });
+  }
+
+  /** Milliseconds a turn of the phone takes to play out, and its easing: a smooth start and a long, soft landing. */
+  const TURN_MS = 820, TURN_EASE = 'cubic-bezier(.55, 0, .2, 1)';
+
+  function relayout(before: Map<string, DOMRect>, old: { w: number; h: number }) {
+    placeRail();
+    const toSide = sideQuery.matches;
+    if (scene) {
+      scene.reframe(reduceMotion, toSide ? 0.2 : -0.2, TURN_MS);
+      if (cardOpen >= 0) scene.focus(cardOpen, focusAt());
+      else if (cardPlayer >= 0 && !state.out[cardPlayer]) scene.focus(state.pos[cardPlayer], focusAt());
+    }
+    if (reduceMotion) { rememberLayout(); return; }
+    const W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2;
+    let top = 0;
+    for (const [key, el] of tracked()) {
+      const n = el.getBoundingClientRect(), o = before.get(key);
+      const delay = key.startsWith('top') ? 35 * top++ : 0;
+      // A chip rides along inside its bar; one that changed bars (the upright strip and the side
+      // panel hold the same chips) pops into place as the bar lands.
+      if (key.startsWith('p')) {
+        if (!o) continue;
+        enter(el, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.2, .9, .3, 1.3)', delay: TURN_MS * 0.55, fill: 'backwards' });
+        continue;
+      }
+      if (!o?.width || !n.width) {
+        enter(el, [{ opacity: 0, transform: 'translateY(-18px)' }, { opacity: 1, transform: 'none' }], { duration: TURN_MS * 0.7, easing: TURN_EASE, delay: TURN_MS * 0.3, fill: 'backwards' });
+        continue;
+      }
+      // The old centre, carried to the new screen at the same place relative to its size (a
+      // panel at the bottom of the upright screen starts at the bottom of the wide one), and the
+      // new centre, both relative to the screen's centre and scaled to a unit square, so the arc
+      // is an ellipse that fits the screen.
+      const ox = ((o.left + o.width / 2) / old.w) * W - cx, oy = ((o.top + o.height / 2) / old.h) * H - cy;
+      const nx = n.left + n.width / 2 - cx, ny = n.top + n.height / 2 - cy;
+      const a0 = Math.atan2(oy / cy, ox / cx), r0 = Math.hypot(ox / cx, oy / cy);
+      const a1 = Math.atan2(ny / cy, nx / cx), r1 = Math.hypot(nx / cx, ny / cy);
+      // The shorter way round.
+      const turn = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+      // One scale for both axes, so text in a panel that changes shape is never squashed.
+      const s0 = Math.max(0.8, Math.min(1.12, Math.sqrt((o.width * o.height) / (n.width * n.height))));
+      const halfW = n.width / 2, halfH = n.height / 2;
+      const frames: Keyframe[] = [];
+      for (let k = 0; k <= 12; k++) {
+        const t = k / 12, a = a0 + turn * t, r = r0 + (r1 - r0) * t, sc = s0 + (1 - s0) * t;
+        // Kept on screen: the panel's (scaled) edges stay inside the window all the way.
+        const x = Math.max(halfW * sc - cx, Math.min(cx - halfW * sc, Math.cos(a) * r * cx));
+        const y = Math.max(halfH * sc - cy, Math.min(cy - halfH * sc, Math.sin(a) * r * cy));
+        // Leaning with the arc, as if carried round by the turning screen, and upright on landing.
+        const lean = ((turn * (1 - t)) * 180 / Math.PI) * -0.12;
+        frames.push({ offset: t, transform: `translate(${(x - nx).toFixed(1)}px, ${(y - ny).toFixed(1)}px) rotate(${lean.toFixed(2)}deg) scale(${sc.toFixed(3)})` });
+      }
+      frames[12].transform = 'none';
+      enter(el, frames, { duration: TURN_MS, easing: TURN_EASE, delay, fill: 'backwards' });
+    }
+    setTimeout(rememberLayout, TURN_MS + 300);
+  }
+  for (const q of [railQuery, sideQuery]) q.addEventListener('change', reorient);
 
   /** The prompt and buttons: what the player whose move it is must do now. */
   function drawHud() {
@@ -960,7 +1199,10 @@ import '@fontsource-variable/cinzel';
       case 'over':
         prompt = `${state.names[state.winner]} wins!`;
         // In a room only the host sets up the next game.
-        buttons = room && !hosting ? [] : [{ label: 'New game', primary: true, run: () => $('exit').click() }];
+        buttons = [
+          { label: 'Game summary', run: () => openSummary(summaryKind()) },
+          ...(room && !hosting ? [] : [{ label: 'New game', primary: true, run: () => $('exit').click() }]),
+        ];
         break;
       case 'roll':
         if (state.trade) break;
@@ -1004,8 +1246,12 @@ import '@fontsource-variable/cinzel';
     if (state.trade && state.phase !== 'over') {
       const t = state.trade;
       const side = (s: TradeSide) => [s.cash ? money(s.cash) : '', ...s.spaces.map((i) => SPACES[i].name), s.passes ? `${s.passes} pass` : ''].filter(Boolean).join(', ') || 'nothing';
-      prompt = `${state.names[t.from]} offers ${state.names[t.to]} ${side(t.give)} for ${side(t.take)}`;
-      buttons = !controls(t.to) ? [] : [{ label: 'Accept', action: { type: 'accept' }, primary: true }, { label: 'Decline', action: { type: 'reject' } }];
+      // The answer happens in the offer popup, away from where Roll sits, so a quick second tap
+      // after rolling cannot accept a trade by accident.
+      prompt = controls(t.to)
+        ? `${state.names[t.from]} ${t.round ? 'makes a counter-offer' : 'offers a trade'}: ${side(t.give)} for ${side(t.take)}`
+        : `${state.names[t.to]} is considering ${state.names[t.from]}'s ${t.round ? 'counter-offer' : 'offer'}…`;
+      buttons = controls(t.to) ? [{ label: 'View offer', run: () => openOffer() }] : [];
     }
     setText($('prompt'), prompt);
     if (!busy) setText($('turn-sub'), log[log.length - 1] ?? '');
@@ -1100,6 +1346,9 @@ import '@fontsource-variable/cinzel';
     drawLog();
     if (state.cardIndex < 0) hideDrawn();
     drawAuction();
+    drawOffer();
+    watchSummary();
+    rememberSoon();
     if (cardOpen >= 0) fillSpaceCard(cardOpen);
     if (cardPlayer >= 0) fillPlayerCard(cardPlayer);
   }
@@ -1243,13 +1492,15 @@ import '@fontsource-variable/cinzel';
     }
     let foot = '';
     if (o >= 0) {
-      foot = `<div class="card-foot"><span class="dot" style="background:${COLOURS[o]}"></span>Owned by ${escapeHtml(state.names[o])}${state.mortgaged[i] ? ' · mortgaged' : ` · rent now ${money(rentFor(state, i, -2, 7))}`}</div>`;
+      // The owner, as a chip that opens their card.
+      foot = `<button type="button" class="card-owner" data-player-card="${o}" style="--ring:${ink(o)}"><img src="${playerImg(o)}" alt="" /><span><small>Owned by</small>${escapeHtml(state.names[o])}</span><b>${state.mortgaged[i] ? 'Mortgaged' : `<small>Rent now</small>${money(rentFor(state, i, -2, 7))}`}</b></button>`;
       const btns = ownerButtons(o, i);
       if (o === viewer() && btns) foot += `<div class="card-do">${btns}</div>`;
     } else if (sp.price) foot = `<div class="card-foot">For sale · mortgage value ${money(sp.price / 2)}</div>`;
     const here = state.names.filter((_, q) => !state.out[q] && state.pos[q] === i);
     if (here.length) foot += `<div class="card-foot">Here now: ${here.map(escapeHtml).join(', ')}</div>`;
     $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(band, 0.08)}, ${shade(band, -0.08)})`);
+    $('card-band').style.setProperty('--band-solid', band);
     $<HTMLImageElement>('card-icon').src = iconUrl(i);
     // Every space has its own painting of the place; it heads the card.
     const art = $<HTMLImageElement>('card-art');
@@ -1257,8 +1508,70 @@ import '@fontsource-variable/cinzel';
     if (!art.src.endsWith(src)) { art.classList.remove('loaded'); art.onload = () => art.classList.add('loaded'); art.src = src; }
     art.hidden = false;
     $('card-band').classList.add('with-art');
-    $('card-body').innerHTML = `<div class="card-kicker">${kicker}</div><h2 class="card-title" id="card-title">${escapeHtml(sp.name)}</h2><div class="card-price">${price}</div>`
-      + `${rows ? `<div class="rent">${rows}</div>` : ''}${note ? `<p class="card-note">${note}</p>` : ''}${foot}`;
+    // The name and price lie over the painting; the way into a trade comes first in the body,
+    // where a phone's short sheet still shows it.
+    $('card-titles').innerHTML = `<div class="card-kicker">${kicker}</div><h2 class="card-title" id="card-title">${escapeHtml(sp.name)}</h2><div class="card-price">${price}</div>`;
+    const trade = o >= 0 ? cardTrade(i, o) : '';
+    $('card-body').innerHTML = `${trade}${rows ? `<div class="rent">${rows}</div>` : ''}${note ? `<p class="card-note">${note}</p>` : ''}${foot}`;
+  }
+
+  /**
+   * Where a space the camera swings to should sit on screen: in the middle of what the open card
+   * leaves of the table. Upright phones: between the player strip and the sheet. A phone on its
+   * side: between the card on the left and the panel on the right. Wider screens: left of the
+   * card, between the top bar and the bottom bar. Call while the card is laid out but before it
+   * starts animating in.
+   */
+  function focusAt(): { x: number; y: number } {
+    const card = layoutBox($('space-card')), hud = layoutBox($('hud'));
+    const bar = layoutBox(document.querySelector<HTMLElement>('.topbar')!);
+    if (sideQuery.matches) return { x: (card.right + hud.left) / 2, y: tableHeight() / 2 };
+    if (railQuery.matches) {
+      const top = Math.max(layoutBox($('rail')).bottom, bar.bottom);
+      return { x: innerWidth / 2, y: (top + card.top) / 2 };
+    }
+    const top = bar.bottom;
+    return { x: card.left / 2, y: (top + hud.top) / 2 };
+  }
+
+  /** Brings the card in: a sheet slides up on an upright phone; elsewhere it springs out of screen point (x, y). */
+  function cardIn(el: HTMLElement, x: number, y: number) {
+    // Moving from one card to the next keeps the sheet up and just changes what is in it.
+    const already = el.dataset.up === '1';
+    el.dataset.up = '1';
+    if (!railQuery.matches) { growFrom(el, x, y); return; }
+    if (reduceMotion) return;
+    if (already) enter(el, [{ opacity: 0.4 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+    else enter(el, [{ transform: 'translateY(105%)' }, { transform: 'none' }], { duration: SPRING.duration * 0.9, easing: SPRING.easing });
+  }
+
+  // An upright phone's sheet follows a finger dragging its head down, and closes when let go far
+  // enough or flicked; otherwise it springs back.
+  {
+    let from = -1, at = 0, dy = 0, t0 = 0;
+    const el = $('space-card');
+    el.addEventListener('pointerdown', (e) => {
+      if (!railQuery.matches || !(e.target as HTMLElement).closest('.card-grab, .card-band') || (e.target as HTMLElement).closest('button')) return;
+      // Without this a mouse drag over the painting starts dragging the image, which cancels the pointer.
+      e.preventDefault();
+      from = e.clientY; at = e.pointerId; dy = 0; t0 = performance.now();
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (from < 0 || e.pointerId !== at) return;
+      dy = Math.max(0, e.clientY - from);
+      el.style.transform = `translateY(${dy}px)`;
+    });
+    const release = (e: PointerEvent) => {
+      if (from < 0 || e.pointerId !== at) return;
+      from = -1;
+      const fast = dy / Math.max(1, performance.now() - t0) > 0.5;
+      if (dy > el.offsetHeight * 0.28 || (fast && dy > 24)) closeSpaceCard();
+      else if (dy > 0) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2, .9, .3, 1)' });
+      el.style.transform = '';
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
   }
 
   /** Swings the camera to space `i` and springs its card out of the tapped point. */
@@ -1274,8 +1587,9 @@ import '@fontsource-variable/cinzel';
     el.getAnimations().forEach((a) => a.cancel());
     el.hidden = false;
     $('game').classList.add('card-open');
-    scene.focus(i);
-    growFrom(el, x, y);
+    el.scrollTop = 0;
+    scene.focus(i, focusAt());
+    cardIn(el, x, y);
   }
 
   function closeSpaceCard() {
@@ -1285,11 +1599,17 @@ import '@fontsource-variable/cinzel';
     cardOpen = -1;
     cardPlayer = -1;
     $('game').classList.remove('card-open');
+    delete $('space-card').dataset.up;
     scene.unfocus();
     const el = $('space-card');
     if (reduceMotion) { el.hidden = true; return; }
     const p = scene.screenOf(i), r = el.getBoundingClientRect();
-    el.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${(p.x - r.left - r.width / 2) * 0.6}px, ${(p.y - r.top - r.height / 2) * 0.6}px) scale(.4)`, opacity: 0 }], { duration: 240, easing: 'cubic-bezier(.4,0,.8,.4)' })
+    const dragged = el.style.transform || 'none';
+    // A sheet slides back down (from wherever a drag left it); a card shrinks into its space.
+    const away = railQuery.matches
+      ? [{ transform: dragged }, { transform: 'translateY(105%)' }]
+      : [{ transform: 'none', opacity: 1 }, { transform: `translate(${(p.x - r.left - r.width / 2) * 0.6}px, ${(p.y - r.top - r.height / 2) * 0.6}px) scale(.4)`, opacity: 0 }];
+    el.animate(away, { duration: railQuery.matches ? 260 : 240, easing: 'cubic-bezier(.4,0,.8,.4)' })
       .finished.then(() => { if (cardOpen < 0 && cardPlayer < 0) el.hidden = true; });
   }
 
@@ -1298,6 +1618,11 @@ import '@fontsource-variable/cinzel';
   /** The player whose card is open, or -1. */
   let cardPlayer = -1;
 
+  /**
+   * Fills the card with player `p`: their token, cash, net worth and place; a way to offer them a
+   * trade; what they own as picture tiles grouped by colour set (each opens its space's card);
+   * and, folded away, their balance sheet.
+   */
   function fillPlayerCard(p: number) {
     const row = (a: string, b: string, cls = '') => `<div class="r${cls ? ` ${cls}` : ''}"><span>${a}</span><b>${b}</b></div>`;
     const owned = [...Array(N_SPACES).keys()].filter((i) => state.owner[i] === p);
@@ -1312,45 +1637,59 @@ import '@fontsource-variable/cinzel';
     const rank = 1 + state.names.filter((_, q) => q !== p && !state.out[q] && netWorth(state, q) > worth).length;
     const alive = state.names.filter((_, q) => !state.out[q]).length;
     const owes = state.phase === 'debt' && state.current === p ? state.debt : 0;
-    // Properties by group, cheapest first, with the rent each would charge a visitor now.
-    const groups = new Map<string, number[]>();
+    // Colour sets in board order, then metro lines and utilities, each with how much of it they hold.
+    const sets = new Map<string, { band: string; total: number; spaces: number[] }>();
     for (const i of owned) {
-      const key = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities';
-      groups.set(key, [...(groups.get(key) ?? []), i]);
+      const g = GROUP[i];
+      const key = g >= 0 ? GROUPS[g].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities';
+      const total = g >= 0 ? GROUP_SPACES[g].length : KIND[i] === K.metro ? SPACES.filter((x) => x.kind === 'metro').length : UTILITIES.length;
+      const set = sets.get(key) ?? { band: g >= 0 ? GROUPS[g].colour : KIND[i] === K.metro ? '#8a929c' : '#c99a4a', total, spaces: [] };
+      set.spaces.push(i);
+      sets.set(key, set);
     }
-    const list = [...groups].map(([name, spaces]) => {
-      const g = GROUP[spaces[0]];
-      const full = g >= 0 && [...GROUP_SPACES[g]].every((j) => state.owner[j] === p);
-      return `<div class="pc-group"><div class="pc-group-head">${escapeHtml(name)}${full ? '<span class="pc-full">Whole group</span>' : ''}</div>${spaces.map((i) => {
-        const sp = SPACES[i];
-        const band = g >= 0 ? GROUPS[g].colour : sp.line ?? '#d9a35a';
+    const tiles = [...sets].map(([name, set]) => {
+      const full = set.spaces.length === set.total;
+      return `<section class="pc-set" style="--band:${set.band}"><header><i></i>${escapeHtml(name)}<span class="${full ? 'pc-full' : ''}">${full ? 'Full set' : `${set.spaces.length} of ${set.total}`}</span></header><div class="pc-tiles">${set.spaces.map((i) => {
         const f = state.flats[i];
         const built = state.mortgaged[i] ? 'Mortgaged' : f === TOWER ? 'Tower' : f ? `${f} flat${f > 1 ? 's' : ''}` : '';
-        const rent = state.mortgaged[i] ? '–' : KIND[i] === K.utility ? `${UTILITY_FACTOR[[...UTILITIES].filter((j) => state.owner[j] === p).length]} × dice` : money(rentFor(state, i, -2, 7));
-        return `<button type="button" class="pc-prop${state.mortgaged[i] ? ' mortgaged' : ''}" data-show="${i}" style="--band:${band}"><span class="pc-swatch"></span><span class="pc-name">${escapeHtml(sp.name)}${built ? `<small>${built}</small>` : ''}</span><b>${rent}</b></button>`;
-      }).join('')}</div>`;
+        const rent = state.mortgaged[i] ? '–' : KIND[i] === K.utility ? `${UTILITY_FACTOR[[...UTILITIES].filter((j) => state.owner[j] === p).length]}× dice` : money(rentFor(state, i, -2, 7));
+        return `<button type="button" class="pc-tile${state.mortgaged[i] ? ' mortgaged' : ''}" data-show="${i}" title="${escapeHtml(SPACES[i].name)}: rent now ${rent}"><img src="${thumb(i)}" alt="" loading="lazy" /><span><b>${escapeHtml(SPACES[i].name)}</b><small>${built ? `${built} · ` : ''}${rent}</small></span></button>`;
+      }).join('')}</div></section>`;
     }).join('');
-    const status = [
-      p === state.current && state.phase !== 'over' ? 'Playing now' : '',
-      state.jail[p] >= 0 ? `Stuck at Silk Board (try ${state.jail[p] + 1} of 3)` : `On ${escapeHtml(SPACES[state.pos[p]].name)}`,
-      state.passes[p] ? `${state.passes[p]} green corridor pass${state.passes[p] > 1 ? 'es' : ''}` : '',
-    ].filter(Boolean).join(' · ');
-    $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(COLOURS[p], 0.1)}, ${shade(COLOURS[p], -0.08)})`);
-    $<HTMLImageElement>('card-icon').src = tokenImg(state.tokens[p]);
+    const where = state.jail[p] >= 0 ? `Stuck at Silk Board, try ${state.jail[p] + 1} of 3` : `On ${escapeHtml(SPACES[state.pos[p]].name)}`;
+    const status = [p === state.current && state.phase !== 'over' ? 'Playing now' : '', where,
+      state.passes[p] ? `${state.passes[p]} green corridor pass${state.passes[p] > 1 ? 'es' : ''}` : ''].filter(Boolean).join(' · ');
+    $('card-band').style.setProperty('--band', `linear-gradient(135deg, ${shade(ink(p), 0.12)}, ${shade(ink(p), -0.18)})`);
+    $('card-band').style.setProperty('--band-solid', ink(p));
+    $<HTMLImageElement>('card-icon').src = playerImg(p);
     $<HTMLImageElement>('card-art').hidden = true;
     $('card-band').classList.remove('with-art');
-    $('card-body').innerHTML = state.out[p]
-      ? `<div class="card-kicker">${computer[p] ? 'Computer' : 'Player'}</div><h2 class="card-title" id="card-title">${escapeHtml(state.names[p])}</h2><p class="card-note">Bankrupt and out of the game.</p>`
-      : `<div class="card-kicker">${computer[p] ? 'Computer' : 'Player'} · ${rank === 1 ? 'leading' : `${rank} of ${alive}`}</div>
-      <h2 class="card-title" id="card-title">${escapeHtml(state.names[p])}</h2>
-      <div class="card-price">${money(state.cash[p])} in hand</div>
-      <p class="pc-status">${status}</p>
-      <div class="pc-worth"><span>Net worth</span><b>${money(worth)}</b></div>
-      <div class="pc-cols">
-        <div class="rent pc-table"><div class="pc-sub">Assets</div>${row('Cash', money(state.cash[p]))}${row(`Property (${owned.length})`, money(land))}${row(`Buildings${flats || towers ? ` (${[flats ? `${flats} flat${flats > 1 ? 's' : ''}` : '', towers ? `${towers} tower${towers > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ')})` : ''}`, money(buildings))}</div>
-        <div class="rent pc-table"><div class="pc-sub">Liabilities</div>${row('Mortgages to redeem', toRedeem ? money(toRedeem) : '–', toRedeem ? 'neg' : '')}${row('Owed now', owes ? money(owes) : '–', owes ? 'neg' : '')}${row('Could still raise', money(mortgageable + buildings))}</div>
-      </div>
-      ${owned.length ? `<div class="pc-sub">Properties · rent a visitor pays now</div>${list}` : '<p class="card-note">No property yet.</p>'}`;
+    const kind = computer[p] ? 'Computer' : 'Player';
+    if (state.out[p]) {
+      $('card-titles').innerHTML = `<div class="card-kicker">${kind} · out</div><h2 class="card-title" id="card-title">${escapeHtml(state.names[p])}</h2><div class="card-price">Bankrupt</div>`;
+      $('card-body').innerHTML = `<p class="card-note">Bankrupt and out of the game.</p>`;
+      return;
+    }
+    $('card-titles').innerHTML = `<div class="card-kicker">${kind} · ${rank === 1 ? 'leading' : `${ordinal(rank)} of ${alive}`}</div><h2 class="card-title" id="card-title">${escapeHtml(state.names[p])}</h2><div class="card-price">${status}</div>`;
+    const sheet = row('Cash', money(state.cash[p])) + row(`Property (${owned.length})`, money(land))
+      + row(`Buildings${flats || towers ? ` (${[flats ? `${flats} flat${flats > 1 ? 's' : ''}` : '', towers ? `${towers} tower${towers > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ')})` : ''}`, money(buildings))
+      + row('Mortgages to redeem', toRedeem ? money(toRedeem) : '–', toRedeem ? 'neg' : '') + row('Owed now', owes ? money(owes) : '–', owes ? 'neg' : '')
+      + row('Could still raise', money(mortgageable + buildings));
+    $('card-body').innerHTML = `<div class="pc-stats"><div><small>Cash</small><b>${money(state.cash[p])}</b></div><div><small>Net worth</small><b>${money(worth)}</b></div><div><small>Owns</small><b>${owned.length}</b></div></div>`
+      + playerTrade(p)
+      + (owned.length ? `<div class="pc-sub">Properties<small>rent a visitor pays now</small></div>${tiles}` : '<p class="card-note pc-none">No property yet.</p>')
+      + `<details class="pc-sheet"><summary>Balance sheet</summary><div class="rent pc-table">${sheet}</div></details>`;
+  }
+
+  /**
+   * The player card's way into a trade with `p`: a button that opens the trade sheet with them
+   * chosen. Shown to a person at the table who is not `p`; off, with the reason, outside their turn.
+   */
+  function playerTrade(p: number): string {
+    const me = viewer();
+    if (me < 0 || p === me || state.out[p] || state.phase === 'over') return '';
+    const myTurn = me === state.current && (state.phase === 'roll' || state.phase === 'act') && !state.trade && !busy;
+    return `<div class="card-trade"><button type="button" class="act primary" data-trade-with="${p}" ${myTurn ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-4-4M17 17H5l4 4" /></svg>Offer ${escapeHtml(state.names[p])} a trade</button>${myTurn ? '' : '<small>You can make offers on your turn.</small>'}</div>`;
   }
 
   /** Opens player `p`'s card, swinging the camera to where their token stands. */
@@ -1365,9 +1704,10 @@ import '@fontsource-variable/cinzel';
     el.getAnimations().forEach((a) => a.cancel());
     el.hidden = false;
     $('game').classList.add('card-open');
-    if (!state.out[p]) scene.focus(state.pos[p]);
+    el.scrollTop = 0;
+    if (!state.out[p]) scene.focus(state.pos[p], focusAt());
     const r = from.getBoundingClientRect();
-    growFrom(el, r.left + r.width / 2, r.top + r.height / 2);
+    cardIn(el, r.left + r.width / 2, r.top + r.height / 2);
   }
   $('players').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-player]');
@@ -1573,14 +1913,14 @@ import '@fontsource-variable/cinzel';
     }
     const bid = state.auctionBid, lead = state.auctionLeader, turn = state.auctionTurn;
     setText($('auc-bid'), bid ? money(bid) : lot ? `Opens at ${money(state.auctionMin)}` : 'No bids yet');
-    setHTML($('auc-leader'), lead >= 0 ? `<img src="${tokenImg(state.tokens[lead])}" alt="" />${escapeHtml(state.names[lead])} leads` : 'Opening bid is yours to make');
+    setHTML($('auc-leader'), lead >= 0 ? `<img src="${playerImg(lead)}" alt="" />${escapeHtml(state.names[lead])} leads` : 'Opening bid is yours to make');
     if (bid !== auctionBidShown && auctionBidShown >= 0 && !reduceMotion) enter($('auc-bid'), [{ transform: 'scale(1.18)', color: 'var(--marigold)' }, { transform: 'none' }], { duration: 420, easing: SPRING.easing });
     auctionBidShown = bid;
     setHTML($('auc-bidders'), state.names.map((n, q) => {
       if (state.out[q]) return '';
       const inIt = (state.auctionIn & (1 << q)) !== 0;
       const status = q === lead ? 'Leading' : !inIt ? 'Out' : q === turn ? (computer[q] ? 'Thinking…' : 'Bidding') : 'Waiting';
-      return `<li class="${q === turn ? 'turn' : ''}${inIt ? '' : ' out'}${q === lead ? ' lead' : ''}" style="--ring:${COLOURS[q]}"><img src="${tokenImg(state.tokens[q])}" alt="" /><span>${escapeHtml(n)}<small>${status} · ${money(state.cash[q])}</small></span></li>`;
+      return `<li class="${q === turn ? 'turn' : ''}${inIt ? '' : ' out'}${q === lead ? ' lead' : ''}" style="--ring:${ink(q)}"><img src="${playerImg(q)}" alt="" /><span>${escapeHtml(n)}<small>${status} · ${money(state.cash[q])}</small></span></li>`;
     }).join(''));
     const person = turn >= 0 && controls(turn);
     $('auc-controls').hidden = !person;
@@ -1676,12 +2016,17 @@ import '@fontsource-variable/cinzel';
       `<label class="tile${state.mortgaged[i] ? ' mortgaged' : ''}" style="--band:${bandOf(i)}" title="${escapeHtml(SPACES[i].name)}, ${money(PRICE[i])}${state.mortgaged[i] ? ', mortgaged' : ''}"><input type="checkbox" name="${name}" value="${i}" /><img src="${thumb(i)}" alt="" loading="lazy" /><span>${escapeHtml(SPACES[i].name)}<small>${money(PRICE[i])}${state.mortgaged[i] ? ' · M' : ''}</small></span><i class="tick" aria-hidden="true"></i></label>`).join('')}</div></div>`).join('')
       + passGroup || '<p class="note">Nothing tradable.</p>';
   };
-  const who = (p: number, label: string) => `<img src="${tokenImg(state.tokens[p])}" alt="" style="--ring:${COLOURS[p]}" /><span><small>${label}</small>${escapeHtml(state.names[p])}</span><b>${money(state.cash[p])}</b>`;
+  const who = (p: number, label: string) => `<img src="${playerImg(p)}" alt="" style="--ring:${ink(p)}" /><span><small>${label}</small>${escapeHtml(state.names[p])}</span><b>${money(state.cash[p])}</b>`;
   const tradePartner = () => Number(document.querySelector<HTMLInputElement>('#trade-with input:checked')?.value ?? -1);
+
+  /** The offer being countered while the trade sheet is in counter mode, or null for a new offer. */
+  let countering: Trade | null = null;
+  /** Whose side "You" is on in the trade sheet: the player answering in counter mode, else the viewer. */
+  const tradeMe = () => (countering ? countering.to : viewer());
 
   /** Totals both sides, says whether the offer is valid, and enables Send. */
   function sumTrade() {
-    const p = viewer(), q = tradePartner();
+    const p = tradeMe(), q = tradePartner();
     if (p < 0 || q < 0) return;
     const checked = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]:checked`)].map((c) => Number(c.value));
     const give: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('give-cash').value) || 0)), spaces: checked('give'), passes: checked('give-pass').length };
@@ -1694,7 +2039,7 @@ import '@fontsource-variable/cinzel';
     $('tr-give-n').textContent = picked(give) ? `${picked(give)} selected` : '';
     $('tr-take-n').textContent = picked(take) ? `${picked(take)} selected` : '';
     $('trade-sum').innerHTML = `<div><small>You give</small><b>${money(vGive)}</b></div><div class="${diff >= 0 ? 'gain' : 'spend'}"><small>${diff >= 0 ? 'You gain' : 'You lose'}</small><b>${money(Math.abs(diff))}</b></div><div><small>You get</small><b>${money(vTake)}</b></div>`;
-    const ok = act(cloneState(state), p, { type: 'propose', to: q, give, take }, Date.now());
+    const ok = act(cloneState(state), p, countering ? { type: 'counter', give, take } : { type: 'propose', to: q, give, take }, Date.now());
     const empty = !vGive && !vTake;
     const fees = [yourFee ? `you pay the bank ${money(yourFee)} interest on the mortgages you take over` : '', theirFee ? `${state.names[q]} pays ${money(theirFee)} on theirs` : ''].filter(Boolean).join('; ');
     $('trade-note').textContent = empty ? 'Pick what you give and what you ask for.'
@@ -1706,7 +2051,7 @@ import '@fontsource-variable/cinzel';
   }
 
   function fillTrade() {
-    const p = viewer(), q = tradePartner();
+    const p = tradeMe(), q = tradePartner();
     $('tr-me').innerHTML = who(p, 'You');
     $('tr-them').innerHTML = who(q, 'They');
     $('trade-give').innerHTML = tiles(p, 'give');
@@ -1718,18 +2063,74 @@ import '@fontsource-variable/cinzel';
     sumTrade();
   }
 
-  function openTrade() {
+  /** Sets the trade sheet's title and button for a new offer or a counter-offer. */
+  function tradeMode(counter: Trade | null) {
+    countering = counter;
+    $('trade-title').textContent = counter ? 'Make a counter-offer' : 'Propose a trade';
+    $('trade-send').textContent = counter ? 'Send counter-offer' : 'Send offer';
+  }
+
+  /**
+   * Opens the trade sheet for a new offer, with `partner` chosen (else the first other player)
+   * and space `want` already ticked on their side; it grows from point `at` (the drawer's Trade
+   * button by default).
+   */
+  function openTrade(partner = -1, want = -1, at?: { x: number; y: number }) {
+    tradeMode(null);
     const p = viewer();
     if (p < 0) return;
     const others = state.names.flatMap((_, q) => (q === p || state.out[q] ? [] : [q]));
-    $('trade-with').innerHTML = others.map((q, k) => `<label class="tw" style="--ring:${COLOURS[q]}"><input type="radio" name="trade-with" value="${q}" ${k === 0 ? 'checked' : ''} /><img src="${tokenImg(state.tokens[q])}" alt="" /><span>${escapeHtml(state.names[q])}<small>${money(state.cash[q])}</small></span></label>`).join('');
+    const chosen = others.includes(partner) ? partner : others[0];
+    $('trade-with').innerHTML = others.map((q) => `<label class="tw" style="--ring:${ink(q)}"><input type="radio" name="trade-with" value="${q}" ${q === chosen ? 'checked' : ''} /><img src="${playerImg(q)}" alt="" /><span>${escapeHtml(state.names[q])}<small>${money(state.cash[q])}</small></span></label>`).join('');
     fillTrade();
+    if (want >= 0) {
+      const box = document.querySelector<HTMLInputElement>(`#trade-sheet input[name="take"][value="${want}"]`);
+      if (box) { box.checked = true; sumTrade(); box.closest('.tile')?.scrollIntoView({ block: 'nearest' }); }
+    }
     const d = $<HTMLDialogElement>('trade-sheet');
     d.showModal();
     const r = $('trade-open').getBoundingClientRect();
-    growFrom(d, r.left + r.width / 2, r.top + r.height / 2);
+    growFrom(d, at?.x ?? r.left + r.width / 2, at?.y ?? r.top + r.height / 2);
   }
-  $('trade-open').addEventListener('click', openTrade);
+  $('trade-open').addEventListener('click', () => openTrade());
+
+  /**
+   * The card's way into a trade for space `i`, owned by `o`: a button that opens the trade sheet
+   * with the owner chosen and this space asked for. Shown to a player who does not own it; off,
+   * with the reason, outside their turn or while buildings in its group block a trade.
+   */
+  function cardTrade(i: number, o: number): string {
+    const me = viewer();
+    if (me < 0 || o === me || state.out[o] || state.phase === 'over') return '';
+    const g = GROUP[i];
+    const others = g >= 0 ? [...GROUP_SPACES[g]].filter((j) => j !== i) : [];
+    const finishes = others.length > 0 && others.every((j) => state.owner[j] === me);
+    const myTurn = me === state.current && (state.phase === 'roll' || state.phase === 'act') && !state.trade && !busy;
+    const why = !tradable(o).includes(i) ? 'Its group has buildings, which must be sold before it can change hands.'
+      : !myTurn ? 'You can make offers on your turn.' : '';
+    return `<div class="card-trade">${finishes ? `<p class="ct-hint">You own the rest of ${escapeHtml(GROUPS[g].name)}: this would complete it.</p>` : ''}`
+      + `<button type="button" class="act primary" data-trade-for="${i}" ${why ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-4-4M17 17H5l4 4" /></svg>Offer ${escapeHtml(state.names[o])} a trade</button>`
+      + `${why ? `<small>${why}</small>` : ''}</div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    const withP = t.closest<HTMLButtonElement>('#game [data-trade-with]');
+    if (withP && !withP.disabled) {
+      const r = withP.getBoundingClientRect();
+      closeSpaceCard();
+      openTrade(Number(withP.dataset.tradeWith), -1, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      return;
+    }
+    const owner = t.closest<HTMLElement>('#game [data-player-card]');
+    if (owner) { openPlayerCard(Number(owner.dataset.playerCard), owner); return; }
+    const b = t.closest<HTMLButtonElement>('#game [data-trade-for]');
+    if (!b || b.disabled) return;
+    const i = Number(b.dataset.tradeFor);
+    const o = state.owner[i];
+    const r = b.getBoundingClientRect();
+    closeSpaceCard();
+    openTrade(o, i, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  });
   $('trade-with').addEventListener('change', fillTrade);
   $('trade-sheet').addEventListener('change', (e) => { if ((e.target as HTMLElement).closest('.tr-sides')) sumTrade(); });
   $('trade-sheet').addEventListener('input', (e) => { if ((e.target as HTMLElement).closest('.tr-cash')) sumTrade(); });
@@ -1739,11 +2140,351 @@ import '@fontsource-variable/cinzel';
     sumTrade();
   }));
   $('trade-cancel').addEventListener('click', () => $<HTMLDialogElement>('trade-sheet').close());
+  // Leaving a counter-offer unsent goes back to the offer it was answering.
+  $('trade-sheet').addEventListener('close', () => {
+    if (!countering) return;
+    tradeMode(null);
+    if (state.trade && controls(state.trade.to)) openOffer();
+  });
   $('trade-send').addEventListener('click', () => {
     const t = sumTrade();
     if (!t?.ok) return;
+    const counter = countering;
+    countering = null;
     $<HTMLDialogElement>('trade-sheet').close();
-    personDoes({ type: 'propose', to: t.q, give: t.give, take: t.take });
+    tradeMode(null);
+    personDoes(counter ? { type: 'counter', give: t.give, take: t.take } : { type: 'propose', to: t.q, give: t.give, take: t.take });
+  });
+
+  // ---- An offer to this phone's player, in its own popup ----
+  // It opens by itself when an offer arrives. Accept and Decline wake up only after a moment, so
+  // a tap meant for something else (Roll sits where the answer used to be) cannot answer it.
+
+  /** The offer the popup was last opened for, so a dismissed offer does not keep reopening. */
+  let offerShown = '';
+  /** When the popup's answer buttons wake up (ms, performance clock). */
+  let offerAwake = 0;
+  let offerTimer = 0;
+  const OFFER_GUARD_MS = 700;
+
+  /** The group space `i` belongs to would become whole for `p` if `p` also had `incoming`. */
+  const completes = (p: number, i: number, incoming: readonly number[]) => GROUP[i] >= 0
+    && [...GROUP_SPACES[GROUP[i]]].every((j) => state.owner[j] === p || incoming.includes(j))
+    && ![...GROUP_SPACES[GROUP[i]]].every((j) => state.owner[j] === p);
+
+  /**
+   * One side of an offer: cash, then the properties grouped by colour group (a badge on a group
+   * the trade would complete for `receiver`), then passes. `me` is this phone's player.
+   */
+  function offerItems(side: TradeSide, receiver: number, me: number): string {
+    const items: string[] = [];
+    if (side.cash) items.push(`<div class="of-cash"><small>Cash</small><b>${money(side.cash)}</b></div>`);
+    const groups = new Map<string, number[]>();
+    for (const i of side.spaces) {
+      const name = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities';
+      groups.set(name, [...(groups.get(name) ?? []), i]);
+    }
+    for (const [name, spaces] of groups) {
+      const whole = completes(receiver, spaces[0], side.spaces);
+      const badge = whole ? `<em class="of-badge ${receiver === me ? 'good' : 'warn'}">${receiver === me ? 'Completes your group' : 'Completes their group'}</em>` : '';
+      const cards = spaces.map((i) => `<div class="of-prop${state.mortgaged[i] ? ' mortgaged' : ''}" style="--band:${bandOf(i)}"><img src="${thumb(i)}" alt="" /><span>${escapeHtml(SPACES[i].name)}<small>${money(PRICE[i])}${state.mortgaged[i] ? ' · mortgaged' : ''}</small></span></div>`).join('');
+      items.push(`<div class="of-group" style="--band:${bandOf(spaces[0])}"><p class="of-ghead"><i></i>${escapeHtml(name)}${badge}</p>${cards}</div>`);
+    }
+    if (side.passes) items.push(`<div class="of-cash pass"><small>Green corridor pass</small><b>${side.passes > 1 ? `${side.passes} passes` : '1 pass'}</b></div>`);
+    return items.join('') || '<p class="of-none">Nothing</p>';
+  }
+
+  /** Fills the popup for offer `t`, made to this phone's player. */
+  function fillOffer(t: Trade) {
+    const me = t.to, them = t.from;
+    const img = $<HTMLImageElement>('of-token');
+    img.src = playerImg(them);
+    img.style.setProperty('--ring', ink(them));
+    $('of-kicker').textContent = t.round ? `Counter-offer ${t.round} of ${MAX_COUNTERS}` : 'Trade offer';
+    $('offer-title').textContent = `${state.names[them]} ${t.round ? 'answers with a counter-offer' : 'offers a trade'}`;
+    $('of-get').innerHTML = offerItems(t.give, me, me);
+    $('of-give').innerHTML = offerItems(t.take, them, me);
+    // Past a few properties a side switches to compact rows, so big trades stay readable.
+    $('of-get').classList.toggle('compact', t.give.spaces.length > 3);
+    $('of-give').classList.toggle('compact', t.take.spaces.length > 3);
+    $('of-sides').scrollTop = 0;
+    const worth = (side: TradeSide) => side.cash + side.passes * JAIL_FINE + side.spaces.reduce((v, i) => v + tradeValue(i), 0);
+    const vGet = worth(t.give), vGive = worth(t.take), diff = vGet - vGive;
+    $('of-sum').innerHTML = `<div><small>You get</small><b>${money(vGet)}</b></div><div class="${diff >= 0 ? 'gain' : 'spend'}"><small>${diff >= 0 ? 'You gain' : 'You lose'}</small><b>${money(Math.abs(diff))}</b></div><div><small>You give</small><b>${money(vGive)}</b></div>`;
+    const yourFee = mortgageFee(t.give.spaces, state.mortgaged);
+    $('of-note').textContent = `By list price, mortgaged places at half.${yourFee ? ` You would pay the bank ${money(yourFee)} interest on the mortgages you take over.` : ''}${t.round >= MAX_COUNTERS ? ' No more counter-offers: accept or decline.' : ''}`;
+    $<HTMLButtonElement>('of-counter').disabled = t.round >= MAX_COUNTERS;
+  }
+
+  /** Opens the popup for the offer waiting on this phone's player, answer buttons asleep for a moment. */
+  function openOffer() {
+    const t = state.trade;
+    if (!t || !controls(t.to)) return;
+    fillOffer(t);
+    offerShown = JSON.stringify(t);
+    const d = $<HTMLDialogElement>('offer');
+    for (const id of ['of-accept', 'of-decline']) $<HTMLButtonElement>(id).disabled = true;
+    offerAwake = performance.now() + OFFER_GUARD_MS;
+    clearTimeout(offerTimer);
+    offerTimer = window.setTimeout(() => { for (const id of ['of-accept', 'of-decline']) $<HTMLButtonElement>(id).disabled = false; }, OFFER_GUARD_MS);
+    if (!d.open) {
+      d.showModal();
+      growFrom(d, innerWidth / 2, innerHeight / 2);
+    }
+  }
+
+  /** Opens the popup when a new offer reaches this phone's player, and closes it once the offer is gone. */
+  function drawOffer() {
+    const t = state.phase === 'over' ? null : state.trade;
+    const d = $<HTMLDialogElement>('offer');
+    if (!t || !controls(t.to)) {
+      offerShown = '';
+      if (d.open) d.close();
+      return;
+    }
+    if (JSON.stringify(t) !== offerShown && !$<HTMLDialogElement>('trade-sheet').open) openOffer();
+  }
+
+  /** Answers the offer from the popup, unless the buttons are still asleep. */
+  function answerOffer(action: Action) {
+    if (performance.now() < offerAwake) return;
+    $<HTMLDialogElement>('offer').close();
+    personDoes(action);
+  }
+  $('of-accept').addEventListener('click', () => answerOffer({ type: 'accept' }));
+  $('of-decline').addEventListener('click', () => answerOffer({ type: 'reject' }));
+  // Counter: the trade sheet, filled in with the offer turned round, ready to change and send back.
+  $('of-counter').addEventListener('click', () => {
+    const t = state.trade;
+    if (!t || !controls(t.to) || t.round >= MAX_COUNTERS) return;
+    $<HTMLDialogElement>('offer').close();
+    tradeMode(t);
+    $('trade-with').innerHTML = `<label class="tw" style="--ring:${ink(t.from)}"><input type="radio" name="trade-with" value="${t.from}" checked /><img src="${playerImg(t.from)}" alt="" /><span>${escapeHtml(state.names[t.from])}<small>${money(state.cash[t.from])}</small></span></label>`;
+    fillTrade();
+    const tick = (name: string, values: number[]) => document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]`)
+      .forEach((c, k) => { c.checked = name.endsWith('-pass') ? k < values.length : values.includes(Number(c.value)); });
+    tick('give', t.take.spaces);
+    tick('take', t.give.spaces);
+    tick('give-pass', Array.from({ length: t.take.passes }, (_, k) => k));
+    tick('take-pass', Array.from({ length: t.give.passes }, (_, k) => k));
+    $<HTMLInputElement>('give-cash').value = String(t.take.cash);
+    $<HTMLInputElement>('take-cash').value = String(t.give.cash);
+    sumTrade();
+    const d = $<HTMLDialogElement>('trade-sheet');
+    d.showModal();
+    growFrom(d, innerWidth / 2, innerHeight / 2);
+  });
+
+  // ---- The end-of-game summary ----
+  // A popup with tabs: standings, net worth over the game, awards and the numbers behind them, all
+  // from the statistics the rules keep (`state.stats`). It opens when the game ends, and earlier
+  // for this phone's player if they go bankrupt while the others play on.
+
+  type SummaryTab = 'standings' | 'worth' | 'awards' | 'numbers';
+  /** Summaries already shown this game: 'over', or 'out:<seat>' for a player who went bankrupt. */
+  const summaryShown = new Set<string>();
+  let summaryTab: SummaryTab = 'standings';
+  let summaryTimer = 0;
+
+  const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+  /** Whether "you" fits player `p`: this phone's person in a room, or the only person at a one-device table. */
+  const isYou = (p: number) => (room ? owners[p] === self : !computer[p] && computer.filter((c) => !c).length === 1);
+  /** A player of this phone who went bankrupt while others play on, or -1. */
+  const myOut = () => state.out.findIndex((o, p) => o === 1 && controls(p));
+  /** The summary that fits now: 'over' once the game has ended, else this phone's bankrupt player's. */
+  const summaryKind = () => (state.phase === 'over' ? 'over' : `out:${myOut()}`);
+
+  /** Opens the summary when the game ends, or when this phone's player goes bankrupt, once each. */
+  function watchSummary() {
+    if (!state || $('game').classList.contains('setting-up')) return;
+    const kind = state.phase === 'over' ? 'over' : myOut() >= 0 ? `out:${myOut()}` : '';
+    if (!kind || summaryShown.has(kind)) return;
+    summaryShown.add(kind);
+    clearTimeout(summaryTimer);
+    // After the last move has played out on the table.
+    summaryTimer = window.setTimeout(() => { if (state.phase === 'over' || kind !== 'over') openSummary(kind); }, 1400);
+  }
+
+  /** Players from first place to last: the winner, those still in by net worth, then the bankrupt, last out first. */
+  function standings(): number[] {
+    const seats = [...state.out.keys()], st = state.stats;
+    const alive = seats.filter((p) => !state.out[p]).sort((a, b) => Number(b === state.winner) - Number(a === state.winner) || netWorth(state, b) - netWorth(state, a));
+    const out = seats.filter((p) => state.out[p]).sort((a, b) => (st ? st.outTurn[b] - st.outTurn[a] : 0));
+    return [...alive, ...out];
+  }
+
+  const chip = (p: number) => `<img class="sm-chip" src="${playerImg(p)}" alt="" style="--ring:${ink(p)}" />`;
+  const nameOf = (p: number) => `${escapeHtml(state.names[p])}${isYou(p) ? ' <em class="sm-you">you</em>' : ''}`;
+
+  function drawStandings(): string {
+    const st = state.stats;
+    return `<ol class="sm-standings">${standings().map((p, k) => {
+      const owned = state.owner.reduce((t, o) => t + (o === p ? 1 : 0), 0);
+      const right = state.out[p]
+        ? `<b class="sm-out">Bankrupt</b><small>${st && st.outTurn[p] >= 0 ? `on turn ${st.outTurn[p]}` : ''}</small>`
+        : `<b>${money(netWorth(state, p))}</b><small>${owned} propert${owned === 1 ? 'y' : 'ies'}</small>`;
+      return `<li class="${k < 3 ? `medal m${k + 1}` : ''}${state.out[p] ? ' gone' : ''}"><span class="sm-place">${ordinal(k + 1)}</span>${chip(p)}<span class="sm-name">${nameOf(p)}</span><span class="sm-right">${right}</span></li>`;
+    }).join('')}</ol>`;
+  }
+
+  /** Everyone's net worth over the game as lines in their colours; a cross where a player went bankrupt. */
+  function drawWorth(): string {
+    const st = state.stats!;
+    const n = state.out.length, len = st.worth[0].length;
+    // Drawn at the width it is shown at, so its labels stay readable on a phone.
+    const W = Math.round(Math.max(320, Math.min(680, $('sm-body').clientWidth || 640)));
+    const narrow = W < 480;
+    // As tall as the tab has room for (a phone on its side has little), within 150 to 300.
+    const room = ($('sm-body').clientHeight || 400) - 56;
+    const H = Math.round(Math.max(150, Math.min(narrow ? 240 : 300, room))), L = narrow ? 48 : 58, R = narrow ? 78 : 104, T = 14, B = 30;
+    // The last sample is taken as the game ends, within the last turn.
+    const turnAt = (k: number) => Math.min(k, st.turns);
+    let top = 1;
+    for (const w of st.worth) for (const v of w) if (v > top) top = v;
+    // Round the top up to a tidy step, so the grid lines land on round sums.
+    const step = 10 ** Math.floor(Math.log10(top / 4)) * [1, 2, 2.5, 5, 10].find((m) => 10 ** Math.floor(Math.log10(top / 4)) * m * 4 >= top)!;
+    const ceil = step * 4;
+    const x = (k: number) => L + (len > 1 ? k / (len - 1) : 0) * (W - L - R);
+    const y = (v: number) => T + (1 - v / ceil) * (H - T - B);
+    const every = Math.max(1, Math.ceil(len / 240));
+    let grid = '';
+    for (let g = 0; g <= 4; g++) grid += `<line x1="${L}" x2="${W - R}" y1="${y(g * step)}" y2="${y(g * step)}" class="sm-grid" /><text x="${L - 8}" y="${y(g * step) + 4}" class="sm-axis" text-anchor="end">${g ? money(g * step) : '0'}</text>`;
+    const turns = [0, Math.round((len - 1) / 2), len - 1].filter((v, k, a) => a.indexOf(v) === k);
+    grid += turns.map((k, n) => `<text x="${x(k)}" y="${H - 8}" class="sm-axis" text-anchor="${n === 0 ? 'start' : n === turns.length - 1 ? 'end' : 'middle'}">${k ? `Turn ${turnAt(k)}` : 'Start'}</text>`).join('');
+    const ends: { p: number; y: number; label: string }[] = [];
+    let lines = '';
+    for (let p = 0; p < n; p++) {
+      const last = st.outTurn[p] >= 0 ? Math.min(len - 1, st.outTurn[p] + 1) : len - 1;
+      const pts: string[] = [];
+      for (let k = 0; k <= last; k += every) pts.push(`${x(k).toFixed(1)},${y(st.worth[p][k]).toFixed(1)}`);
+      if ((last % every) !== 0) pts.push(`${x(last).toFixed(1)},${y(st.worth[p][last]).toFixed(1)}`);
+      lines += `<polyline points="${pts.join(' ')}" fill="none" stroke="${ink(p)}" stroke-width="${p === state.winner ? 3.2 : 2.2}" stroke-linejoin="round" stroke-linecap="round" />`;
+      if (st.outTurn[p] >= 0) lines += `<path d="M${x(last) - 5} ${y(0) - 5}l10 10m0 -10l-10 10" stroke="${ink(p)}" stroke-width="2.4" stroke-linecap="round" />`;
+      else ends.push({ p, y: y(st.worth[p][len - 1]), label: state.names[p] });
+    }
+    // Names at the right end of the lines still running, nudged apart so they never overlap.
+    ends.sort((a, b) => a.y - b.y);
+    for (let k = 1; k < ends.length; k++) ends[k].y = Math.max(ends[k].y, ends[k - 1].y + 15);
+    const cut = narrow ? 9 : 12;
+    const labels = ends.map((e) => `<text x="${W - R + 8}" y="${e.y + 4}" class="sm-end" fill="${ink(e.p)}">${escapeHtml(e.label.length > cut ? `${e.label.slice(0, cut - 1)}…` : e.label)}</text>`).join('');
+    const peak = st.worth.map((w, p) => ({ p, v: Math.max(...w), k: w.indexOf(Math.max(...w)) })).sort((a, b) => b.v - a.v)[0];
+    return `<svg class="sm-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Net worth over the game">${grid}${lines}${labels}</svg>
+      <p class="sm-caption">Net worth after every turn: cash, property at list price (half if mortgaged) and buildings at half their cost. The richest anyone got was ${escapeHtml(state.names[peak.p])}, with ${money(peak.v)} on turn ${turnAt(peak.k)}.</p>`;
+  }
+
+  /** Fun awards from the statistics: who led each one, and the busiest and most lucrative squares. */
+  function drawAwards(): string {
+    const st = state.stats!;
+    const n = state.out.length;
+    const lead = (values: number[]) => { let best = -1; for (let p = 0; p < n; p++) if (values[p] > 0 && (best < 0 || values[p] > values[best])) best = p; return best; };
+    const peak = st.worth.map((w) => Math.max(...w));
+    const people: [string, string, number[], (v: number) => string][] = [
+      ['Landlord', 'Collected the most rent', st.rentCollected, (v) => money(v)],
+      ['Most generous tenant', 'Paid the most rent', st.rentPaid, (v) => money(v)],
+      ['Peak fortune', 'Richest at any point', peak, (v) => money(v)],
+      ['Builder', 'Built the most flats and towers', st.built, (v) => `${v} built`],
+      ['Deal maker', 'Took part in the most trades', st.trades, (v) => `${v} trade${v === 1 ? '' : 's'}`],
+      ['Auction hawk', 'Won the most auctions', st.auctionsWon, (v) => `${v} won`],
+      ['Silk Board regular', 'Stuck in traffic the most', st.jailed, (v) => `${v} time${v === 1 ? '' : 's'}`],
+      ['Road warrior', 'Most laps round Bengaluru', st.laps, (v) => `${v} lap${v === 1 ? '' : 's'}`],
+      ['Lucky dice', 'Rolled the most doubles', st.doubles, (v) => `${v} double${v === 1 ? '' : 's'}`],
+      ['Taxpayer of the year', 'Paid the most tax', st.taxPaid, (v) => money(v)],
+    ];
+    const cards = people.flatMap(([title, what, values, fmt]) => {
+      const p = lead(values);
+      return p < 0 ? [] : [`<div class="sm-award" style="--ring:${ink(p)}">${chip(p)}<div><small>${what}</small><b>${title}</b><span>${nameOf(p)} · ${fmt(values[p])}</span></div></div>`];
+    });
+    const best = (values: number[]) => values.reduce((b, v, i) => (v > values[b] ? i : b), 0);
+    const golden = best(st.spaceRent), busy = best(st.landings);
+    const place = (i: number, title: string, line: string) => `<div class="sm-award place" style="--band:${bandOf(i)}"><img class="sm-thumb" src="${thumb(i)}" alt="" /><div><small>${title}</small><b>${escapeHtml(SPACES[i].name)}</b><span>${line}</span></div></div>`;
+    if (st.spaceRent[golden] > 0) cards.push(place(golden, 'Golden address', `${money(st.spaceRent[golden])} in rent`));
+    if (st.landings[busy] > 0) cards.push(place(busy, 'Busiest junction', `landed on ${st.landings[busy]} times`));
+    return `<div class="sm-awards">${cards.join('')}</div>`;
+  }
+
+  /** Every player's numbers side by side. */
+  function drawNumbers(): string {
+    const st = state.stats!;
+    const order = standings();
+    const rows: [string, (p: number) => string][] = [
+      ['Net worth now', (p) => (state.out[p] ? '–' : money(netWorth(state, p)))],
+      ['Peak net worth', (p) => money(Math.max(...st.worth[p]))],
+      ['Rent collected', (p) => money(st.rentCollected[p])],
+      ['Rent paid', (p) => money(st.rentPaid[p])],
+      ['Tax paid', (p) => money(st.taxPaid[p])],
+      ['Bought on landing', (p) => String(st.bought[p])],
+      ['Auctions won', (p) => (st.auctionsWon[p] ? `${st.auctionsWon[p]} · ${money(st.auctionSpend[p])}` : '0')],
+      ['Flats and towers built', (p) => String(st.built[p])],
+      ['Trades', (p) => String(st.trades[p])],
+      ['Laps of the board', (p) => String(st.laps[p])],
+      ['Stuck at Silk Board', (p) => String(st.jailed[p])],
+      ['Doubles', (p) => String(st.doubles[p])],
+    ];
+    return `<div class="sm-table-wrap"><table class="sm-table"><thead><tr><th></th>${order.map((p) => `<th>${chip(p)}<span>${escapeHtml(state.names[p])}</span></th>`).join('')}</tr></thead>
+      <tbody>${rows.map(([label, f]) => `<tr><th>${label}</th>${order.map((p) => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function drawSummaryBody() {
+    const has = !!state.stats;
+    if (!has) summaryTab = 'standings';
+    document.querySelectorAll<HTMLButtonElement>('#summary [data-sm]').forEach((b) => {
+      b.hidden = !has && b.dataset.sm !== 'standings';
+      b.setAttribute('aria-pressed', String(b.dataset.sm === summaryTab));
+      b.setAttribute('aria-selected', String(b.dataset.sm === summaryTab));
+    });
+    $('sm-body').innerHTML = summaryTab === 'worth' ? drawWorth() : summaryTab === 'awards' ? drawAwards() : summaryTab === 'numbers' ? drawNumbers() : drawStandings();
+    $('sm-body').scrollTop = 0;
+  }
+
+  /** Opens the summary: `kind` is 'over' for the end of the game, or 'out:<seat>' for a player who went bankrupt. */
+  function openSummary(kind: string) {
+    if (!state || (kind !== 'over' && myOut() < 0)) return;
+    const over = kind === 'over';
+    const order = standings();
+    const p = over ? state.winner : Number(kind.slice(4));
+    const turns = state.stats?.turns;
+    const timed = over && state.out.filter((o) => !o).length > 1;
+    const img = $<HTMLImageElement>('sm-token');
+    img.src = playerImg(p);
+    img.style.setProperty('--ring', ink(p));
+    $('summary').classList.toggle('lost', !over);
+    $('sm-kicker').textContent = over ? `${timed ? "Time's up" : 'Last one standing'}${turns ? ` · ${turns} turns` : ''}` : 'Bankrupt';
+    $('sm-title').textContent = over ? (isYou(p) ? 'You win!' : `${state.names[p]} wins`)
+      : `${isYou(p) ? 'You are' : `${state.names[p]} is`} out, in ${ordinal(order.indexOf(p) + 1)} place`;
+    $('sm-sub').textContent = over
+      ? (timed ? `Richest when the clock ran out, with ${money(netWorth(state, p))}.` : `The last one left on the streets of Bengaluru, with ${money(netWorth(state, p))}.`)
+      : 'The others play on: watch how it ends, or start again.';
+    drawSummaryBody();
+    const canRestart = !room || hosting;
+    const buttons: [string, string, boolean][] = over
+      ? [['sm-done', 'Close', false], ...(canRestart ? [['sm-new', 'New game', true] as [string, string, boolean]] : [])]
+      : [...(canRestart ? [['sm-new', 'New game', false] as [string, string, boolean]] : []), ['sm-done', 'Keep watching', true]];
+    $('sm-buttons').innerHTML = buttons.map(([id, label, primary]) => `<button type="button" class="act${primary ? ' primary' : ''}" id="${id}">${label}</button>`).join('');
+    const d = $<HTMLDialogElement>('summary');
+    // Never in anyone's way: on a phone or laptop shared with people still playing, a bankrupt
+    // player's summary floats over the table as a panel the game plays on behind; on their own
+    // device (or at the end) it is a popup. Nothing in the game waits for it either way.
+    const othersHere = state.out.some((o, q) => !o && q !== p && controls(q));
+    const floating = !over && othersHere;
+    d.classList.toggle('floating', floating);
+    if (d.open && d.matches(':modal') === floating) d.close();
+    if (!d.open) {
+      if (floating) d.show(); else d.showModal();
+      growFrom(d, innerWidth / 2, floating ? 80 : innerHeight / 2);
+    }
+  }
+  document.querySelectorAll<HTMLButtonElement>('#summary [data-sm]').forEach((b) => b.addEventListener('click', () => {
+    summaryTab = b.dataset.sm as SummaryTab;
+    drawSummaryBody();
+  }));
+  $('summary').addEventListener('click', (e) => {
+    const id = (e.target as HTMLElement).closest('button')?.id;
+    if (id === 'sm-done' || id === 'sm-close') $<HTMLDialogElement>('summary').close();
+    else if (id === 'sm-new') {
+      $<HTMLDialogElement>('summary').close();
+      // A game still running asks before it is left; a finished one does not.
+      $('exit').click();
+    }
   });
 
   /**
@@ -1811,6 +2552,7 @@ import '@fontsource-variable/cinzel';
       seat.owner = person?.id;
       seat.name = person ? person.name.slice(0, 18) : `Player ${i + 1}`;
       seat.token = TOKENS[i];
+      seat.colour = '';
     });
     renderSeats();
   }
@@ -2054,7 +2796,7 @@ import '@fontsource-variable/cinzel';
   .seats :global(.seat) {
     display: grid;
     grid-template-columns: 46px minmax(0, 1fr) auto auto;
-    grid-template-areas: 'token name kind remove' 'token pick pick pick';
+    grid-template-areas: 'token name kind remove' 'token pick pick pick' 'token colours colours colours';
     align-items: center;
     gap: 6px 8px;
     padding: 8px 8px 8px 6px;
@@ -2081,6 +2823,11 @@ import '@fontsource-variable/cinzel';
   .seats :global(.token-pick label:has(input:checked)) { background: color-mix(in srgb, var(--seat) 26%, transparent); box-shadow: inset 0 0 0 2px var(--seat); }
   .seats :global(.token-pick label:has(input:disabled)) { opacity: .22; cursor: not-allowed; transform: none; }
   .seats :global(.token-pick img) { display: block; width: 36px; height: 36px; padding: 2px; object-fit: contain; }
+  .seats :global(.colour-pick) { grid-area: colours; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px 2px; }
+  .seats :global(.colour-pick label) { position: relative; width: 22px; height: 22px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 -2px 3px rgb(0 0 0 / .25), inset 0 1px 2px rgb(255 255 255 / .35), 0 0 0 1px rgb(0 0 0 / .12); cursor: pointer; transition: transform .25s cubic-bezier(.2, 1.6, .4, 1); }
+  @media (hover: hover) { .seats :global(.colour-pick label:hover) { transform: scale(1.12); } }
+  .seats :global(.colour-pick label:has(input:checked)) { outline: 2px solid var(--swatch); outline-offset: 2px; }
+  .seats :global(.colour-pick label:has(input:disabled)) { opacity: .2; cursor: not-allowed; transform: none; }
   .setup :global(input[type='radio']) { position: absolute; opacity: 0; pointer-events: none; }
   .setup :global(label:has(input:focus-visible)) { outline: 2px solid var(--marigold); outline-offset: 2px; border-radius: 999px; }
   .pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -2118,6 +2865,8 @@ import '@fontsource-variable/cinzel';
     .seats :global(.seat-name) { font-size: 14px; padding: 4px 6px; }
     .seats :global(.kind span) { padding: 4px 7px; font-size: 11.5px; }
     .seats :global(.token-pick img) { width: 30px; height: 30px; }
+    .seats :global(.colour-pick) { gap: 5px; }
+    .seats :global(.colour-pick label) { width: 20px; height: 20px; }
   }
 
   .scene:global(.pointer) { cursor: pointer; }
@@ -2258,12 +3007,32 @@ import '@fontsource-variable/cinzel';
     border-radius: 24px;
     transition: opacity .35s ease, transform .5s cubic-bezier(.2, .9, .25, 1);
   }
-  .players { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  /* The chips take the bar's first row; the prompt and its buttons share the second. */
+  .players { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
   .players :global(.pchip) { cursor: pointer; font: inherit; color: inherit; display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-size: 12px; font-weight: 800; white-space: nowrap; transition: background .3s, box-shadow .3s, transform .4s cubic-bezier(.2, 1.4, .4, 1); }
   .players :global(.pchip img) { width: 30px; height: 30px; border-radius: 50%; object-fit: contain; background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--ring) 35%, #fff), #fff 70%); box-shadow: 0 0 0 2px var(--ring); }
   .players :global(.pchip .cash) { color: var(--ink-soft); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .players :global(.pchip .cash-s) { display: none; }
   .players :global(.pchip.now) { background: var(--chip-on); box-shadow: 0 0 0 2px var(--marigold), 0 4px 14px -4px rgb(240 164 34 / .7); transform: translateY(-2px); }
   .players :global(.pchip.out) { opacity: .4; }
+  /* A change in someone's cash, briefly over their total on the chip. */
+  .game :global(.cash-delta) { position: absolute; z-index: 9; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; line-height: 1.4; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; color: #fff; pointer-events: none; transform: translate(-50%, -50%); box-shadow: 0 3px 10px -3px rgb(0 0 0 / .45); }
+  .game :global(.cash-delta.gain) { background: #2f9e5c; }
+  .game :global(.cash-delta.loss) { background: var(--terra); }
+  /* Phones held upright: the chips in their own strip under the top bar (see placeRail), token
+     over cash, so every player's money is always in view. */
+  .rail { display: none; position: absolute; z-index: 2; top: calc(max(12px, env(safe-area-inset-top)) + 50px); left: 12px; right: 12px; padding: 5px 4px; border-radius: 20px; }
+  .rail .players { justify-content: space-evenly; gap: 2px; }
+  .rail .players :global(li) { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; }
+  .rail .players :global(.pchip) { flex-direction: column; gap: 3px; width: 100%; max-width: 76px; padding: 4px 2px 3px; border-radius: 14px; border-color: transparent; background: none; }
+  .rail .players :global(.pchip img) { width: 32px; height: 32px; }
+  .rail .players :global(.pchip .pname), .rail .players :global(.pchip .cash) { display: none; }
+  .rail .players :global(.pchip .cash-s) { display: block; font-size: 11.5px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .rail .players :global(.pchip.now) { background: var(--chip-on); transform: none; }
+  .rail .players :global(.pchip.out .cash-s) { color: var(--ink-soft); }
+  @media (max-width: 700px) and (orientation: portrait) {
+    .game:not(.setting-up) .rail:has(.players :global(li)) { display: block; }
+  }
   /* Five or six players: only the current one shows a name, so the bar fits. */
   .players:has(:global(li:nth-child(5))) :global(.pchip:not(.now) .pname) { display: none; }
   .hud { flex-wrap: wrap; }
@@ -2296,32 +3065,46 @@ import '@fontsource-variable/cinzel';
   .game :global(.act:active) { transform: scale(.94); transition-duration: .08s; }
   .game :global(.act:disabled) { opacity: .5; cursor: default; transform: none; }
 
-  /* ---- A space's card ---- */
-  .space-card { position: absolute; right: max(5vw, 24px); top: 50%; translate: 0 -50%; width: 340px; max-height: calc(100% - 140px); overflow: auto; border-radius: 26px; z-index: 4; }
-  .card-band { position: relative; height: 72px; background: var(--band, #ccc); }
-  .card-band::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(255 255 255 / .28), transparent 60%, rgb(0 0 0 / .08)); }
-  /* With the space's painting: the picture fills the head of the card, softly vignetted, and the
-     group's colour runs along its foot as a band, under the icon tile. */
-  .card-band.with-art { height: auto; aspect-ratio: 16 / 10; background: var(--chip); border-bottom: 7px solid transparent; border-image: var(--band) 1; }
-  .card-band.with-art::after { background: radial-gradient(120% 90% at 50% 35%, transparent 55%, rgb(20 10 4 / .28)), linear-gradient(180deg, transparent 60%, rgb(20 10 4 / .22)); }
-  .card-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.04); transition: opacity .35s ease, transform 1.2s cubic-bezier(.2, .8, .2, 1); }
+  /* ---- A space's or player's card ----
+     One design in three placements: a panel beside the board on wider screens, a sheet from the
+     bottom on an upright phone, a panel over the board's left on a phone on its side. Its head is
+     a hero: the place's painting (or the player's colour) with the name and price laid over it. */
+  .space-card { position: absolute; right: max(4vw, 24px); top: calc(50% - 46px); translate: 0 -50%; width: 360px; max-height: calc(100% - 240px); overflow: auto; overscroll-behavior: contain; border-radius: 28px; z-index: 4; scrollbar-width: thin; }
+  .card-grab { display: none; }
+  .card-band { position: relative; display: flex; align-items: flex-end; min-height: 120px; background: var(--band, #ccc); overflow: hidden; }
+  .card-band::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(255 255 255 / .16), transparent 45%, rgb(10 5 2 / .3)); pointer-events: none; }
+  /* With the space's painting: it fills the head, darkening towards the foot under the name, and
+     the group's colour runs along the bottom edge. */
+  .card-band.with-art { aspect-ratio: 16 / 10; min-height: 0; background: #2a1d16; box-shadow: inset 0 -6px 0 var(--band-solid, transparent); }
+  .card-band.with-art::after { background: linear-gradient(180deg, rgb(10 5 2 / .25) 0%, transparent 28%, transparent 42%, rgb(10 5 2 / .78) 100%); }
+  .card-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.05); transition: opacity .35s ease, transform 1.2s cubic-bezier(.2, .8, .2, 1); }
   .card-art:global(.loaded) { opacity: 1; transform: none; }
-  .card-band.with-art .card-icon { bottom: -26px; }
-  .card-icon { position: absolute; left: 20px; bottom: -22px; width: 52px; height: 52px; padding: 9px; border-radius: 16px; background: #fffaf1; box-shadow: 0 6px 16px -6px rgb(60 25 10 / .45); z-index: 1; }
-  .card-close { position: absolute; top: 12px; right: 12px; z-index: 2; }
-  .card-body { padding: 32px 22px 20px; }
-  .card-body :global(.card-kicker) { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
-  .card-body :global(.card-title) { margin: 6px 0 4px; font-family: 'Fraunces Variable', Georgia, serif; font-weight: 700; font-size: 30px; line-height: 1.05; letter-spacing: -.01em; text-shadow: var(--emboss); }
-  .card-body :global(.card-kicker), .card-body :global(.card-price), .card-body :global(.r b) { text-shadow: var(--emboss); }
-  .card-body :global(.card-price) { font-size: 15px; font-weight: 800; color: var(--terra); }
+  .card-head { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 12px; width: 100%; padding: 18px 18px 16px; color: #fff8ec; }
+  .card-band.with-art .card-head { padding-bottom: 20px; }
+  .card-icon { flex: none; width: 50px; height: 50px; padding: 8px; border-radius: 15px; background: #fffaf1; box-shadow: 0 6px 16px -6px rgb(0 0 0 / .55); }
+  .space-card:global(.player) .card-icon { width: 64px; height: 64px; padding: 2px; border-radius: 50%; object-fit: contain; background: radial-gradient(circle at 50% 35%, #fff, #f3e6d0); box-shadow: 0 0 0 3px rgb(255 255 255 / .85), 0 10px 22px -8px rgb(0 0 0 / .6); }
+  .card-titles { min-width: 0; flex: 1; }
+  .card-titles :global(.card-kicker) { font-size: 10.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: rgb(255 248 236 / .82); text-shadow: 0 1px 2px rgb(0 0 0 / .5); }
+  .card-titles :global(.card-title) { margin: 3px 0 2px; font-family: 'Fraunces Variable', Georgia, serif; font-weight: 700; font-size: 28px; line-height: 1.02; letter-spacing: -.01em; color: #fff; text-transform: none; text-shadow: 0 2px 10px rgb(0 0 0 / .45), 0 1px 2px rgb(0 0 0 / .5); overflow-wrap: anywhere; }
+  .card-titles :global(.card-price) { font-size: 14px; font-weight: 800; color: #ffd9a0; text-shadow: 0 1px 3px rgb(0 0 0 / .55); }
+  .space-card:global(.player) .card-titles :global(.card-price) { font-size: 12.5px; font-weight: 700; color: rgb(255 248 236 / .9); }
+  .card-close { position: absolute; top: 12px; right: 12px; z-index: 2; background: rgb(20 12 8 / .42); color: #fff; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .card-body { padding: 14px 18px 18px; }
   .card-body :global(.rent) { margin-top: 12px; font-size: 13.5px; }
-  .card-body :global(.r) { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--rule); }
-  .card-body :global(.r b) { font-weight: 800; font-variant-numeric: tabular-nums; }
-  .card-body :global(.r.hl) { margin: 0 -8px; padding-inline: 8px; border-radius: 8px; background: rgb(240 164 34 / .2); color: var(--terra-deep); }
+  .card-body :global(.r) { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px solid var(--rule); }
+  .card-body :global(.r b) { font-weight: 800; font-variant-numeric: tabular-nums; text-shadow: var(--emboss); }
+  .card-body :global(.r.hl) { margin: 0 -8px; padding-inline: 8px; border-radius: 10px; border-color: transparent; background: rgb(240 164 34 / .22); color: var(--terra-deep); }
   .card-body :global(.card-note) { margin: 12px 0 0; font-size: 13.5px; line-height: 1.45; font-weight: 500; }
   .card-body :global(.card-foot) { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
-  .card-body :global(.card-foot .dot) { width: 14px; height: 14px; border-radius: 50%; }
   .card-body :global(.card-do) { margin-top: 10px; }
+  .card-body > :global(:first-child) { margin-top: 0; }
+  /* The owner of a space, as a chip that opens their card. */
+  .card-body :global(.card-owner) { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 10px; width: 100%; margin-top: 12px; padding: 7px 12px 7px 7px; border: 1px solid var(--glass-edge); border-radius: 16px; background: var(--chip); text-align: left; cursor: pointer; transition: transform .25s cubic-bezier(.2, 1.4, .4, 1); }
+  @media (hover: hover) { .card-body :global(.card-owner:hover) { transform: translateY(-1px); } }
+  .card-body :global(.card-owner img) { width: 36px; height: 36px; border-radius: 50%; object-fit: contain; background: var(--paper); box-shadow: 0 0 0 2px var(--ring); }
+  .card-body :global(.card-owner span), .card-body :global(.card-owner b) { display: grid; font-size: 14px; font-weight: 800; line-height: 1.2; }
+  .card-body :global(.card-owner b) { text-align: right; font-variant-numeric: tabular-nums; }
+  .card-body :global(.card-owner small) { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
 
   /* ---- A drawn Kismat or Lottery card ---- */
   .drawn {
@@ -2380,28 +3163,38 @@ import '@fontsource-variable/cinzel';
     .card-open .stats { display: none; }
   }
 
-  /* ---- A player's card ---- */
-  .space-card:global(.player) .card-icon { padding: 2px; object-fit: contain; }
-  .card-body :global(.pc-status) { margin: 6px 0 0; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
-  .card-body :global(.pc-worth) { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 4px; padding: 10px 12px; border-radius: 14px; background: var(--chip); }
-  .card-body :global(.pc-worth span) { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
-  .card-body :global(.pc-worth b) { font-size: 22px; font-weight: 800; text-shadow: var(--emboss); }
-  .card-body :global(.pc-cols) { display: grid; grid-template-columns: 1fr; gap: 4px; }
-  .card-body :global(.pc-sub) { margin: 12px 0 2px; font-size: 10.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  /* ---- A player's card: stats, a way to trade, their colour sets as picture tiles ---- */
+  .card-body :global(.pc-stats) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .card-body :global(.pc-stats div) { display: grid; gap: 2px; padding: 9px 10px; border-radius: 14px; background: var(--chip); border: 1px solid var(--glass-edge); }
+  .card-body :global(.pc-stats small) { font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
+  .card-body :global(.pc-stats b) { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; text-shadow: var(--emboss); white-space: nowrap; }
+  .card-body :global(.pc-sub) { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 14px 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .card-body :global(.pc-sub small) { font-size: 10.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .card-body :global(.pc-set) { margin-top: 8px; padding: 8px; border-radius: 16px; background: color-mix(in srgb, var(--band) 10%, var(--chip)); border: 1px solid color-mix(in srgb, var(--band) 30%, transparent); }
+  .card-body :global(.pc-set header) { display: flex; align-items: center; gap: 7px; margin: 0 2px 7px; font-size: 12px; font-weight: 800; }
+  .card-body :global(.pc-set header i) { width: 10px; height: 10px; border-radius: 50%; background: var(--band); box-shadow: 0 0 0 2px color-mix(in srgb, var(--band) 30%, transparent); }
+  .card-body :global(.pc-set header span) { margin-left: auto; padding: 2px 8px; border-radius: 999px; background: var(--chip); font-size: 10.5px; font-weight: 800; color: var(--ink-soft); }
+  .card-body :global(.pc-set header span.pc-full) { background: var(--band); color: #fff; }
+  .card-body :global(.pc-tiles) { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+  .card-body :global(.pc-tile) { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 8px; padding: 5px 8px 5px 5px; border: 1px solid var(--glass-edge); border-radius: 12px; background: var(--paper); text-align: left; cursor: pointer; transition: transform .25s cubic-bezier(.2, 1.4, .4, 1); }
+  @media (hover: hover) { .card-body :global(.pc-tile:hover) { transform: translateY(-1px); } }
+  .card-body :global(.pc-tile:active) { transform: scale(.97); }
+  .card-body :global(.pc-tile img) { width: 40px; height: 40px; border-radius: 9px; object-fit: cover; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .1); }
+  .card-body :global(.pc-tile span) { display: grid; min-width: 0; }
+  .card-body :global(.pc-tile b) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 800; }
+  .card-body :global(.pc-tile small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .card-body :global(.pc-tile.mortgaged img) { filter: grayscale(1); opacity: .6; }
+  .card-body :global(.pc-tile.mortgaged small) { color: var(--terra); }
+  .card-body :global(.pc-sheet) { margin-top: 12px; border-radius: 14px; background: var(--chip); }
+  .card-body :global(.pc-sheet summary) { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; list-style: none; cursor: pointer; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .card-body :global(.pc-sheet summary::-webkit-details-marker) { display: none; }
+  .card-body :global(.pc-sheet summary::after) { content: ''; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .25s; }
+  .card-body :global(.pc-sheet[open] summary::after) { transform: rotate(-135deg); }
+  .card-body :global(.pc-sheet .rent) { margin: 0; padding: 0 12px 8px; }
   .card-body :global(.r.neg b) { color: var(--terra); }
-  /* Single column at every size (the space card's rent grid goes two-up on phones). */
   .card-body :global(.rent.pc-table) { display: block; }
   .card-body :global(.r b) { white-space: nowrap; }
-  .card-body :global(.pc-group) { margin-top: 6px; }
-  .card-body :global(.pc-group-head) { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: var(--ink-soft); margin-bottom: 2px; }
-  .card-body :global(.pc-full) { color: var(--terra); }
-  .card-body :global(.pc-prop) { display: grid; grid-template-columns: 6px 1fr auto; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; margin-top: 3px; border: 0; border-radius: 10px; background: var(--chip); text-align: left; cursor: pointer; transition: transform .2s; }
-  @media (hover: hover) { .card-body :global(.pc-prop:hover) { transform: translateX(2px); } }
-  .card-body :global(.pc-prop.mortgaged) { opacity: .55; }
-  .card-body :global(.pc-swatch) { align-self: stretch; border-radius: 3px; background: var(--band); }
-  .card-body :global(.pc-name) { font-weight: 700; font-size: 13px; }
-  .card-body :global(.pc-name small) { display: block; font-size: 11px; font-weight: 600; color: var(--ink-soft); }
-  .card-body :global(.pc-prop b) { font-size: 13px; font-weight: 800; }
+  .card-body :global(.pc-none) { padding: 12px; border-radius: 14px; background: var(--chip); color: var(--ink-soft); }
 
   /* ---- Popups over the table: auction, confirmation, trade ---- */
   .step { flex: none; width: 40px; height: 44px; border: 1px solid var(--rule); border-radius: 12px; background: var(--chip); font-size: 20px; font-weight: 700; cursor: pointer; }
@@ -2444,7 +3237,7 @@ import '@fontsource-variable/cinzel';
   .auction.done .auc-wait { font-size: 15px; color: var(--ink); }
 
   .confirm { width: min(380px, calc(100vw - 32px)); padding: 18px; border-radius: 26px; color: var(--ink); }
-  .confirm::backdrop, .trade-sheet::backdrop { background: rgb(10 6 2 / .45); backdrop-filter: blur(4px); }
+  .confirm::backdrop, .trade-sheet::backdrop, .offer::backdrop { background: rgb(10 6 2 / .45); backdrop-filter: blur(4px); }
   .cf-head { display: flex; gap: 12px; align-items: center; }
   .cf-head :global(img) { width: 64px; height: 64px; border-radius: 16px; object-fit: cover; box-shadow: 0 0 0 3px var(--band); }
   .cf-head :global(small) { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
@@ -2463,7 +3256,7 @@ import '@fontsource-variable/cinzel';
 
   .trade-sheet { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px; border-radius: 28px; color: var(--ink); overflow: auto; }
   .tr-head { display: flex; justify-content: space-between; align-items: center; }
-  .tr-head h2 { margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 26px; }
+  .tr-head h2 { margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 26px; text-transform: none; letter-spacing: -.01em; }
   .tr-label { margin: 12px 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
   .tr-with { display: flex; flex-wrap: wrap; gap: 8px; }
   .tr-with :global(.tw) { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 4px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-weight: 800; font-size: 13px; cursor: pointer; transition: transform .25s, box-shadow .25s; }
@@ -2500,6 +3293,112 @@ import '@fontsource-variable/cinzel';
   .trade-sheet { width: min(900px, calc(100vw - 24px)); }
   .tr-cash > span { font-size: 12px; font-weight: 800; color: var(--ink-soft); margin-right: 4px; }
   .tr-swap { align-self: center; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--chip-on); }
+  /* The way into a trade from a property's card. */
+  .card-body :global(.card-trade) { display: grid; gap: 6px; margin: 10px 0 12px; }
+  .card-body :global(.card-trade .act) { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; font-family: inherit; }
+  .card-body :global(.card-trade .act svg) { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .card-body :global(.card-trade .act:disabled) { opacity: .5; cursor: default; }
+  .card-body :global(.card-trade small) { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+  .card-body :global(.ct-hint) { margin: 0; padding: 7px 10px; border-radius: 12px; background: color-mix(in srgb, #2f9e5c 15%, transparent); color: #2f9e5c; font-size: 12.5px; font-weight: 800; }
+
+  /* ---- The end-of-game summary ---- */
+  .summary { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; border-radius: 28px; color: var(--ink); overflow: hidden; }
+  .summary[open] { display: flex; flex-direction: column; gap: 12px; }
+  .summary::backdrop { background: rgb(10 6 2 / .5); backdrop-filter: blur(4px); }
+  /* On a shared device while others play on: a panel near the top, the table and the bar usable below. */
+  .summary.floating { position: fixed; inset: max(12px, env(safe-area-inset-top)) 0 auto; margin: 0 auto; max-height: min(64dvh, 620px); z-index: 7; box-shadow: 0 24px 60px -20px rgb(0 0 0 / .55); }
+  .sm-head { display: flex; align-items: center; gap: 14px; flex: none; }
+  .sm-token { width: 68px; height: 68px; flex: none; border-radius: 50%; object-fit: contain; background: radial-gradient(circle at 50% 35%, #fff6d8, #f0c95a 70%, #b8862a); box-shadow: 0 0 0 3px var(--ring), 0 0 0 7px color-mix(in srgb, var(--marigold) 35%, transparent), 0 10px 24px -8px rgb(0 0 0 / .5); }
+  .summary.lost .sm-token { background: var(--paper); box-shadow: 0 0 0 3px var(--ring); filter: grayscale(.35); }
+  .sm-titles { flex: 1; min-width: 0; }
+  .sm-titles small { display: block; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--marigold); }
+  .sm-titles h2 { margin: 2px 0 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 30px; line-height: 1.1; letter-spacing: -.01em; text-transform: none; text-shadow: var(--emboss); }
+  .sm-titles p { margin: 4px 0 0; font-size: 13.5px; font-weight: 600; color: var(--ink-soft); }
+  .sm-head .icon-btn { align-self: flex-start; }
+  .sm-tabs { flex: none; }
+  .sm-tabs button { font-family: inherit; }
+  .sm-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .sm-buttons { flex: none; display: flex; justify-content: flex-end; gap: 8px; }
+  .sm-buttons .act { font-family: inherit; min-width: 120px; }
+  .sm-body :global(.sm-chip) { width: 34px; height: 34px; border-radius: 50%; object-fit: contain; background: var(--paper); box-shadow: 0 0 0 2px var(--ring); flex: none; }
+  .sm-body :global(.sm-you) { margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--chip-on); font-style: normal; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+  /* Standings */
+  .sm-body :global(.sm-standings) { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .sm-body :global(.sm-standings li) { display: grid; grid-template-columns: 44px 40px 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 18px; background: var(--chip); border: 1px solid var(--glass-edge); }
+  .sm-body :global(.sm-standings li.gone) { opacity: .72; }
+  .sm-body :global(.sm-place) { font-family: 'Fraunces Variable', Georgia, serif; font-size: 20px; font-weight: 700; color: var(--ink-soft); }
+  .sm-body :global(.medal.m1) { background: linear-gradient(100deg, color-mix(in srgb, #e9b949 26%, var(--chip)), var(--chip) 70%); box-shadow: inset 3px 0 0 #e0a21b; }
+  .sm-body :global(.medal.m1 .sm-place) { color: #c88a12; }
+  .sm-body :global(.medal.m2 .sm-place) { color: #8d97a6; }
+  .sm-body :global(.medal.m3 .sm-place) { color: #b07446; }
+  .sm-body :global(.sm-name) { min-width: 0; font-weight: 800; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sm-body :global(.sm-right) { display: grid; justify-items: end; }
+  .sm-body :global(.sm-right b) { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sm-body :global(.sm-right .sm-out) { color: var(--terra); font-size: 14px; }
+  .sm-body :global(.sm-right small) { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
+  /* Net worth chart */
+  .sm-body :global(.sm-chart) { display: block; width: 100%; height: auto; }
+  .sm-body :global(.sm-grid) { stroke: var(--rule); stroke-width: 1; }
+  .sm-body :global(.sm-axis) { fill: var(--ink-soft); font-size: 11px; font-weight: 600; font-family: inherit; }
+  .sm-body :global(.sm-end) { font-size: 12px; font-weight: 800; font-family: inherit; }
+  .sm-body :global(.sm-caption) { margin: 6px 2px 0; font-size: 12.5px; line-height: 1.45; font-weight: 600; color: var(--ink-soft); }
+  /* Awards */
+  .sm-body :global(.sm-awards) { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+  .sm-body :global(.sm-award) { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 16px; background: var(--chip); border: 1px solid var(--glass-edge); box-shadow: inset 3px 0 0 var(--ring, var(--band)); }
+  .sm-body :global(.sm-award.place) { box-shadow: inset 3px 0 0 var(--band); }
+  .sm-body :global(.sm-award small) { display: block; font-size: 11px; font-weight: 700; color: var(--ink-soft); }
+  .sm-body :global(.sm-award b) { display: block; font-family: 'Fraunces Variable', Georgia, serif; font-size: 16px; line-height: 1.2; }
+  .sm-body :global(.sm-award span) { display: block; font-size: 12.5px; font-weight: 700; }
+  .sm-body :global(.sm-thumb) { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; border-bottom: 3px solid var(--band); }
+  /* Numbers */
+  .sm-body :global(.sm-table-wrap) { overflow-x: auto; }
+  .sm-body :global(.sm-table) { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .sm-body :global(.sm-table th), .sm-body :global(.sm-table td) { padding: 7px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--rule); }
+  .sm-body :global(.sm-table tbody th) { position: sticky; left: 0; text-align: left; font-weight: 700; color: var(--ink-soft); background: var(--glass); }
+  .sm-body :global(.sm-table thead th) { vertical-align: bottom; font-size: 12px; font-weight: 800; }
+  .sm-body :global(.sm-table thead th .sm-chip) { display: block; width: 28px; height: 28px; margin: 0 0 4px auto; }
+  .sm-body :global(.sm-table td) { font-weight: 700; }
+
+  /* ---- An offer to this player ---- */
+  /* Header, summary and buttons stay put; only the two sides scroll when a trade is big. */
+  .offer { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; border-radius: 28px; color: var(--ink); overflow: hidden; }
+  .offer[open] { display: flex; flex-direction: column; }
+  .of-head, .offer .tr-sum, .offer .tr-note, .of-buttons { flex: none; }
+  .of-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .of-head img { width: 56px; height: 56px; border-radius: 50%; object-fit: contain; background: var(--paper); box-shadow: 0 0 0 3px var(--ring); flex: none; }
+  .of-head small { display: block; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--marigold); }
+  .of-head h2 { margin: 2px 0 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 24px; line-height: 1.15; text-transform: none; letter-spacing: -.01em; }
+  .of-sides { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: start; padding-bottom: 4px; }
+  .of-side { display: grid; align-content: start; gap: 8px; padding: 12px; border-radius: 20px; background: var(--chip); border: 1px solid var(--glass-edge); }
+  .of-get { box-shadow: inset 0 3px 0 #2f9e5c; }
+  .of-give { box-shadow: inset 0 3px 0 var(--terra); }
+  .of-label { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+  .of-items { display: grid; gap: 8px; }
+  .of-arrow { display: grid; place-items: center; color: var(--ink-soft); }
+  .of-arrow svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .of-items :global(.of-prop) { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; padding: 6px; border-radius: 14px; background: var(--paper); border: 1px solid var(--rule); }
+  .of-items :global(.of-prop img) { width: 64px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 9px; border-bottom: 3px solid var(--band); }
+  .of-items :global(.of-prop.mortgaged img) { filter: grayscale(1); }
+  .of-items :global(.of-prop span) { min-width: 0; font-weight: 800; font-size: 14px; line-height: 1.2; }
+  .of-items :global(.of-prop small) { display: block; margin-top: 2px; font-weight: 600; font-size: 11.5px; color: var(--ink-soft); }
+  .of-items :global(.of-group) { display: grid; gap: 6px; }
+  .of-items :global(.of-ghead) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 12px; font-weight: 800; color: var(--ink-soft); }
+  .of-items :global(.of-ghead i) { width: 10px; height: 10px; border-radius: 3px; background: var(--band); }
+  .of-items :global(.of-badge) { display: inline-block; padding: 2px 8px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 800; }
+  .of-items:global(.compact) :global(.of-prop) { grid-template-columns: 40px 1fr; gap: 8px; padding: 4px 8px 4px 4px; border-radius: 12px; }
+  .of-items:global(.compact) :global(.of-prop img) { width: 40px; aspect-ratio: 1; border-radius: 8px; border-bottom-width: 2px; }
+  .of-items:global(.compact) :global(.of-prop span) { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; }
+  .of-items:global(.compact) :global(.of-prop small) { margin: 0; flex: none; }
+  .of-items :global(.of-badge.good) { background: color-mix(in srgb, #2f9e5c 18%, transparent); color: #2f9e5c; }
+  .of-items :global(.of-badge.warn) { background: color-mix(in srgb, var(--terra) 18%, transparent); color: var(--terra); }
+  .of-items :global(.of-cash) { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 12px; border-radius: 14px; background: var(--paper); border: 1px solid var(--rule); }
+  .of-items :global(.of-cash small) { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+  .of-items :global(.of-cash b) { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .of-items :global(.of-cash.pass b) { font-size: 15px; color: #2f9e5c; }
+  .of-items :global(.of-none) { margin: 6px 0; font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+  .of-buttons { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; margin-top: 14px; }
+  .of-buttons .act { font-family: inherit; font-size: 15px; }
+  .of-buttons .act:disabled { opacity: .45; cursor: default; }
   .tr-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
   .tr-sum :global(div) { display: grid; justify-items: center; padding: 10px; border-radius: 16px; background: var(--chip); }
   .tr-sum :global(small) { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
@@ -2511,10 +3410,6 @@ import '@fontsource-variable/cinzel';
   /* ---- Phones: a slimmer bar, the card as a bottom sheet ---- */
   @media (max-width: 700px) {
     .hud { flex-wrap: wrap; gap: 8px; padding: 8px; border-radius: 22px; }
-    .players { order: 0; }
-    .players :global(.pchip) { padding: 2px; }
-    .players :global(.pchip .pname), .players :global(.pchip:not(.now) .cash) { display: none; }
-    .players :global(.pchip.now) { padding-right: 10px; }
     .turn { order: 1; flex-basis: 100%; }
     .turn-label { font-size: 14px; }
     .actions { order: 2; flex-basis: 100%; justify-content: stretch; }
@@ -2529,17 +3424,19 @@ import '@fontsource-variable/cinzel';
     .topbar, .tools { gap: 6px; }
     .game:not(.setting-up) #theme-cycle { display: none; }
     #speed-cycle .chev { display: none; }
-    .space-card { left: 12px; right: 12px; top: auto; bottom: max(12px, env(safe-area-inset-bottom)); translate: none; width: auto; max-height: 62%; }
-    .card-band { height: 48px; }
-    .card-band.with-art { height: auto; aspect-ratio: 16 / 7; }
-    .card-icon { width: 44px; height: 44px; left: 16px; bottom: -18px; padding: 7px; }
-    .card-body { padding: 26px 16px 14px; }
-    .card-body :global(.card-title) { font-size: 24px; }
-    .card-body :global(.rent) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; font-size: 12.5px; }
     .game:global(.card-open) .hud { opacity: 0; transform: translateY(30px); pointer-events: none; }
     .drawer { bottom: 12px; top: auto; height: 62%; width: auto; left: 12px; }
     .tr-sides { grid-template-columns: 1fr; }
     .tr-head h2 { font-size: 20px; }
+    .offer { padding: 16px; }
+    .of-head h2 { font-size: 20px; }
+    .of-sides { grid-template-columns: 1fr; padding-bottom: 16px; }
+    .of-arrow { transform: rotate(90deg); }
+    .summary { padding: 16px; }
+    .sm-token { width: 54px; height: 54px; }
+    .sm-titles h2 { font-size: 23px; }
+    .sm-body :global(.sm-standings li) { grid-template-columns: 34px 34px 1fr auto; gap: 8px; padding: 8px 10px; }
+    .sm-buttons .act { flex: 1; min-width: 0; }
     .trade-sheet { padding: 14px; }
     .tr-props { max-height: 34dvh; }
     .tr-swap { justify-self: center; transform: rotate(90deg); }
@@ -2555,6 +3452,107 @@ import '@fontsource-variable/cinzel';
     .auc-controls { margin-top: 10px; gap: 6px; }
     .auc-steps :global(.act) { padding: 6px 2px; font-size: 13px; }
     .game:has(.auction:not([hidden])) .stats { display: none; }
+  }
+  /* A phone on its side: little height, so the screen splits in two. The board takes the left at
+     full height (see fitInsets); a column on the right holds everything else, the top bar's round
+     buttons over the panel of players, prompt and actions. The menu and cards open over the
+     board, leaving the column and everyone's cash in view. */
+  @media (orientation: landscape) and (max-height: 500px) {
+    .game { --side: clamp(280px, 36vw, 340px); }
+    .topbar { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); gap: 6px; }
+    .game:not(.setting-up) .topbar { left: auto; width: var(--side); }
+    .tools { gap: 6px; }
+    .brand { padding: 2px; }
+    .pill { width: 38px; height: 38px; padding: 0; justify-content: center; }
+    .pill span, #speed-cycle .chev { display: none; }
+    .game:not(.setting-up) #theme-cycle { display: none; }
+    .bank { height: 38px; gap: 8px; padding: 0 10px; }
+    .bank-item small { display: none; }
+    .hud {
+      left: auto;
+      right: max(8px, env(safe-area-inset-right));
+      top: calc(max(8px, env(safe-area-inset-top)) + 46px);
+      bottom: auto;
+      max-height: calc(100% - max(8px, env(safe-area-inset-top)) - 54px);
+      translate: none;
+      width: var(--side);
+      flex-direction: column;
+      flex-wrap: nowrap;
+      align-items: stretch;
+      gap: 8px;
+      padding: 8px;
+      border-radius: 20px;
+      overflow: auto;
+    }
+    .game:global(.card-open) .hud { opacity: 1; transform: none; pointer-events: auto; }
+    .players { display: grid; flex: none; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .players :global(.pchip) { display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 6px; width: 100%; padding: 3px 6px 3px 3px; border-radius: 14px; text-align: left; }
+    .players :global(.pchip img) { grid-row: span 2; width: 28px; height: 28px; }
+    .players :global(.pchip .pname), .players:has(:global(li:nth-child(5))) :global(.pchip:not(.now) .pname) { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; line-height: 1.2; }
+    .players :global(.pchip .cash) { font-size: 11.5px; line-height: 1.2; }
+    .players :global(.pchip.now) { transform: none; }
+    .turn { flex: none; min-width: 0; }
+    .turn-label { font-size: 14px; }
+    .turn-sub { min-height: 0; }
+    .actions { justify-content: stretch; }
+    .actions :global(.act) { flex: 1 1 auto; height: 40px; padding: 0 10px; }
+    .drawer { left: max(8px, env(safe-area-inset-left)); right: auto; top: max(8px, env(safe-area-inset-top)); bottom: max(8px, env(safe-area-inset-bottom)); height: auto; width: min(380px, calc(100% - var(--side) - 32px)); z-index: 5; }
+    .space-card { left: max(8px, env(safe-area-inset-left)); right: auto; top: max(8px, env(safe-area-inset-top)); bottom: auto; translate: none; width: min(360px, calc(100% - var(--side) - 32px)); max-height: calc(100% - 16px); border-radius: 22px; }
+    .card-band.with-art { aspect-ratio: 16 / 7; }
+    .card-band { min-height: 92px; }
+    .card-head { padding: 12px 14px; }
+    .card-band.with-art .card-head { padding-bottom: 14px; }
+    .card-icon { width: 42px; height: 42px; padding: 7px; border-radius: 12px; }
+    .space-card:global(.player) .card-icon { width: 52px; height: 52px; }
+    .card-titles :global(.card-title) { font-size: 22px; }
+    .card-body { padding: 12px 14px 14px; }
+    .card-body :global(.rent) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; font-size: 12.5px; }
+    .card-body :global(.rent.pc-table) { display: block; }
+    .stats { display: none; }
+    /* The auction over the board: the painting down the left, the bidding beside it. */
+    .auction { left: max(8px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); bottom: max(8px, env(safe-area-inset-bottom)); translate: none; width: calc(100% - var(--side) - 32px); max-height: none; display: grid; grid-template-columns: minmax(0, 28%) minmax(0, 1fr); overflow: hidden; border-radius: 22px; }
+    .auc-art { aspect-ratio: auto; height: 100%; border-bottom: 0; border-right: 6px solid var(--band); }
+    .auc-body { overflow: auto; padding: 10px 14px 12px; }
+    .auc-body h2 { font-size: 21px; }
+    .auc-list { margin-bottom: 6px; font-size: 11.5px; }
+    .auc-bid { padding: 6px; }
+    .auc-bid b { font-size: 22px; }
+    .auc-bidders { margin-top: 6px; }
+    .auc-bidders :global(li small) { display: none; }
+    .auc-bidders :global(li img) { width: 24px; height: 24px; }
+    .auc-controls { margin-top: 8px; gap: 6px; }
+    .auc-steps :global(.act) { padding: 6px 2px; font-size: 12px; white-space: nowrap; }
+    .auc-steps :global(.act small) { font-size: 10.5px; }
+    /* The summary: a slimmer head leaves the tabs their height. */
+    .summary { padding: 12px 16px; max-height: calc(100dvh - 16px); }
+    .summary[open] { gap: 8px; }
+    .sm-token { width: 46px; height: 46px; }
+    .sm-titles h2 { font-size: 21px; }
+    .sm-titles p { margin-top: 2px; font-size: 12px; }
+    .sm-buttons .act { height: 38px; }
+    .summary.floating { inset: max(8px, env(safe-area-inset-top)) auto max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); margin: 0; width: calc(100% - var(--side) - 32px); max-height: none; }
+    /* Setup: a full-height panel beside the back button, the table on the right. */
+    .setup { top: max(8px, env(safe-area-inset-top)); left: calc(max(8px, env(safe-area-inset-left)) + 50px); right: auto; bottom: max(8px, env(safe-area-inset-bottom)); width: min(400px, 58vw); max-height: none; padding: 12px; gap: 12px; }
+    .setup-head h1 { font-size: 24px; }
+    .setup-head p { display: none; }
+  }
+  /* An upright phone: the card is a sheet from the bottom edge, with a grabber to drag it away. */
+  @media (max-width: 700px) and (orientation: portrait) {
+    .space-card { left: 0; right: 0; top: auto; bottom: 0; translate: none; width: auto; max-height: min(60dvh, 560px); padding-bottom: env(safe-area-inset-bottom); border-radius: 26px 26px 0 0; border-bottom: 0; box-shadow: 0 -14px 40px -14px rgb(0 0 0 / .55); touch-action: pan-y; }
+    .card-grab { display: block; position: sticky; top: 0; z-index: 3; height: 0; }
+    /* The head is the sheet's handle: a drag there moves the sheet, not the page. */
+    .card-band { touch-action: none; }
+    .card-grab::before { content: ''; position: absolute; left: 50%; top: 7px; width: 40px; height: 5px; border-radius: 3px; translate: -50% 0; background: rgb(255 255 255 / .8); box-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+    .card-band { min-height: 100px; }
+    .card-band.with-art { aspect-ratio: 16 / 8; }
+    .card-head { padding: 22px 16px 14px; }
+    .card-icon { width: 44px; height: 44px; padding: 7px; border-radius: 13px; }
+    .space-card:global(.player) .card-icon { width: 56px; height: 56px; }
+    .card-titles :global(.card-title) { font-size: 24px; }
+    .card-close { top: 16px; }
+    .card-body { padding: 12px 16px 18px; }
+    .card-body :global(.rent) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; font-size: 12.5px; }
+    .card-body :global(.rent.pc-table) { display: block; }
   }
   @media (prefers-reduced-motion: reduce) {
     .game *, .game *::after { transition-duration: .01s !important; animation-duration: .01s !important; }

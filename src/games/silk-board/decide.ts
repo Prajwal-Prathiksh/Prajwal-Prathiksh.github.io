@@ -9,7 +9,7 @@
 // deterministic for a given state, judge and memory, except where `noise` is set.
 
 import { BUILD, GROUP, GROUP_SPACES, N_SPACES, PRICE } from './board';
-import { act, canBuild, canMortgage, canSell, canUnmortgage, cloneState, copyState, type Action, type State, type TradeSide } from './rules';
+import { MAX_COUNTERS, act, canBuild, canMortgage, canSell, canUnmortgage, cloneState, copyState, type Action, type State, type TradeSide } from './rules';
 
 /** Writes every player's chance of winning from position `s` into `out` and returns it. */
 export type Judge = (s: State, out: Float64Array) => Float64Array;
@@ -253,7 +253,35 @@ function bid(s: State, p: number, o: DecideOptions): Action {
 
 /** Accept a trade offered to `p` when it raises their chance by the trade margin. */
 function answer(s: State, p: number, o: DecideOptions): Action {
-  return tryAction(s, p, ACCEPT, o) > value(s, p, o) + o.tradeMargin ? ACCEPT : REJECT;
+  // Accepting is compared with declining, not with the position while the offer waits: in both
+  // play goes back to the same player, so the judge sees the same turn and only the trade differs.
+  if (tryAction(s, p, ACCEPT, o) > tryAction(s, p, REJECT, o, 1) + o.tradeMargin) return ACCEPT;
+  return (o.offers && s.trade!.round < MAX_COUNTERS && counterOffer(s, p, o)) || REJECT;
+}
+
+/**
+ * A counter to the offer `p` was just made: the same properties both ways, with the cash moved
+ * to where the trade gains `p` the margin and still gains the other side the margin too (by `p`'s
+ * judge of their view), found by bisection. Null when no amount works for both. Passes in the
+ * original offer are left out.
+ */
+function counterOffer(s: State, p: number, o: DecideOptions): Action | null {
+  const t = s.trade!, q = t.from;
+  const give = t.take.spaces, take = t.give.spaces;
+  if (!give.length && !take.length) return null;
+  // Gains are measured from the position after declining, where play is back with the same player.
+  const declined = scratch(s, 7);
+  act(declined, p, REJECT, o.now);
+  const base = Float64Array.from(o.judge(declined, chances).subarray(0, s.out.length));
+  // Cash from p to q (negative: q pays p): q's gain rises with it, p's falls.
+  const theyGain = (cash: number) => { const v = tradeValues(s, p, q, give, take, cash, o); return v ? v[1] - base[q] : -Infinity; };
+  let lo = -s.cash[q], hi = s.cash[p];
+  if (theyGain(hi) < o.tradeMargin) return null;
+  if (theyGain(lo) >= o.tradeMargin) hi = lo;
+  else while (hi - lo > 5) { const mid = Math.round((lo + hi) / 2); if (theyGain(mid) >= o.tradeMargin) hi = mid; else lo = mid; }
+  const mine = tradeValues(s, p, q, give, take, hi, o);
+  if (!mine || mine[0] - base[p] < o.tradeMargin) return null;
+  return { type: 'counter', give: side(Math.max(0, hi), give), take: side(Math.max(0, -hi), take) };
 }
 
 const side = (cash: number, spaces: number[]): TradeSide => ({ cash, spaces, passes: 0 });
@@ -274,7 +302,7 @@ const groupOf = (i: number) => (GROUP[i] >= 0 ? GROUP_SPACES[GROUP[i]] : null);
  */
 function tradeValues(s: State, p: number, q: number, give: number[], take: number[], cash: number, o: DecideOptions): [number, number] | null {
   const c = scratch(s, 4);
-  c.trade = { from: p, to: q, give: side(Math.max(0, cash), give), take: side(Math.max(0, -cash), take) };
+  c.trade = { from: p, to: q, give: side(Math.max(0, cash), give), take: side(Math.max(0, -cash), take), round: 0 };
   if (!act(c, q, ACCEPT, o.now) || c.trade) return null;
   const v = o.judge(c, chances);
   return [v[p], v[q]];

@@ -10,7 +10,7 @@
 //   npm run silk-board:arena -- --a=medium --b=random [--seeds=60] [--only=classic-4,timed-20]
 //     [--max-turns=1200] [--workers=N] [--seed=1]
 //
-// Engines: random, easy, medium, hard (the shipped network, or Medium without one),
+// Engines: random, easy, medium, hard (the shipped network, data/net.json),
 // net:<file> (Hard with that network) and netfull:<file> (the same without Medium's shortlist).
 // SILK_NO_MAIN=1 lets another script import this module without running a match.
 
@@ -19,7 +19,7 @@ import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { makeComputers, randomAction, type Level } from '../ai';
 import { playMatch, type Policy } from '../match';
-import { unpackNet } from '../net';
+import { NET_FILE, unpackNet } from '../net';
 import { SUITE, type Setup } from '../setups';
 
 // ---- Engines ----
@@ -29,7 +29,9 @@ type Engine = (players: number, random: () => number) => Policy;
 
 export function engine(spec: string): Engine {
   if (spec === 'random') return (_, random) => (s, p) => randomAction(s, p, random);
-  if (spec === 'easy' || spec === 'medium' || spec === 'hard') return (players, random) => makeComputers(spec as Level, players, { random });
+  // Hard is the shipped network, as the page plays it.
+  if (spec === 'hard') return engine(`net:${NET_FILE}`);
+  if (spec === 'easy' || spec === 'medium') return (players, random) => makeComputers(spec as Level, players, { random });
   // net:<file> is Hard with that network; netfull:<file> rates every option with the network, without Medium's shortlist.
   // net/K:<file> shortlists K owner actions (default 5); netscreen/K:<file> also searches offers with the shortlisting evaluator.
   const named = /^(net|netfull|netscreen)(?:\/(\d+))?:(.+)$/.exec(spec);

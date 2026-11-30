@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <style>
-    rect { fill: #1f5f8b; }
-    text { fill: #fff; font: 600 30px system-ui, sans-serif; }
-  </style>
-  <rect width="64" height="64" rx="14" />
-  <text x="32" y="43" text-anchor="middle">PP</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The browser tab icon: Pocket Arcade's handheld drawn flat and large, so it reads at 16 px. The full app icon is src/icons/pocket-arcade.svg. --><rect width="1024" height="1024" rx="230" fill="#1e2633"/><g transform="translate(512 512) scale(1.32) translate(-512 -512)">
+  <path fill="#f8efdc" d="M318 195H706Q760 195 766 250L792 525L718 620V750Q718 828 640 828H384Q306 828 306 750V620L232 525L258 250Q264 195 318 195Z"/>
+  <path fill="#1e7b4f" d="M362 287H662Q690 287 694 315L716 494Q720 530 684 530H340Q304 530 308 494L330 315Q334 287 362 287Z"/>
+  
+  <rect fill="#1e2633" x="331" y="657" width="158" height="46" rx="23"/>
+  <rect fill="#1e2633" x="387" y="601" width="46" height="158" rx="23"/>
+  <circle fill="#b8492f" cx="604" cy="680" r="56"/></g></svg>

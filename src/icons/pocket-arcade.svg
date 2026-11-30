@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Pocket Arcade's app icon: a handheld console as a glossy glass case, drawn at 1024 px.
+       npm run icons renders it to the home-screen and install icons in public/icons/; the browser
+       tab uses the flat drawing in public/favicon.svg, which stays legible at 16 px. -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="32%" r="80%">
+      <stop offset="0" stop-color="#34405c"/><stop offset=".55" stop-color="#1e2633"/><stop offset="1" stop-color="#10141d"/>
+    </radialGradient>
+    <filter id="soft" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feGaussianBlur stdDeviation="70"/></filter>
+    <filter id="shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="26"/><feOffset dy="30"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".55"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="blur6" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="blur14" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="14"/></filter>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffaf1"/><stop offset=".55" stop-color="#f5ead4"/><stop offset="1" stop-color="#e2d1b0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset=".45" stop-color="#fff" stop-opacity=".15"/><stop offset=".8" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="screen" cx="45%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#3fbf82"/><stop offset=".55" stop-color="#1e7b4f"/><stop offset="1" stop-color="#0e4a2f"/>
+    </radialGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="streak" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".05"/><stop offset=".6" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/>
+    </linearGradient>
+    <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#46526e"/><stop offset=".5" stop-color="#232b3b"/><stop offset="1" stop-color="#151a24"/>
+    </linearGradient>
+    <radialGradient id="ball" cx="38%" cy="32%" r="70%">
+      <stop offset="0" stop-color="#ff9a78"/><stop offset=".45" stop-color="#d0583a"/><stop offset="1" stop-color="#7a2614"/>
+    </radialGradient>
+    <radialGradient id="flare" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".25" stop-color="#fff6d8" stop-opacity=".5"/><stop offset="1" stop-color="#fff6d8" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="bodyClip"><path id="bodyPath" d="M318 195H706Q760 195 766 250L792 525L718 620V750Q718 828 640 828H384Q306 828 306 750V620L232 525L258 250Q264 195 318 195Z"/></clipPath>
+    <clipPath id="screenClip"><path d="M362 287H662Q690 287 694 315L716 494Q720 530 684 530H340Q304 530 308 494L330 315Q334 287 362 287Z"/></clipPath>
+  </defs>
+
+  <!-- Backdrop: deep slate with soft coloured light for the glass to catch. -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <g filter="url(#soft)" opacity=".75">
+    <circle cx="210" cy="180" r="190" fill="#f0a422" opacity=".55"/>
+    <circle cx="860" cy="850" r="220" fill="#1e7b4f" opacity=".8"/>
+    <circle cx="880" cy="230" r="150" fill="#b8492f" opacity=".55"/>
+  </g>
+
+  <!-- The handheld: a glossy case on a soft shadow. -->
+  <g filter="url(#shadow)">
+    <use href="#bodyPath" fill="url(#body)"/>
+  </g>
+  <g clip-path="url(#bodyClip)">
+    <!-- Coloured light from the backdrop, seen through the case's translucent edges. -->
+    <g filter="url(#soft)" opacity=".35">
+      <circle cx="240" cy="230" r="130" fill="#f0a422"/>
+      <circle cx="760" cy="800" r="140" fill="#1e7b4f"/>
+    </g>
+    <!-- Inner shading towards the bottom and edges, for depth. -->
+    <use href="#bodyPath" fill="none" stroke="#b89b6e" stroke-opacity=".35" stroke-width="40" filter="url(#blur14)"/>
+    <!-- Sheen across the top of the case. -->
+    <path d="M232 195H792V330Q512 285 232 360Z" fill="url(#sheen)" opacity=".55"/>
+  </g>
+  <!-- Specular rim: bright where the light hits, fading round the case. -->
+  <use href="#bodyPath" fill="none" stroke="url(#rim)" stroke-width="7"/>
+
+  <!-- Screen: recessed glass with a lit centre. -->
+  <path d="M362 287H662Q690 287 694 315L716 494Q720 530 684 530H340Q304 530 308 494L330 315Q334 287 362 287Z" fill="#8f7a58" opacity=".5" transform="translate(0 -5)" filter="url(#blur6)"/>
+  <g clip-path="url(#screenClip)">
+    <rect x="300" y="280" width="430" height="260" fill="url(#screen)"/>
+    <!-- Inner shadow along the top edge: the screen sits below the case. -->
+    <rect x="300" y="262" width="430" height="40" fill="#062a1a" opacity=".55" filter="url(#blur14)"/>
+    <!-- Curved gloss over the upper half. -->
+    <path d="M300 280H730V372Q512 330 300 410Z" fill="url(#gloss)"/>
+    <!-- The glare streak. -->
+    <path d="M532 338H594L430 460H368Z" fill="url(#streak)"/>
+  </g>
+  <path d="M362 287H662Q690 287 694 315L716 494Q720 530 684 530H340Q304 530 308 494L330 315Q334 287 362 287Z" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="3"/>
+
+  <!-- Flare: a small star of light where the glare meets the screen's corner. -->
+  <g transform="translate(600 336)">
+    <circle r="46" fill="url(#flare)"/>
+    <path d="M0 -40C3 -8 8 -3 40 0C8 3 3 8 0 40C-3 8 -8 3 -40 0C-8 -3 -3 -8 0 -40Z" fill="#fff" opacity=".95"/>
+  </g>
+
+  <!-- D-pad: raised, lit from above. -->
+  <g filter="url(#shadow)">
+    <path d="M387 624A23 23 0 0 1 433 624V657H466A23 23 0 0 1 466 703H433V736A23 23 0 0 1 387 736V703H354A23 23 0 0 1 354 657H387Z" fill="url(#pad)"/>
+  </g>
+  <path d="M390 620A20 20 0 0 1 430 620" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/>
+  <path d="M340 668A20 20 0 0 1 352 660H387M433 660H466A20 20 0 0 1 478 668" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Button: a glossy terracotta bead. -->
+  <g filter="url(#shadow)"><circle cx="604" cy="680" r="56" fill="url(#ball)"/></g>
+  <ellipse cx="588" cy="656" rx="24" ry="14" fill="#fff" opacity=".55" filter="url(#blur6)"/>
+  <circle cx="585" cy="652" r="7" fill="#fff" opacity=".9"/>
+</svg>

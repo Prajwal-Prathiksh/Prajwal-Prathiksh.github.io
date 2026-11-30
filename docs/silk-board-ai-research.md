@@ -498,3 +498,13 @@ timed 20 minutes 1.44, held-out odd bank 1.27; classic 2–4 players level withi
 ships. Each shipped network so far has beaten the previous one head-to-head: round 260 over
 round 100, league round 480 over round 260 (1.27), round 660 over 480 (1.23), round 700 over 660
 (1.23).
+
+After round 700 the second league run held steady without further gains (checks 1.49–1.62,
+rounds 720–900). A third run starts from the round-700 network with a pool of only the shipped
+networks (rounds 100, 260, 480, 660, 700) and no automatic snapshots, so the pool holds only
+networks that were proven better, never a drifting one.
+
+The third run's round-960 network (check 1.62 ± 0.09) against round 700, head-to-head:
+1.22 ± 0.09 (classic 4 and 3 players 1.41 and 1.23, scarce bank 1.33; classic 2 players, timed
+20 minutes and the held-out odd bank level or better within noise). It ships, and joins the
+pool of shipped networks.

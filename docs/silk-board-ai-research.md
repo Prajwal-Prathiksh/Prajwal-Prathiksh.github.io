@@ -508,3 +508,6 @@ The third run's round-960 network (check 1.62 ± 0.09) against round 700, head-t
 1.22 ± 0.09 (classic 4 and 3 players 1.41 and 1.23, scarce bank 1.33; classic 2 players, timed
 20 minutes and the held-out odd bank level or better within noise). It ships, and joins the
 pool of shipped networks.
+
+Round 1040 (check 1.62 ± 0.09) against round 960, head-to-head: 1.03 ± 0.09, level in every
+setup. Not shipped: a high check alone is noise until a head-to-head confirms it.

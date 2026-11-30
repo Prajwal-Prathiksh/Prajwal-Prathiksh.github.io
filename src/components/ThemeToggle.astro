@@ -86,6 +86,14 @@
 
   .theme-control:not([open]) .theme-options { display: none; }
 
+  /* Phones: just the icon; the label stays for screen readers. */
+  @media (max-width: 34rem) {
+    #theme-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .theme-chevron { display: none; }
+    summary { width: 2.5rem; padding: 0; justify-content: center; }
+    .theme-icon { left: 50%; translate: -50% 0; }
+  }
+
   .theme-options button {
     display: flex;
     align-items: center;

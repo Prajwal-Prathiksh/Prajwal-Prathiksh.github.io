@@ -64,10 +64,11 @@ npm run chowka:arena -- --a=hard --b=easy     # compare two computers
 
 ## Silk Board
 
-`/silk-board/` is a Bengaluru property-trading board game on a 3D table (three.js): two to six players, people or computers, with day and night tables, a game length, the bank's building stock and the finer classic rules chosen at setup. In a Play with friends room the host's phone runs the game and sends each change to the others, who send their moves back. The rules live in `src/games/silk-board/rules.ts` (typed arrays, seeded and replayable), the table in `src/games/silk-board/scene/`.
+`/silk-board/` is a Bengaluru property-trading board game on a 3D table (three.js): two to six players, people or computers, with day and night tables, the bank's building stock and the finer classic rules chosen at setup. A game ends with the last player standing, on time, or after a set number of rounds, the richest player winning the last two. Each player's chance of winning (`src/games/silk-board/outlook.ts`, from the Hard computer's network with one calibration temperature) shows on their chip, in a strip, in trade offers and in the end-of-game summary; a setting turns it off. In a Play with friends room the host's phone runs the game and sends each change to the others, who send their moves back. The rules live in `src/games/silk-board/rules.ts` (typed arrays, seeded and replayable), the table in `src/games/silk-board/scene/`.
 
 ```sh
-npm run silk-board:smoke   # rule invariants over 300 computer games, replay, snapshots, speed
+npm run silk-board:smoke       # rule invariants over 300 computer games, replay, snapshots, speed
+npm run silk-board:calibrate   # how honest the win chances are, and the temperature that fits best
 ```
 
 ## The Engines

@@ -154,7 +154,9 @@ export function encodeView(s: State, viewer: number, roundsLeft: number, index: 
     on(ROUNDS + 1 + ROUND_STEPS.length, Math.min(1, roundsLeft / 40));
   }
   const r = s.rules;
-  on(RULES + (r.end.kind === 'time' ? 1 : 0));
+  // A game that ends on time or after so many rounds is won by net worth when it stops; both read
+  // the same rounds-left input, so they share one flag.
+  on(RULES + (r.end.kind === 'last' ? 0 : 1));
   on(RULES + 2 + (r.park === 'none' ? 0 : r.park === 'pot' ? 1 : 2));
   on(RULES + 5 + (r.shortage === 'auction' ? 0 : 1));
   on(RULES + 7 + (r.bankruptToPlayer === 'classic' ? 0 : 1));
@@ -162,3 +164,15 @@ export function encodeView(s: State, viewer: number, roundsLeft: number, index: 
   return k;
 }
 
+
+/**
+ * The input layout's blocks in order: where each starts, how many inputs it has and, for the
+ * repeated blocks, the inputs per entry (per ownable space, per player slot). For figures and
+ * documentation; `encodeView` is the definition.
+ */
+export const INPUT_BLOCKS = [
+  { name: 'spaces', start: SPACE_BASE, size: PLAYER_BASE - SPACE_BASE, per: PER_SPACE, count: OWNABLE.length },
+  { name: 'players', start: PLAYER_BASE, size: GAME_BASE - PLAYER_BASE, per: PER_PLAYER, count: SLOTS },
+  { name: 'game', start: GAME_BASE, size: RULES - GAME_BASE, per: RULES - GAME_BASE, count: 1 },
+  { name: 'setup', start: RULES, size: INPUTS - RULES, per: INPUTS - RULES, count: 1 },
+] as const;

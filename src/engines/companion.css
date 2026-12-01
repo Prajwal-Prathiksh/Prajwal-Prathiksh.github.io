@@ -926,3 +926,71 @@
 @media (max-width: 52rem) {
   .lw-cb-judge { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- Silk Board's board, auction, trade, judge and reliability figures (silk-board/live/*.ts) ---- */
+/* The board is a square ring of 40 numbered spaces, kept to one screen beside or above its panel. */
+.lw-sb-board { width: min(100%, 30rem); height: auto; justify-self: center; }
+.lw-sb-paper { fill: light-dark(#faf5ec, #1f2731); stroke: var(--line); stroke-width: 2; }
+.lw-sb-tile { fill: transparent; stroke: color-mix(in srgb, var(--ep-ink) 22%, transparent); stroke-width: 1.5; transition: fill 0.3s; }
+.lw-sb-tile.lw-sb-start { stroke: var(--ep-ink); stroke-width: 4; }
+.lw-sb-space { cursor: pointer; outline: none; }
+.lw-sb-space:hover .lw-sb-tile,
+.lw-sb-space:focus-visible .lw-sb-tile { stroke: var(--accent); stroke-width: 4; }
+.lw-sb-num { fill: var(--ep-ink); font-size: 25px; font-weight: 800; }
+.lw-sb-name { fill: var(--ep-ink); font-size: 14.5px; text-anchor: middle; opacity: 0.85; }
+.lw-sb-share { fill: var(--ep-ink); font-size: 19px; font-weight: 700; text-anchor: middle; }
+.lw-sb-big { fill: var(--ep-ink); font-size: 46px; font-weight: 800; text-anchor: middle; }
+.lw-sb-mid { fill: var(--ep-ink); font-size: 28px; text-anchor: middle; }
+.lw-sb-token { stroke: #fff; stroke-width: 2.5; }
+.lw-sb-initial { fill: #fff; font-size: 15px; font-weight: 800; text-anchor: middle; }
+.lw-sb-mortgage { fill: var(--terra); font-size: 20px; font-weight: 800; }
+.lw-sb-flat { fill: var(--emerald); }
+
+/* Buttons that wrap on a phone; a player's button takes their colour when pressed. */
+.lw-seg.lw-sb-seg { width: min(100%, 32rem); }
+.lw-seg.lw-sb-seg button { flex: 1 1 0; min-width: 0; height: auto; min-height: 2.1rem; padding: 0.2rem 0.3rem; font-size: 0.85rem; }
+
+/* Charts: the auction's values and the trade's gains. */
+.lw-sb-chart { width: 100%; max-width: 40rem; height: auto; }
+.lw-sb-grid { stroke: color-mix(in srgb, var(--ep-ink) 14%, transparent); stroke-width: 1; }
+.lw-sb-axis { fill: var(--ep-muted); font-size: 15px; }
+.lw-sb-line { fill: none; stroke-width: 3.5; stroke-linejoin: round; }
+.lw-sb-faint { fill: none; stroke-width: 1.5; opacity: 0.35; }
+.lw-sb-faint.lw-sb-hide { display: none; }
+.lw-sb-lose { stroke-width: 2.5; stroke-dasharray: 8 6; }
+.lw-sb-margin { stroke: var(--ep-muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.lw-sb-cursor { stroke: var(--marigold); stroke-width: 3; }
+.lw-sb-dot { stroke: #fff; stroke-width: 2.5; }
+.lw-sb-ok { fill: var(--emerald); stroke: #fff; stroke-width: 1.5; }
+.lw-sb-no { fill: var(--terra); stroke: #fff; stroke-width: 1.5; }
+
+/* Every player's chance as one bar split by colour, and a row per player beneath it. */
+.lw-sb-split { display: flex; width: min(100%, 36rem); height: 1.6rem; border-radius: 8px; overflow: hidden; }
+.lw-sb-split span { display: grid; place-items: center; min-width: 0; color: #fff; font-size: 0.75rem; font-weight: 700; transition: flex-grow 0.35s ease; }
+.lw-sb-rows { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1rem; font-size: 0.85rem; }
+.lw-sb-row { display: inline-flex; align-items: baseline; gap: 0.3rem; font-variant-numeric: tabular-nums; }
+.lw-sb-row i, .lw-sb-judges i { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; }
+.lw-sb-row small, .lw-sb-judges small { color: var(--ep-muted); }
+
+/* The judge: the board beside a table of every player's chance by each judge. */
+.lw-sb-judge { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: center; width: 100%; }
+.lw-sb-side { display: grid; gap: 0.6rem; min-width: 0; }
+.lw-sb-judges { display: grid; grid-template-columns: auto repeat(3, 1fr); gap: 0.25rem 0.6rem; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.lw-sb-judges > span { display: flex; flex-direction: column; align-items: flex-end; }
+.lw-sb-judges > span:nth-child(4n + 1) { flex-direction: row; align-items: center; gap: 0.3rem; justify-content: flex-start; }
+.lw-sb-judges > b { text-align: right; font-size: 0.78rem; color: var(--ep-muted); }
+
+/* The reliability diagram. */
+.lw-sb-rel { width: min(100%, 24rem); height: auto; }
+.lw-sb-frame { fill: none; stroke: color-mix(in srgb, var(--ep-ink) 30%, transparent); }
+.lw-sb-diagonal { stroke: var(--ep-muted); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.lw-sb-network polyline, .lw-sb-medium polyline { fill: none; stroke-width: 2.5; }
+.lw-sb-network polyline { stroke: var(--terra); }
+.lw-sb-network circle { fill: var(--terra); stroke: #fff; stroke-width: 1.2; transition: cx 0.3s, cy 0.3s; }
+.lw-sb-medium polyline { stroke: var(--emerald); opacity: 0.7; }
+.lw-sb-medium circle { fill: var(--emerald); opacity: 0.7; }
+.lw-sb-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1.2rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 52rem) {
+  .lw-sb-judge { grid-template-columns: minmax(0, 1fr); }
+}

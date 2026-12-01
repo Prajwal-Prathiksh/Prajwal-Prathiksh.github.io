@@ -19,8 +19,12 @@ import {
 
 /** How a game ends, Cubbon Park, the bank and the finer points of the rules, chosen at setup. */
 export interface Rules {
-  /** `last`: play until one player is left; `time`: after `minutes`, the richest player wins at the end of a turn. */
-  end: { kind: 'last' } | { kind: 'time'; minutes: number };
+  /**
+   * `last`: play until one player is left. `time`: after `minutes`, the richest player wins at the
+   * end of a turn. `rounds`: the richest player wins once `rounds` rounds are over (see
+   * `State.round`).
+   */
+  end: { kind: 'last' } | { kind: 'time'; minutes: number } | { kind: 'rounds'; rounds: number };
   /** `none`: a free rest; `pot`: taxes and fines collect there for whoever lands on it; `bonus`: a fixed payout. */
   park: 'none' | 'pot' | 'bonus';
   /**
@@ -152,8 +156,13 @@ export interface State {
   cardIndex: number;
   /** The generator's state; every roll and shuffle advances it. */
   seed: number;
-  /** When a timed game ends (ms since the epoch); 0 for last player standing. */
+  /** When a timed game ends (ms since the epoch); 0 for the other endings. */
   endsAt: number;
+  /**
+   * Rounds completed. A round is over when play passes from the last seat still in back to the
+   * first, so every player still in has had a turn (doubles' extra rolls are part of the turn).
+   */
+  round: number;
   /** The winner, or -1. */
   winner: number;
   /** What happened over the game, for the end-of-game summary; null when not recorded (see `newGame`). */
@@ -265,7 +274,7 @@ export function newGame(players: { name: string; token: string; colour?: string 
     deckOrder: DECKS.map((cards) => new Uint8Array(cards.length)), deckAt: new Uint8Array(2), passOut: new Uint8Array(2),
     auctionSpace: -1, auctionLot: 0, auctionMin: 1, auctionQueue: [], auctionThen: 0, auctionBid: 0, auctionLeader: -1, auctionIn: 0, auctionTurn: -1, trade: null,
     debt: 0, debtTo: -1, cardDeck: -1, cardIndex: -1,
-    seed: seed | 0, endsAt: rules.end.kind === 'time' ? now + rules.end.minutes * 60_000 : 0, winner: -1, stats: null,
+    seed: seed | 0, endsAt: rules.end.kind === 'time' ? now + rules.end.minutes * 60_000 : 0, round: 0, winner: -1, stats: null,
   };
   for (const order of s.deckOrder) shuffle(s, order);
   if (stats) s.stats = newStats(s);
@@ -308,7 +317,7 @@ export function copyState(into: State, from: State): State {
   into.auctionIn = from.auctionIn; into.auctionTurn = from.auctionTurn;
   into.trade = from.trade; into.debt = from.debt; into.debtTo = from.debtTo;
   into.cardDeck = from.cardDeck; into.cardIndex = from.cardIndex;
-  into.seed = from.seed; into.endsAt = from.endsAt; into.winner = from.winner;
+  into.seed = from.seed; into.endsAt = from.endsAt; into.round = from.round; into.winner = from.winner;
   // Search copies try actions that never happen; they keep no statistics.
   into.stats = null;
   return into;
@@ -683,7 +692,17 @@ function draw(s: State, d: number, log: Log) {
 
 // ---- Turns ----
 
-/** Passes the turn on (or gives a double's extra roll), and ends a timed game whose time is up. */
+/** The player still in with the highest net worth (the lowest seat on a tie): who wins when a game is stopped. */
+function richestStanding(s: State): number {
+  let best = -1;
+  for (let q = 0; q < s.out.length; q++) if (!s.out[q] && (best < 0 || netWorth(s, q) > netWorth(s, best))) best = q;
+  return best;
+}
+
+/**
+ * Passes the turn on (or gives a double's extra roll), ends a timed game whose time is up, and
+ * ends a game of so many rounds when its last round is over.
+ */
 function endTurn(s: State, now: number, log: Log) {
   const p = s.current;
   if (s.again && !s.out[p] && s.jail[p] < 0) {
@@ -693,14 +712,23 @@ function endTurn(s: State, now: number, log: Log) {
     return;
   }
   if (s.endsAt && now >= s.endsAt) {
-    let best = -1;
-    for (let q = 0; q < s.out.length; q++) if (!s.out[q] && (best < 0 || netWorth(s, q) > netWorth(s, best))) best = q;
     log?.push('Time is up: the richest player wins.');
-    finish(s, best, log);
+    finish(s, richestStanding(s), log);
     return;
   }
   if (s.stats) { s.stats.turns++; sampleWorth(s); }
+  const before = s.current;
   do s.current = (s.current + 1) % s.out.length; while (s.out[s.current]);
+  // Moving to a lower seat means play went round past the last seat: a round is over.
+  if (s.current <= before) {
+    s.round++;
+    if (s.rules.end.kind === 'rounds' && s.round >= s.rules.end.rounds) {
+      s.current = before;
+      log?.push(`Round ${s.round} was the last: the richest player wins.`);
+      finish(s, richestStanding(s), log);
+      return;
+    }
+  }
   s.phase = 'roll';
   s.dice = null;
   s.doubles = 0;

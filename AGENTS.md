@@ -21,6 +21,7 @@ Run from the repository root (Node 22.12 or newer).
 | `npm run chowka:train -- --board=5` | Continues training Chowka's network (checkpoints in `.training/`). |
 | `npm run chowka:arena -- --a=hard --b=easy` | Compares two Chowka computers. |
 | `npm run silk-board:smoke` | Silk Board rules: invariants over 300 computer games, seed replay, snapshots, and actions per second. |
+| `npm run silk-board:calibrate` | Checks Silk Board's win chances against 3,600 headless games (`-- --end=rounds --games=1200` for games of so many rounds): reliability, scores and the best temperature for `outlook.ts`; `-- --json=src/engines/silk-board/figures/calibration.json` (or `calibration-rounds.json`) refreshes the companion's calibration figures. Rerun after retraining the network. |
 | `npm run silk-board:pieces` | Re-renders Silk Board's token pictures, every token in every player colour, after changing a model or `colours.ts` (needs Chromium, as screenshots do). |
 | `npm run test:gift-exchange` | The gift-exchange counting tests. |
 | `npm run four-in-a-row:book` | Rebuilds Four in a Row's opening book. |

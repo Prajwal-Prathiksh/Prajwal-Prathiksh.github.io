@@ -43,7 +43,7 @@ function cardMoves(at: number): [number, number][] {
  */
 export const LAND = new Float64Array(N_SPACES * N_SPACES);
 /** `NEXT[i * 40 + j]`: the probability that one move from `i` ends the move on `j` (after cards and Silk Board). */
-const NEXT = new Float64Array(N_SPACES * N_SPACES);
+export const NEXT = new Float64Array(N_SPACES * N_SPACES);
 
 for (let i = 0; i < N_SPACES; i++) {
   for (let t = 2; t <= 12; t++) {

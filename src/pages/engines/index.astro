@@ -19,6 +19,7 @@ const ORDER: { slug: string; ideas: string }[] = [
   { slug: 'chopsticks', ideas: 'Solving a game backwards from its end' },
   { slug: 'four-in-a-row', ideas: 'Bitboards, alpha-beta pruning, opening books' },
   { slug: 'chowka-bhara', ideas: 'Planning with dice, and a neural network trained by self-play' },
+  { slug: 'silk-board', ideas: 'Judging a position with a network, trading, and honest win chances' },
 ];
 const place = (slug: string) => {
   const i = ORDER.findIndex((o) => o.slug === slug);

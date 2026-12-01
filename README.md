@@ -71,6 +71,8 @@ npm run silk-board:smoke       # rule invariants over 300 computer games, replay
 npm run silk-board:calibrate   # how honest the win chances are, and the temperature that fits best
 ```
 
+On the dev server, `/silk-board/?midgame=20` starts the game set up on the page 20 rounds in (computers play every seat until then), so owner plates, buildings and trades can be looked at without playing that far.
+
 ## The Engines
 
 `/engines/`, The Engines, explains how each game's computer plays, one companion per game. A companion is a Typst document,

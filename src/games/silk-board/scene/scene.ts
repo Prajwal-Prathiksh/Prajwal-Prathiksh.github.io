@@ -1,14 +1,13 @@
-// Silk Board's 3D table: the board on its marble plinth, the tokens, buildings, owner marks, dice
-// and card decks, the camera, and picking. The page owns the game; it tells the scene what the
+// Silk Board's 3D table: the board on its marble plinth, the tokens, buildings, owner plates and
+// token pins (markers.ts), dice and card decks, the camera, and picking. The page owns the game; it tells the scene what the
 // state looks like (`setBoard`, `place`) and asks it to animate (`hop`, `throwDice`, `drawCard`),
 // awaiting each animation before it moves on.
 //
 // Speed: the scene renders only when something changes (a drag, a tween, a highlight easing);
 // an idle board draws nothing. Shadows are redrawn only on frames where something casting one moved.
-// Buildings, owner marks and card stacks are instanced; tokens are merged per material.
+// Buildings and card stacks are instanced; tokens are merged per material.
 
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -18,11 +17,17 @@ import { BoardLabels, type LabelMode } from './labels';
 import { BOARD, CARD_D, CARD_W, FRAMES, PILES, bandSpot, spaceAt, tokenSpot } from './layout';
 import { TOKEN_IDS, buildToken, loadTokens, type TokenId } from './tokens';
 import { PLAYER_COLOURS } from '../colours';
+import { Markers } from './markers';
+import { Gestures } from './gestures';
 
 const V3 = THREE.Vector3;
 /** Tokens are modelled about 0.5 units long; this sizes them to the spaces (0.82 wide). */
 const TOKEN_SCALE = 1.3;
-const DIE = 0.42;
+/** A die's edge: about a twelfth of the board's centre, so the pips can be counted on a phone. */
+const DIE = 0.8;
+/** Where the two dice come to rest, between the plaque and the card piles; each throw lands within `DIE_SPREAD` of it. */
+const DIE_REST = [{ x: -0.55, z: 0.3 }, { x: 0.55, z: 0.42 }] as const;
+const DIE_SPREAD = 0.12;
 /**
  * Upright screens: the home view's angle from overhead (radians) and the half-width it fits
  * across the screen. The board is 10 across and its frame 11; fitting a little inside the plinth
@@ -52,6 +57,9 @@ interface Tween {
 
 /** A camera pose around `target`: distance, polar and azimuth angles, and a screen offset (fractions of the canvas). */
 interface Pose { target: THREE.Vector3; r: number; polar: number; az: number; sx: number; sy: number }
+
+/** How the picture's resolution is chosen: adapting to the frame rate, always full, or low for speed. */
+export type Quality = 'auto' | 'sharp' | 'fast';
 
 /** Screen space the page's overlays cover, in CSS pixels; the home view fits the board between them. */
 export interface Insets { top: number; bottom: number; left?: number; right?: number }
@@ -111,7 +119,10 @@ export class BoardScene {
 
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(32, 1, 0.5, 400);
-  private controls: OrbitControls;
+  /** Moving the view by hand (touch, mouse, touchpad); see gestures.ts. */
+  private gestures: Gestures;
+  /** The point the camera orbits and looks at. */
+  private camTarget = new V3();
   private tweens = new Set<Tween>();
   private running = false;
   /** False until `ready` has compiled and uploaded everything: no frame is drawn before. */
@@ -121,7 +132,7 @@ export class BoardScene {
   private pieces: Piece[] = [];
   private houses!: THREE.InstancedMesh;
   private towers!: THREE.InstancedMesh;
-  private marks!: THREE.InstancedMesh;
+  private markers!: Markers;
   private dice: THREE.Mesh[] = [];
   private hl: THREE.Mesh;
   private hlGoal = { x: 0, z: 0, sx: 1, sz: 1, o: 0 };
@@ -183,15 +194,19 @@ export class BoardScene {
     this.maxAniso = r.capabilities.getMaxAnisotropy();
     mark('renderer');
 
-    this.controls = new OrbitControls(this.camera, canvas);
-    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.09, enablePan: false, rotateSpeed: 0.55, zoomSpeed: 0.7, minPolarAngle: 0.12, maxPolarAngle: 1.15 });
-    this.controls.addEventListener('change', () => this.invalidate());
-    // The view leaves home only when a drag or pinch actually moves it: a tap (which also starts
-    // the controls) keeps it home, so later layout changes still re-frame the board.
-    let interacting = false;
-    this.controls.addEventListener('start', () => { interacting = true; });
-    this.controls.addEventListener('end', () => { interacting = false; });
-    this.controls.addEventListener('change', () => { if (interacting) this.setHome(false); });
+    this.gestures = new Gestures(canvas, {
+      read: () => this.readCam(),
+      apply: (o) => { this.applyCam({ ...o, sx: this.view.sx, sy: this.view.sy }); this.camTarget.copy(o.target); this.camera.updateMatrixWorld(); },
+      ground: (x, y) => {
+        const r = this.canvas.getBoundingClientRect();
+        this.ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), this.camera);
+        const hit = new V3();
+        return this.ray.ray.intersectPlane(this.plane, hit) ? hit : null;
+      },
+    });
+    // The view leaves home only when a hand actually moves it: a tap keeps it home, so later
+    // layout changes still re-frame the board.
+    this.gestures.onMove = () => { this.setHome(false); this.invalidate(); };
 
     this.addLights();
     this.addTable();
@@ -332,7 +347,7 @@ export class BoardScene {
    * function that hides them again.
    */
   private showHidden(): () => void {
-    const hidden = [this.flyCard, this.houses, this.towers, this.marks].filter((o) => !o.visible || (o as THREE.InstancedMesh).count === 0);
+    const hidden = [this.flyCard, this.houses, this.towers, ...this.markers.meshes()].filter((o) => !o.visible || (o as THREE.InstancedMesh).count === 0);
     const counts = hidden.map((o) => (o as THREE.InstancedMesh).count);
     for (const o of hidden) { o.visible = true; if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).count = 1; }
     return () => hidden.forEach((o, k) => { if (o === this.flyCard) o.visible = false; if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).count = counts[k]; });
@@ -716,11 +731,11 @@ export class BoardScene {
 
   private addDice() {
     const mats = this.dieMats = BoardScene.DIE_ORDER.map(() => new THREE.MeshPhysicalMaterial({ roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.8 }));
-    const geo = new RoundedBoxGeometry(DIE, DIE, DIE, 4, 0.075);
+    const geo = new RoundedBoxGeometry(DIE, DIE, DIE, 4, DIE * 0.18);
     for (let k = 0; k < 2; k++) {
       const m = new THREE.Mesh(geo, mats);
       m.castShadow = m.receiveShadow = true;
-      m.position.set(k ? 0.45 : -0.4, DIE / 2, k ? 0.72 : 0.5);
+      m.position.set(DIE_REST[k].x, DIE / 2, DIE_REST[k].z);
       m.quaternion.copy(BoardScene.dieRest(k ? 5 : 3, k ? -0.5 : 0.35));
       this.scene.add(m);
       this.dice.push(m);
@@ -741,33 +756,11 @@ export class BoardScene {
     // Sized to the board: four flats or a tower on every locality, whatever the bank holds.
     this.houses = new THREE.InstancedMesh(houseGeo, new THREE.MeshPhysicalMaterial({ color: 0x23843f, roughness: 0.35, clearcoat: 0.6, envMapIntensity: 0.4 }), MAX_FLATS);
     this.towers = new THREE.InstancedMesh(towerGeo, new THREE.MeshPhysicalMaterial({ color: 0xc0322a, roughness: 0.35, clearcoat: 0.6, envMapIntensity: 0.4 }), MAX_TOWERS);
-    // An owner's mark covers the whole space: a bright frame and a soft wash in their colour,
-    // under the printed names. White in the texture, tinted per space by its instance colour.
-    const S = 256, cv = document.createElement('canvas');
-    cv.width = cv.height = S;
-    const g = cv.getContext('2d')!;
-    g.fillStyle = 'rgba(255,255,255,.26)';
-    g.beginPath(); g.roundRect(10, 10, S - 20, S - 20, 18); g.fill();
-    g.strokeStyle = '#fff'; g.lineWidth = 16;
-    g.beginPath(); g.roundRect(10, 10, S - 20, S - 20, 18); g.stroke();
-    // A softer second line just inside the frame, for a little depth.
-    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 10;
-    g.beginPath(); g.roundRect(26, 26, S - 52, S - 52, 12); g.stroke();
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = this.maxAniso;
-    this.marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
-      map: tex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-    }), 40);
-    // Above the board face, under the labels (order 1) and the highlight (order 2).
-    this.marks.renderOrder = 0.5;
-    // Per-strip colours exist from the start: adding them later changes the shader, and the
-    // recompile would stall the frame of the first purchase.
-    for (let k = 0; k < 40; k++) this.marks.setColorAt(k, new THREE.Color(0xffffff));
     // Their instances spread over the whole board while their bounds are measured once, so a
-    // close-up would cull them all; three small meshes cost nothing to draw unculled.
-    for (const m of [this.houses, this.towers, this.marks]) { m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.scene.add(m); }
-    this.marks.castShadow = false;
+    // close-up would cull them all; two small meshes cost nothing to draw unculled.
+    for (const m of [this.houses, this.towers]) { m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.scene.add(m); }
+    this.markers = new Markers(this.scene, this.maxAniso, () => this.invalidate());
+    this.markers.arrange(this.labels);
   }
 
   private addHighlight() {
@@ -789,12 +782,18 @@ export class BoardScene {
 
   // ---------------------------------------------------------------- state from the page
 
-  /** Puts one token per player on the board, in the players' colours. */
-  setPlayers(tokens: string[], colours: string[]) {
+  /**
+   * Puts one token per player on the board, in the players' colours (CSS), each with a pin
+   * showing `portraits[k]` (an image URL) that floats over it.
+   */
+  setPlayers(tokens: string[], colours: string[], portraits: string[]) {
     for (const p of this.pieces) this.scene.remove(p.holder);
+    const box = new THREE.Box3();
+    const heights: number[] = [];
     this.pieces = tokens.map((t, k) => {
       const token = buildToken(t as TokenId, colours[k]);
       token.scale.setScalar(TOKEN_SCALE);
+      heights.push(box.setFromObject(token).max.y);
       const body = new THREE.Group();
       body.add(token);
       const holder = new THREE.Group();
@@ -802,9 +801,19 @@ export class BoardScene {
       this.scene.add(holder);
       return { holder, body, at: 0 };
     });
+    this.markers.setPlayers(this.pieces.map((p) => p.holder), portraits, colours, heights);
     this.shadowsDirty = true;
     this.invalidate();
   }
+
+  /** Marks player `p` (-1 for nobody) as the one to move: a marigold pin and a ring round their token. */
+  setActive(p: number) { this.markers.setActive(p); }
+
+  /** Shades every space but `lit` and frames the `chosen` ones (a trade's picks); `lit` null clears it. */
+  setLens(lit: readonly number[] | null, chosen: readonly number[]) { this.markers.setLens(lit, chosen); }
+
+  /** Whether the pins over the tokens show. */
+  setPins(on: boolean) { this.markers.pinsOn = on; this.invalidate(); }
 
   /** Snaps every token to its space (players out of the game are hidden). */
   place(pos: ArrayLike<number>, out: ArrayLike<number>) {
@@ -829,26 +838,13 @@ export class BoardScene {
   }
 
   /**
-   * Shows who owns what and what is built: owner strips (dimmed when mortgaged), flats and towers.
-   * Newly built flats and towers drop onto their band.
+   * Shows who owns what and what is built: owner plates (greyed and hatched when mortgaged),
+   * flats and towers. Newly built flats and towers drop onto their band.
+   * @param rents - per space, the rent a visit costs as short text, printed on its plate.
    */
-  setBoard(owner: Int8Array, flats: Uint8Array, mortgaged: Uint8Array, colours: string[]) {
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new V3(0, 1, 0), col = new THREE.Color();
-    let n = 0;
-    for (let i = 0; i < 40; i++) {
-      if (owner[i] < 0) continue;
-      const f = FRAMES[i];
-      m4.compose(new V3(f.x, 0.0015, f.z), q.identity(), new V3(f.sx - 0.02, 1, f.sz - 0.02));
-      this.marks.setMatrixAt(n, m4);
-      col.set(colours[owner[i]]);
-      // Mortgaged: the owner's colour faded towards grey, so ownership shows but looks dormant.
-      if (mortgaged[i]) col.lerp(new THREE.Color(0x77736c), 0.65);
-      this.marks.setColorAt(n, col);
-      n++;
-    }
-    this.marks.count = n;
-    this.marks.instanceMatrix.needsUpdate = true;
-    if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true;
+  setBoard(owner: Int8Array, flats: Uint8Array, mortgaged: Uint8Array, rents: readonly string[]) {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new V3(0, 1, 0);
+    this.markers.setPlates(owner, mortgaged, rents);
 
     /** Where building slot `k` of `n` stands on space `i`'s band. */
     const slot = (i: number, k: number, n: number, out: THREE.Matrix4) => {
@@ -1061,8 +1057,8 @@ export class BoardScene {
 
   /** Throws both dice from the near edge; they tumble, bounce and settle showing `values`. */
   throwDice(values: [number, number]): Promise<void> {
-    const lands = [new V3(-0.42 + (Math.random() - 0.5) * 0.3, 0, 0.45 + Math.random() * 0.25), new V3(0.42 + (Math.random() - 0.5) * 0.3, 0, 0.62 + Math.random() * 0.25)];
-    const hops = [[0, 0.42, 1], [0.42, 0.68, 0.34], [0.68, 0.84, 0.11], [0.84, 0.93, 0.035]];
+    const lands = DIE_REST.map((r) => new V3(r.x + (Math.random() - 0.5) * 2 * DIE_SPREAD, 0, r.z + (Math.random() - 0.5) * 2 * DIE_SPREAD));
+    const hops = [[0, 0.42, 1], [0.42, 0.68, 0.5], [0.68, 0.84, 0.17], [0.84, 0.93, 0.05]];
     const slack = Math.sqrt(3) * DIE / 2 - DIE / 2;
     return Promise.all(this.dice.map((d, k) => {
       const start = new V3(-1.8 + k * 0.5, 2.6 + k * 0.2, 4.6);
@@ -1139,11 +1135,11 @@ export class BoardScene {
   /** An upright screen (a phone or a tablet held tall): the board fills the width from more overhead. */
   private isPhone() { return this.width / this.height < 0.8; }
 
-  /** Recomputes the home pose, and the zoom limits that go with it (the controls hold the camera between them). */
+  /** Recomputes the home pose, and the zoom limits that go with it (the gestures hold the camera between them). */
   private setHomePose() {
     this.home = this.homePose();
-    this.controls.minDistance = this.home.r * 0.42;
-    this.controls.maxDistance = this.home.r * 1.3;
+    this.gestures.minDistance = this.home.r * 0.42;
+    this.gestures.maxDistance = this.home.r * 1.3;
   }
 
   /** The closest home pose at which the whole table fits between the overlays. */
@@ -1187,8 +1183,8 @@ export class BoardScene {
   }
 
   private readCam(): Pose {
-    const s = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
-    return { target: this.controls.target.clone(), r: s.radius, polar: s.phi, az: s.theta, sx: this.view.sx, sy: this.view.sy };
+    const s = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.camTarget));
+    return { target: this.camTarget.clone(), r: s.radius, polar: s.phi, az: s.theta, sx: this.view.sx, sy: this.view.sy };
   }
 
   private applyCam(st: Pose) {
@@ -1208,14 +1204,14 @@ export class BoardScene {
     return this.tween(dur, (k) => {
       if (gen !== this.camGen) return;
       tgt.lerpVectors(from.target, goal.target, k);
-      this.controls.target.copy(tgt);
+      this.camTarget.copy(tgt);
       this.applyCam({ target: tgt, r: from.r + (goal.r - from.r) * k, polar: from.polar + (goal.polar - from.polar) * k, az: from.az + dAz * k, sx: from.sx + (goal.sx - from.sx) * k, sy: from.sy + (goal.sy - from.sy) * k });
     }, e, true, false).then(() => {
       if (gen !== this.camGen) return false;
       this.camAnimating = false;
       if (this.homeMoved && this.atHome && this.focused < 0) {
         this.applyCam(this.home);
-        this.controls.target.copy(this.home.target);
+        this.camTarget.copy(this.home.target);
         this.invalidate();
       }
       this.homeMoved = false;
@@ -1231,7 +1227,7 @@ export class BoardScene {
 
   /** The camera's angle round the board (radians; 0 looks from the +z side, at Majestic's row). */
   private azimuth(): number {
-    const p = this.camera.position, t = this.controls.target;
+    const p = this.camera.position, t = this.camTarget;
     return Math.atan2(p.x - t.x, p.z - t.z);
   }
 
@@ -1249,7 +1245,8 @@ export class BoardScene {
   focus(i: number, at?: { x: number; y: number }) {
     if (this.focused < 0) this.saved = this.readCam();
     this.focused = i;
-    this.controls.enabled = false;
+    this.gestures.enabled = false;
+    this.gestures.halt();
     this.highlight(i, true);
     const f = FRAMES[i], phone = this.isPhone();
     const sx = at ? 0.5 - at.x / this.width : phone ? 0 : 0.16, sy = at ? 0.5 - at.y / this.height : phone ? 0.17 : 0;
@@ -1263,7 +1260,7 @@ export class BoardScene {
     this.highlight(this.hoverIndex);
     const back = this.saved ?? this.home;
     this.saved = null;
-    this.animateCam(back, 750, ease.inOut).then((mine) => { if (mine) { this.controls.enabled = true; this.controls.update(); } });
+    this.animateCam(back, 750, ease.inOut).then((mine) => { if (mine) this.gestures.enabled = true; });
   }
 
   /**
@@ -1284,16 +1281,58 @@ export class BoardScene {
     // shifting it by half the difference of opposite insets puts it in the middle of the screen.
     const h = this.home, { top, bottom, left = 0, right = 0 } = this.insets;
     const from = { ...h, r: h.r * 1.08, az: h.az + spin, sx: h.sx + (left - right) / (2 * this.width), sy: h.sy + (top - bottom) / (2 * this.height) };
-    this.controls.target.copy(h.target);
+    this.camTarget.copy(h.target);
     this.applyCam(from);
     this.animateCam(h, ms, ease.inOut);
+  }
+
+  /** The player whose token the camera is following, or -1. */
+  private chase = -1;
+  /** The pose the camera keeps while following: home's angle and view offset, closer in. */
+  private chasePose: Pose | null = null;
+
+  /**
+   * Has the camera follow player `p`'s token (-1 stops and glides back home). It moves in to
+   * about 1.6× the home view's scale and keeps the token in the middle of the space the
+   * overlays leave, only while the view is at home: a view the player has turned or zoomed,
+   * or a space in focus, stays where it is.
+   */
+  follow(p: number) {
+    if (p === this.chase) return;
+    const was = this.chase;
+    this.chase = p;
+    if (p < 0) {
+      this.chasePose = null;
+      if (was >= 0 && this.atHome && this.focused < 0) this.animateCam(this.home, 800, ease.inOut);
+      return;
+    }
+    this.chasePose = { ...this.home, r: this.home.r * 0.62, target: this.home.target.clone() };
+    this.invalidate();
+  }
+
+  /** One frame of following: eases the camera's target towards the token. Returns true while it is still moving. */
+  private chaseStep(dt: number): boolean {
+    const pose = this.chasePose;
+    if (this.chase < 0 || !pose || !this.atHome || this.focused >= 0 || this.camAnimating) return false;
+    const piece = this.pieces[this.chase];
+    if (!piece) return false;
+    const h = piece.holder.position;
+    // Not quite on the token: a corner token keeps a little of the board's middle in view.
+    const goal = new V3(h.x * 0.86, this.home.target.y, h.z * 0.86);
+    const cur = this.readCam();
+    const k = 1 - Math.exp(-dt * 5);
+    pose.target.copy(cur.target).lerp(goal, k);
+    const r = cur.r + (this.home.r * 0.62 - cur.r) * k;
+    this.applyCam({ ...pose, r, az: cur.az + wrap(this.home.az - cur.az) * k, polar: cur.polar + (this.home.polar - cur.polar) * k });
+    this.camTarget.copy(pose.target);
+    return pose.target.distanceTo(goal) > 0.004 || Math.abs(r - this.home.r * 0.62) > 0.01;
   }
 
   /** Eases the camera back to the home view. */
   resetView() {
     this.focused = -1;
     this.saved = null;
-    this.animateCam(this.home, 700, ease.inOut).then((mine) => { if (mine) { this.controls.enabled = true; this.controls.update(); this.setHome(true); } });
+    this.animateCam(this.home, 700, ease.inOut).then((mine) => { if (mine) { this.gestures.enabled = true; this.setHome(true); } });
   }
 
   /** Where space `i` (or a deck's pile, with `pile`) is on screen, in CSS pixels. */
@@ -1309,7 +1348,7 @@ export class BoardScene {
     if (!r.width || !r.height) return;
     this.width = r.width;
     this.height = r.height;
-    if (!this.stats.frames && !this.gpu.fast) this.renderer.setPixelRatio(Math.max(1, Math.min(this.dprCap, Math.sqrt(START_PIXELS / (r.width * r.height)))));
+    if (!this.stats.frames && !this.gpu.fast && this.quality === 'auto') this.renderer.setPixelRatio(Math.max(1, Math.min(this.dprCap, Math.sqrt(START_PIXELS / (r.width * r.height)))));
     this.renderer.setSize(r.width, r.height, false);
     this.camera.aspect = r.width / r.height;
     this.setHomePose();
@@ -1317,7 +1356,7 @@ export class BoardScene {
     // it takes the new one when it arrives instead.
     if (this.atHome && this.focused < 0 && !this.holdView) {
       if (this.camAnimating) this.homeMoved = true;
-      else { this.applyCam(this.home); this.controls.target.copy(this.home.target); this.controls.update(); }
+      else { this.applyCam(this.home); this.camTarget.copy(this.home.target); }
     }
     this.camera.updateProjectionMatrix();
     this.invalidate();
@@ -1339,8 +1378,15 @@ export class BoardScene {
 
   private bindPointer() {
     const c = this.canvas;
-    c.addEventListener('pointerdown', (e) => { this.pickDown = { x: e.clientX, y: e.clientY }; });
+    // A tap picks; a drag, or any press with a second finger down, is a gesture and picks nothing.
+    const down = new Set<number>();
+    c.addEventListener('pointerdown', (e) => {
+      down.add(e.pointerId);
+      this.pickDown = down.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+    });
+    c.addEventListener('pointercancel', (e) => { down.delete(e.pointerId); this.pickDown = null; });
     c.addEventListener('pointerup', (e) => {
+      down.delete(e.pointerId);
       const d = this.pickDown;
       this.pickDown = null;
       c.classList.remove('grabbing');
@@ -1379,10 +1425,14 @@ export class BoardScene {
       tw.fn(tw.e(p), p);
       if (p >= 1) { this.tweens.delete(tw); tw.res(); }
     }
-    // Damping keeps the camera gliding after a drag; update() reports whether it moved.
-    if (!this.camAnimating && this.controls.enabled && this.controls.update()) moving = true;
+    if (this.chaseStep(dt)) moving = true;
+    // A flick keeps the board gliding for a moment after the hand lets go.
+    if (!this.camAnimating && this.gestures.enabled && this.gestures.update(dt * 1000)) moving = true;
     this.labels.setView(this.azimuth(), now);
+    const flipping = this.labels.moving;
     if (this.labels.tick(now)) moving = true;
+    // Plates sit on the labels' price lines, so they follow every flip, including its last frame.
+    if (flipping) this.markers.arrange(this.labels);
     const g = this.hlGoal, hl = this.hl;
     const k = 1 - Math.exp(-dt * 22);
     hl.position.x += (g.x - hl.position.x) * k;
@@ -1398,6 +1448,7 @@ export class BoardScene {
     // flip or a highlight easing leaves the shadow map as it is.
     if (casting || this.shadowsDirty) this.renderer.shadowMap.needsUpdate = true;
     this.shadowsDirty = false;
+    this.markers.update(this.camera, this.width, this.height, this.pieces.map((p) => p.at));
     this.renderer.render(this.scene, this.camera);
 
     // Frame intervals only count between consecutive drawn frames: a gap after idling is not a slow frame.
@@ -1436,15 +1487,19 @@ export class BoardScene {
     q.samples = [];
     // Frames cannot come faster than the display refreshes, so a steady pace above 60 Hz reveals
     // a faster display. Rates below 60 are never inferred: a slow device would look like one.
+    if (this.quality !== 'auto') return false;
     const hz = RATES.reduce((best, r) => (Math.abs(1000 / r - median) < Math.abs(1000 / best - median) ? r : best), 60);
     if (hz > 60 && 1000 / hz < q.period * 0.97) { q.period = 1000 / hz; this.stats.hz = hz; }
     const dpr = this.renderer.getPixelRatio();
     let next = dpr;
-    if (median > q.period * 1.35 && dpr > MIN_SCALE && now - q.changedAt > 1200) {
+    // The aim is 60 frames a second: chasing a faster display's rate would trade the picture's
+    // sharpness for frames few would notice, and switch back and forth between the two.
+    const goal = Math.max(q.period, 1000 / 60);
+    if (median > goal * 1.35 && dpr > MIN_SCALE && now - q.changedAt > 1200) {
       // Pixel cost scales with the square of the ratio: aim for the period with a little room.
-      const fit = dpr * Math.sqrt((q.period * 0.9) / median);
+      const fit = dpr * Math.sqrt((goal * 0.9) / median);
       next = Math.max(MIN_SCALE, Math.min(dpr - 0.25, Math.round(fit * 4) / 4));
-    } else if (p90 < q.period * 1.08 && dpr < this.dprCap && now - q.changedAt > 3000) next = Math.min(this.dprCap, dpr + 0.25);
+    } else if (p90 < goal * 1.08 && dpr < this.dprCap && now - q.changedAt > 3000) next = Math.min(this.dprCap, dpr + 0.25);
     if (next === dpr) return false;
     q.changedAt = now;
     this.renderer.setPixelRatio(next);
@@ -1452,12 +1507,31 @@ export class BoardScene {
     return true;
   }
 
+  /** How the picture's resolution is chosen; see `setQuality`. */
+  private quality: Quality = 'auto';
+
+  /**
+   * `auto` adapts the resolution to keep 60 frames a second (see `adapt`); `sharp` always draws
+   * at the screen's full resolution (up to 3×); `fast` draws about one pixel per CSS pixel (0.75×
+   * on a screen of ordinary density), for steady frames and less battery on a slow device.
+   */
+  setQuality(mode: Quality) {
+    this.quality = mode;
+    const dpr = window.devicePixelRatio || 1;
+    const ratio = mode === 'sharp' ? Math.min(dpr, 3) : mode === 'fast' ? Math.max(0.75, Math.min(1, dpr * 0.5)) : this.dprCap;
+    this.q.samples = [];
+    this.q.changedAt = performance.now();
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(this.width, this.height, false);
+    this.invalidate();
+  }
+
   /** Frees the GPU resources; the scene cannot be used afterwards. */
   dispose() {
     this.tweens.clear();
     for (const rt of this.prints) rt.dispose();
     this.copier?.material.dispose();
-    this.controls.dispose();
+    this.gestures.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();

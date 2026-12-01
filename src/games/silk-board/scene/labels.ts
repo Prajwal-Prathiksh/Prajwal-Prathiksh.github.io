@@ -156,6 +156,20 @@ export class BoardLabels {
   }
 
   /**
+   * Where label `i` lies now: its centre, the angle its text reads at (see `angleFor`), its size
+   * along the text (`w`) and down it (`h`), and whether it is in the middle of a flip.
+   */
+  layout(i: number): { x: number; z: number; angle: number; w: number; h: number; flipping: boolean } {
+    const l = this.labels[i];
+    const c = Math.abs(Math.cos(l.shown)), s = Math.abs(Math.sin(l.shown));
+    const w = l.corner ? l.ex : c * l.ex + s * l.ez, h = l.corner ? l.ez : s * l.ex + c * l.ez;
+    return { x: l.cx, z: l.cz, angle: l.shown, w, h, flipping: l.start >= 0 };
+  }
+
+  /** Whether any label is turning. */
+  get moving(): boolean { return this.flipping; }
+
+  /**
    * Writes label `i`'s quad: drawn at `angle`, tilted by `phi` about its text's horizontal axis
    * (0 lies flat), with opacity `alpha` and raised by `lift`. The tile is the tall or the wide
    * layout, whichever matches the space's shape in that orientation.

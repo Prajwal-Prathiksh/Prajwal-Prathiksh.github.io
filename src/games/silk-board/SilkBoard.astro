@@ -150,6 +150,7 @@ import '@fontsource-variable/cinzel';
     </header>
 
     <div class="rail glass" id="rail"></div>
+    <button type="button" class="lens-card glass" id="lens-card" hidden></button>
 
     <aside class="drawer glass" id="drawer" aria-label="Menu" hidden>
       <div class="drawer-head">
@@ -173,6 +174,21 @@ import '@fontsource-variable/cinzel';
           <div><b>Game speed</b><small>How fast dice, moves and the computers' turns play out. Shortcut: S</small></div>
           <div class="seg speed-seg" role="radiogroup" aria-label="Game speed">
             <button type="button" data-speed="1.8">Slow</button><button type="button" data-speed="1">Normal</button><button type="button" data-speed="0.4">Fast</button><button type="button" data-speed="0.2">Very fast</button><button type="button" data-speed="0.1">Ultra</button>
+          </div>
+        </div>
+        <div class="set-row column">
+          <div><b>Picture</b><small id="quality-note"></small></div>
+          <div class="seg" id="quality-seg" role="radiogroup" aria-label="Picture">
+            <button type="button" data-quality="auto">Auto</button><button type="button" data-quality="sharp">Sharp</button><button type="button" data-quality="fast">Fast</button>
+          </div>
+        </div>
+        <div class="set-row column">
+          <div><b>Moving the board</b><small id="gesture-help"></small></div>
+        </div>
+        <div class="set-row column">
+          <div><b>Camera follows</b><small>Moves in on a token while it walks round the board, then back</small></div>
+          <div class="seg" id="follow-seg" role="radiogroup" aria-label="Camera follows">
+            <button type="button" data-follow="mine">Your moves</button><button type="button" data-follow="all">Everyone</button><button type="button" data-follow="off">Off</button>
           </div>
         </div>
         <div class="set-row">
@@ -215,7 +231,7 @@ import '@fontsource-variable/cinzel';
       <ul class="players" id="players"></ul>
       <div class="turn">
         <p class="turn-label" id="prompt" aria-live="polite"></p>
-        <p class="turn-sub" id="turn-sub"></p>
+        <button type="button" class="turn-sub" id="turn-sub" aria-label="What happened: tap for the game's log"></button>
       </div>
       <div class="actions" id="actions"></div>
     </div>
@@ -271,30 +287,53 @@ import '@fontsource-variable/cinzel';
 
     <dialog class="trade-sheet glass" id="trade-sheet" aria-labelledby="trade-title">
       <header class="tr-head">
-        <h2 id="trade-title">Propose a trade</h2>
+        <h2 id="trade-title">Trade</h2>
+        <div class="tr-with" id="trade-with" role="radiogroup" aria-label="Trade with"></div>
         <button type="button" class="icon-btn" id="trade-cancel" aria-label="Cancel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       </header>
-      <p class="tr-label">Trade with</p>
-      <div class="tr-with" id="trade-with" role="radiogroup" aria-label="Trade with"></div>
-      <div class="tr-sides">
-        <section class="tr-side">
-          <div class="tr-who" id="tr-me"></div>
-          <div class="tr-cash"><span>Cash</span><button type="button" class="step" data-cash="give" data-by="-10">−</button><label class="auc-input"><span>₹</span><input type="number" id="give-cash" min="0" step="10" value="0" /><span>L</span></label><button type="button" class="step" data-cash="give" data-by="10">+</button></div>
-          <p class="tr-label">You give <span id="tr-give-n"></span></p>
-          <div class="tr-props" id="trade-give"></div>
+      <div class="tr-trays">
+        <section class="tray" id="tray-give" aria-label="What you give">
+          <div class="tray-head" id="tr-me"></div>
+          <button type="button" class="tray-cash" data-pad="give"><b id="give-cash-shown">₹0</b><span>+ Cash</span></button>
+          <div class="tray-items" id="tray-give-items"></div>
         </section>
-        <div class="tr-swap" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 7h12l-4-4M17 17H5l4 4" /></svg></div>
-        <section class="tr-side">
-          <div class="tr-who" id="tr-them"></div>
-          <div class="tr-cash"><span>Cash</span><button type="button" class="step" data-cash="take" data-by="-10">−</button><label class="auc-input"><span>₹</span><input type="number" id="take-cash" min="0" step="10" value="0" /><span>L</span></label><button type="button" class="step" data-cash="take" data-by="10">+</button></div>
-          <p class="tr-label">You get <span id="tr-take-n"></span></p>
-          <div class="tr-props" id="trade-take"></div>
+        <section class="tray" id="tray-take" aria-label="What you get">
+          <div class="tray-head" id="tr-them"></div>
+          <button type="button" class="tray-cash" data-pad="take"><b id="take-cash-shown">₹0</b><span>+ Cash</span></button>
+          <div class="tray-items" id="tray-take-items"></div>
         </section>
       </div>
-      <div class="tr-sum" id="trade-sum"></div>
-      <div class="odds-swing" id="trade-odds" hidden></div>
-      <p class="tr-note" id="trade-note"></p>
-      <div class="cf-buttons"><button type="button" class="act primary" id="trade-send">Send offer</button></div>
+      <div class="seg tr-tabs" role="tablist" aria-label="Whose places">
+        <button type="button" role="tab" data-tab="give" id="tab-give" aria-pressed="true"></button>
+        <button type="button" role="tab" data-tab="take" id="tab-take" aria-pressed="false"></button>
+      </div>
+      <div class="tr-list tr-sides">
+        <div class="tr-props" id="trade-give" role="tabpanel" aria-labelledby="tab-give"></div>
+        <div class="tr-props" id="trade-take" role="tabpanel" aria-labelledby="tab-take" hidden></div>
+      </div>
+      <footer class="tr-foot">
+        <div class="fair" id="trade-fair"></div>
+        <div class="tr-send">
+          <div class="tr-words"><p class="tr-verdict" id="trade-verdict"></p><div class="odds-swing compact" id="trade-odds" hidden></div><p class="tr-note" id="trade-note"></p></div>
+          <button type="button" class="act primary" id="trade-send">Send offer</button>
+        </div>
+      </footer>
+      <section class="cash-pad" id="cash-pad" aria-labelledby="pad-title" hidden>
+        <div class="pad-grab" aria-hidden="true"></div>
+        <p class="pad-title" id="pad-title"></p>
+        <div class="pad-amount">
+          <button type="button" class="pad-step" data-pad-by="-10" aria-label="Less, by ₹10 L">−</button>
+          <output id="pad-value" aria-live="polite"></output>
+          <button type="button" class="pad-step" data-pad-by="10" aria-label="More, by ₹10 L">+</button>
+        </div>
+        <p class="pad-hint">Steps of ₹10 L · hold to go faster</p>
+        <input type="range" id="pad-range" min="0" step="10" value="0" aria-label="Amount" />
+        <div class="pad-ends"><span>₹0</span><span id="pad-max"></span></div>
+        <div class="pad-quick"><button type="button" data-pad-add="10">+10 L</button><button type="button" data-pad-add="50">+50 L</button><button type="button" data-pad-add="100">+1 Cr</button><button type="button" data-pad-add="max">Max</button></div>
+        <div class="pad-balance" id="pad-balance"></div>
+        <p class="pad-cap" id="pad-cap"></p>
+        <div class="pad-buttons"><button type="button" class="act" id="pad-clear">Clear</button><button type="button" class="act primary" id="pad-done">Done</button></div>
+      </section>
     </dialog>
     <dialog class="offer glass" id="offer" aria-labelledby="offer-title">
       <header class="of-head">
@@ -349,7 +388,7 @@ import '@fontsource-variable/cinzel';
    * state is always the truth and the scene only catches up. Computer players act after a short
    * pause (see `pump`).
    */
-  import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, UTILITIES, UTILITY_FACTOR, JAIL_FINE, SALARY, MAX_FLATS, MAX_TOWERS, money } from './board';
+  import { GROUPS, SPACES, N_SPACES, PRICE, GROUP, GROUP_SPACES, BUILD, KIND, K, TOWER, METRO_RENT, METROS, UTILITIES, UTILITY_FACTOR, JAIL_FINE, SALARY, MAX_FLATS, MAX_TOWERS, money } from './board';
   import {
     CLASSIC_BANK, act, bankLeft, toPlain, fromPlain, mortgageFee, taxDue, taxWorth, canBuild, canMortgage, canSell, canUnmortgage, cloneState, netWorth, newGame, rentFor, unmortgageCost, whoActs, DECKS,
     MAX_COUNTERS, type Action, type Rules, type State, type Trade, type TradeSide,
@@ -362,7 +401,7 @@ import '@fontsource-variable/cinzel';
   import { iconUrl, shade } from './scene/board-face';
   import { CREDITS } from './credits';
   import { COMPUTER_NAMES, PLAYER_COLOURS, TOKENS, assignColours, colourById } from './colours';
-  import type { BoardScene } from './scene/scene';
+  import type { BoardScene, Quality } from './scene/scene';
   import { inRoom, roomLink, type RoomLink, type RoomPerson } from '../../multiplayer/room-frame';
 
   /**
@@ -501,6 +540,54 @@ import '@fontsource-variable/cinzel';
   });
   setPace(pace);
 
+  // ---- The picture's resolution: adapting, always sharp, or fast ----
+
+  const qualityKey = 'silk-board:quality';
+  let quality: Quality = 'auto';
+  try { const v = localStorage.getItem(qualityKey); if (v === 'sharp' || v === 'fast') quality = v; } catch { /* the default applies */ }
+  const QUALITY_NOTE: Record<Quality, string> = {
+    auto: 'Sharp when the device keeps up, a little softer while it is busy, to hold 60 frames a second',
+    sharp: 'Always the screen’s full resolution, even if frames slow down',
+    fast: 'Fewer pixels: steady frames and less battery on a slower device',
+  };
+  function showQuality() {
+    document.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.quality === quality)));
+    $('quality-note').textContent = QUALITY_NOTE[quality];
+  }
+  $('quality-seg').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-quality]');
+    if (!b) return;
+    quality = b.dataset.quality as Quality;
+    try { localStorage.setItem(qualityKey, quality); } catch { /* the choice lasts for this visit */ }
+    showQuality();
+    scene?.setQuality(quality);
+  });
+  showQuality();
+
+  // How to move the board, for the kind of pointer this device has.
+  $('gesture-help').textContent = matchMedia('(pointer: coarse)').matches
+    ? 'Drag with one finger to move it, pinch to zoom, twist two fingers to turn it, and slide two fingers up or down to tilt it.'
+    : 'Drag to move it, scroll or pinch to zoom, right-drag (or Ctrl-drag) to turn and tilt it. On a touchpad, scroll with two fingers to move it and hold Shift to turn it.';
+
+  // ---- The camera on a move: follows the walking token, for whose moves the player chose ----
+
+  const followKey = 'silk-board:follow';
+  let followMode: 'mine' | 'all' | 'off' = 'mine';
+  try { const v = localStorage.getItem(followKey); if (v === 'all' || v === 'off') followMode = v; } catch { /* the default applies */ }
+  function showFollow() {
+    document.querySelectorAll<HTMLButtonElement>('[data-follow]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.follow === followMode)));
+  }
+  $('follow-seg').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-follow]');
+    if (!b) return;
+    followMode = b.dataset.follow as typeof followMode;
+    try { localStorage.setItem(followKey, followMode); } catch { /* the choice lasts for this visit */ }
+    showFollow();
+  });
+  showFollow();
+  /** Whether the camera follows player `p`'s token as it moves: always, never, or for the people on this phone. */
+  const follows = (p: number) => followMode === 'all' || (followMode === 'mine' && controls(p));
+
   // ---- Labels on the spaces: turn to face the viewer, or stay as on a printed board ----
 
   const labelKey = 'silk-board:labels';
@@ -536,7 +623,13 @@ import '@fontsource-variable/cinzel';
       await s.ready();
       bootParts = `code+fonts ${(t1 - t0).toFixed(0)} · build ${(t2 - t1).toFixed(0)} · face ${(performance.now() - t2).toFixed(0)} ms`;
       // A space opens its card (moving straight from one open card to the next); anywhere else closes it.
-      s.onPick = (i, x, y) => (i < 0 ? closeSpaceCard() : i !== cardOpen ? openSpaceCard(i, x, y) : undefined);
+      // Auto keeps the resolution the scene started at for this device; the others fix it.
+      if (quality !== 'auto') s.setQuality(quality);
+      s.onPick = (i, x, y) => {
+        if (trading()) { if (i >= 0) pickForTrade(i); return; }
+        if (lensPlayer >= 0) { showLens(-1); return; }
+        if (i < 0) closeSpaceCard(); else if (i !== cardOpen) openSpaceCard(i, x, y);
+      };
       s.onViewChange = (home) => { $('reset-view').hidden = home; };
       const fit = new ResizeObserver(() => fitInsets());
       fit.observe($('hud'));
@@ -674,14 +767,20 @@ import '@fontsource-variable/cinzel';
    * What a trade would do to everyone's chances, into `el`: each player's chance now (a tick) and
    * after the trade (the bar), and a line on the chance of `me`: the player answering an offer, or
    * with `proposing`, the player making one. `after` plays the trade on a copy of the game and
-   * returns it, or null when it does not go through.
+   * returns it, or null when it does not go through. `compact` shows only `me`'s chance, on one line.
    */
-  function showSwing(el: HTMLElement, me: number, after: () => State | null, proposing = false) {
+  function showSwing(el: HTMLElement, me: number, after: () => State | null, proposing = false, compact = false) {
     const done = oddsOn && oddsNet && state.phase !== 'over' ? after() : null;
     el.hidden = !done;
     if (!done) return;
     const now = winChances(oddsNet!, state, Date.now());
     const then = winChances(oddsNet!, done, Date.now());
+    if (compact) {
+      // One line, for a footer: your chance now and if they accept.
+      const a = Math.round(now[me] * 100), b = Math.round(then[me] * 100), d = b - a;
+      el.innerHTML = `<p class="sw-one">Win chance if accepted <b>${a}% → ${b}%</b>${d ? ` <em class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : '−'}${Math.abs(d)}</em>` : ''}</p>`;
+      return;
+    }
     const rows = state.names.map((name, p) => p).filter((p) => !state.out[p]).map((p) => {
       const a = Math.round(now[p] * 100), b = Math.round(then[p] * 100), d = b - a;
       return `<div class="sw-row" style="--c:${ink(p)}"><span class="sw-name">${escapeHtml(p === me ? 'You' : state.names[p])}</span>
@@ -774,7 +873,10 @@ import '@fontsource-variable/cinzel';
     if (!scene || !$('game').classList.contains('setting-up')) return;
     // A guest's table stays empty until the host starts: the host's choices are not known yet.
     const list = room && !hosting ? [] : active();
-    scene.setPlayers(list.map((s) => s.token), seatColours().map((c) => colourById(c).hex));
+    const colours = seatColours();
+    scene.setPlayers(list.map((s) => s.token), colours.map((c) => colourById(c).hex), list.map((s, k) => tokenImg(s.token, colours[k])));
+    scene.setPins(false);
+    scene.setActive(-1);
     scene.place(list.map(() => 0), list.map(() => 0));
   }
 
@@ -949,9 +1051,46 @@ import '@fontsource-variable/cinzel';
     computer = playing.map((s) => s.kind === 'computer');
     owners = playing.map((s) => (s.kind === 'person' && s.owner) || '');
     log = [`${state.names[0]} goes first.`];
+    if (midgame) log = skipAhead(midgame);
     match = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     beginPlay(true);
   });
+
+  /**
+   * Dev server only: `?midgame=20` starts the game set up on the page 20 rounds in, every seat
+   * played by a Medium computer until then, so the board already has owners, buildings and
+   * mortgages. Play resumes on the first person's roll; `?midgame` alone means 20 rounds, and
+   * `&players=6` seats computers up to that many players.
+   */
+  const midgame = import.meta.env.DEV && new URLSearchParams(location.search).has('midgame')
+    ? Math.max(1, Number(new URLSearchParams(location.search).get('midgame')) || 20) : 0;
+
+  /**
+   * Plays `rounds` rounds of `state` with computers in every seat (a fresh deal if someone wins
+   * first), stopping at a person's roll. Returns the log's last lines.
+   */
+  function skipAhead(rounds: number): string[] {
+    const start = toPlain(state);
+    const person = computer.findIndex((c) => !c);
+    if (person < 0) return log;
+    // The clock stands still, so a timed game cannot run out while it is skipped.
+    const now = Date.now();
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const s = fromPlain(start);
+      s.seed = (Math.random() * 2 ** 31) | 0;
+      const bots = makeComputers('medium', s.out.length);
+      const lines: string[] = [];
+      for (let n = 0; n < 20_000 && s.phase !== 'over'; n++) {
+        const p = whoActs(s);
+        if (s.round >= rounds && p === person && s.phase === 'roll' && !s.trade && s.jail[p] < 0) {
+          state = s;
+          return lines.slice(-60);
+        }
+        if (!act(s, p, bots(s, p, now), now, lines)) act(s, p, randomAction(s, p), now, lines);
+      }
+    }
+    return log;
+  }
 
   /**
    * Shows the table for `state` (new, restored or a host's snapshot) and, when `run`, lets
@@ -970,7 +1109,8 @@ import '@fontsource-variable/cinzel';
     if (id !== gameId) return;
     $('loading').hidden = true;
     setMode('play');
-    scene.setPlayers(state.tokens, state.tokens.map((_, p) => ink(p)));
+    scene.setPlayers(state.tokens, state.tokens.map((_, p) => ink(p)), state.tokens.map((_, p) => playerImg(p)));
+    scene.setPins(true);
     sync();
     // Compiles every shader now, so the first roll or tap does not stall on it.
     await scene.warm();
@@ -1006,6 +1146,7 @@ import '@fontsource-variable/cinzel';
    */
   async function perform(player: number, action: Action): Promise<boolean> {
     const before = state.pos[player];
+    const cashBefore = state.cash[player];
     const wasJailed = state.jail[player] >= 0;
     const lines: string[] = [];
     if (!act(state, player, action, Date.now(), lines)) return false;
@@ -1022,7 +1163,9 @@ import '@fontsource-variable/cinzel';
     }
     sync();
     render();
-    if (lines.length) toast(lines[lines.length - 1]);
+    if (action.type === 'roll' && state.cash[player] !== cashBefore && !state.out[player]) spaceBubble(state.pos[player], state.cash[player] - cashBefore);
+    // On a phone the bar's event line already says it; a toast would cover the players' chips.
+    if (lines.length && !railQuery.matches && !sideQuery.matches) toast(lines[lines.length - 1]);
     return true;
   }
 
@@ -1031,10 +1174,24 @@ import '@fontsource-variable/cinzel';
    * sent it, the card it drew there, and any move the card or a trip to Silk Board made after.
    */
   async function animateRoll(p: number, before: number, wasJailed: boolean) {
+    try { await playRoll(p, before, wasJailed); } finally { rolling = null; scene?.follow(-1); }
+  }
+
+  /**
+   * The roll being played out, for the bar: the dice in the air (`throw`), then the token on its
+   * way (`move`); null between rolls.
+   */
+  let rolling: { p: number; stage: 'throw' | 'move' } | null = null;
+
+  async function playRoll(p: number, before: number, wasJailed: boolean) {
     const s = scene!;
     const [a, b] = state.dice!;
-    $('turn-sub').textContent = `${state.names[p]} rolls…`;
+    rolling = { p, stage: 'throw' };
+    drawHud();
     await s.throwDice([a, b]);
+    rolling = { p, stage: 'move' };
+    drawHud();
+    if (follows(p)) s.follow(p);
     const to = state.pos[p];
     const landed = (before + a + b) % N_SPACES;
     const jailed = state.jail[p] >= 0;
@@ -1055,11 +1212,19 @@ import '@fontsource-variable/cinzel';
     }
   }
 
+  /** What a visit to owned space `i` costs, as printed on its owner plate: short money, or the dice multiple for a utility. */
+  function plateRent(i: number): string {
+    if (state.owner[i] < 0 || state.mortgaged[i]) return '';
+    if (KIND[i] === K.utility) return `${UTILITY_FACTOR[[...UTILITIES].filter((j) => state.owner[j] === state.owner[i]).length]}× dice`;
+    return shortMoney(rentFor(state, i, -2, 7));
+  }
+
   /** Brings the scene to the state: tokens on their spaces, owners and buildings. */
   function sync() {
     if (!scene) return;
     scene.place(state.pos, state.out);
-    scene.setBoard(state.owner, state.flats, state.mortgaged, state.tokens.map((_, p) => ink(p)));
+    scene.setBoard(state.owner, state.flats, state.mortgaged, Array.from({ length: N_SPACES }, (_, i) => plateRent(i)));
+    scene.setActive(state.phase === 'over' ? -1 : state.current);
   }
 
   /** Lets computers act, one action at a time with a pause between, until a person must act or the game ends. */
@@ -1086,6 +1251,19 @@ import '@fontsource-variable/cinzel';
     // A guest's move is applied by the host, whose snapshot brings it back here.
     if (room && !hosting) { room.send({ type: 'command', command: { action } }); return; }
     if (await perform(p, action)) pump();
+  }
+
+  /**
+   * After doubles: one tap ends the roll's follow-up and throws the extra roll. In the rules these
+   * are two actions (ending the phase gives the player a fresh roll), but a player who has just
+   * pressed Roll again means both.
+   */
+  async function rollAgain() {
+    const p = whoActs(state);
+    await personDoes({ type: 'end-turn' });
+    // A guest's commands go to the host in order; the host applies the roll after the end-turn.
+    if (room && !hosting) { personDoes({ type: 'roll' }); return; }
+    if (state.phase === 'roll' && whoActs(state) === p && !state.trade) await personDoes({ type: 'roll' });
   }
 
   /** The game that last reported its end, so a finished game is counted once. */
@@ -1129,11 +1307,24 @@ import '@fontsource-variable/cinzel';
       scene.setInsets(side ? { top, bottom: 16, left: r.right + 12 } : { top, bottom: tableHeight() - r.top + 8 }, glide);
       return;
     }
+    if ($('game').classList.contains('trading')) {
+      // The board shares the screen with the trade sheet, so places can be ticked on it.
+      // Where the sheet rests, not where its entrance has it.
+      const sheet = layoutBox($('trade-sheet'));
+      const h = tableHeight();
+      if (sheet.height && sheet.top > h * 0.25) scene.setInsets({ top: 10, bottom: h - sheet.top + 8 }, glide);
+      else if (sheet.width) scene.setInsets({ top: 10, bottom: 10, right: innerWidth - sheet.left + 10 }, glide);
+      return;
+    }
     const hud = layoutBox($('hud'));
     // Not laid out yet (the bar appears as play begins); the observer calls again once it is.
     if (!hud.height) return;
     // A short, wide screen (a phone on its side) has the bar down the right; the board takes the
     // rest, its top corners beside the top bar's buttons.
+    // Where the lens's summary sits: above the bar, or beside the side panel.
+    const game = $('game');
+    game.style.setProperty('--hud-h', sideQuery.matches ? '0px' : `${tableHeight() - hud.top}px`);
+    game.style.setProperty('--hud-w', sideQuery.matches ? `${innerWidth - hud.left}px` : '0px');
     if (sideQuery.matches) scene.setInsets({ top: 10, bottom: 10, right: innerWidth - hud.left + 10 }, glide);
     else scene.setInsets({ top, bottom: tableHeight() - hud.top + 10 }, glide);
   }
@@ -1164,14 +1355,77 @@ import '@fontsource-variable/cinzel';
   /** The cash each player's chip last showed, with the game it belongs to, so a change can be shown as it happens. */
   let shownCash: { game: number; cash: number[] } = { game: -1, cash: [] };
 
+  /** The board's sets in board order, for the holdings grids: the eight colour groups, the metro lines, the utilities. */
+  const SETS: { colour: string; spaces: readonly number[] }[] = [
+    ...GROUPS.map((g, k) => ({ colour: g.colour, spaces: [...GROUP_SPACES[k]] })),
+    { colour: '#8a929c', spaces: [...METROS] },
+    { colour: '#c99a4a', spaces: [...UTILITIES] },
+  ];
+
+  /**
+   * Player `p`'s holdings at a glance, small enough for six chips side by side: how many places
+   * they own, and a swatch in each whole set's colour (the sets that let them build). A tap shows
+   * their places on the board (`showLens`). Upright phones only, in the band under the chips.
+   */
+  function holdingsGrid(p: number): string {
+    const n = state.owner.reduce((t, o) => t + (o === p ? 1 : 0), 0);
+    const whole = SETS.filter((set) => set.spaces.every((i) => state.owner[i] === p));
+    const sets = whole.map((set) => `<i style="--c:${set.colour}"></i>`).join('');
+    return `<button type="button" class="pgrid${lensPlayer === p ? ' on' : ''}" data-lens="${p}" aria-label="${escapeHtml(state.names[p])}: ${n} place${n === 1 ? '' : 's'}${whole.length ? `, ${whole.length} whole set${whole.length === 1 ? '' : 's'}` : ''}. Show them on the board">`
+      + `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6 6 2l4.5 4v4.5h-9z" /></svg><b>${n}</b>${sets ? `<span class="pg-sets">${sets}</span>` : ''}</button>`;
+  }
+
+  /** The player whose places the board is showing (the ownership lens), or -1. */
+  let lensPlayer = -1;
+
+  /**
+   * Shows player `p`'s places on the board: every other space shaded, the plates showing the
+   * rent each one charges, and a line in the bar summing them up. -1 (or a second tap) clears.
+   */
+  function showLens(p: number) {
+    lensPlayer = p === lensPlayer || trading() ? -1 : p;
+    const mine = lensPlayer < 0 ? [] : [...Array(N_SPACES).keys()].filter((i) => state.owner[i] === lensPlayer);
+    scene?.setLens(lensPlayer < 0 ? null : mine, []);
+    const card = $('lens-card');
+    card.hidden = lensPlayer < 0;
+    if (lensPlayer >= 0) {
+      const q = lensPlayer;
+      const full = GROUPS.filter((_, g) => [...GROUP_SPACES[g]].every((i) => state.owner[i] === q)).map((g) => g.name);
+      const lines = [...METROS].filter((i) => state.owner[i] === q).length;
+      const mort = mine.filter((i) => state.mortgaged[i]).length;
+      const rent = mine.reduce((t, i) => t + (state.mortgaged[i] || KIND[i] === K.utility ? 0 : rentFor(state, i, -2, 7)), 0);
+      card.style.setProperty('--ring', ink(q));
+      card.innerHTML = `<img src="${playerImg(q)}" alt="" /><div><b>${escapeHtml(state.names[q])}’s places</b>`
+        + `<small>${mine.length} place${mine.length === 1 ? '' : 's'}${full.length ? ` · whole ${full.join(', ')}` : ''}${lines ? ` · ${lines} metro line${lines === 1 ? '' : 's'}` : ''}${mort ? ` · ${mort} mortgaged` : ''}</small>`
+        + `<small>Rent if each is visited once: ${money(rent)}</small></div><span class="lens-x">Tap to clear</span>`;
+    }
+    drawPlayers();
+  }
+
+  document.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('#game [data-lens]');
+    if (b) { showLens(Number(b.dataset.lens)); return; }
+    if (lensPlayer >= 0 && (e.target as HTMLElement).closest('#lens-card')) showLens(-1);
+  });
+
+  /** Everyone's cash when the current turn began, and that turn's key (turns played : player). */
+  let turnCash: { key: string; cash: number[] } = { key: '', cash: [] };
+
   /**
    * The player chips: token, name (where there is room) and cash for everyone, the current player
-   * marked. A change in anyone's cash rises from their chip as a gain or a loss.
+   * marked. Each chip's corner tag shows how far its cash has moved this turn, beside the figure
+   * rather than over it, and pops when it changes.
    */
   function drawPlayers() {
     const showOdds = !!odds && state.phase !== 'over';
     const lead = showOdds ? leader(odds!) : -1;
+    const key = `${gameId}:${state.stats?.turns ?? 0}:${state.current}`;
+    if (turnCash.key !== key) turnCash = { key, cash: Array.from(state.cash) };
+    const changed = shownCash.game === gameId && shownCash.cash.length === state.cash.length
+      ? state.names.map((_, p) => state.cash[p] !== shownCash.cash[p]) : state.names.map(() => false);
     setHTML($('players'), state.names.map((name, p) => {
+      const spent = state.out[p] || state.phase === 'over' ? 0 : state.cash[p] - (turnCash.cash[p] ?? state.cash[p]);
+      const tag = spent ? `<small class="cash-tag ${spent > 0 ? 'gain' : 'loss'}${changed[p] ? ' fresh' : ''}">${spent > 0 ? '+' : '−'}${shortMoney(Math.abs(spent))}</small>` : '';
       const tags = [state.jail[p] >= 0 ? 'At Silk Board' : '', computer[p] ? 'Computer' : ''].filter(Boolean).join(' · ');
       const cash = state.out[p] ? 'Out' : money(state.cash[p]);
       const chance = showOdds && !state.out[p] ? odds![p] : null;
@@ -1182,41 +1436,10 @@ import '@fontsource-variable/cinzel';
           + (p === lead ? '<svg class="odds-crown" viewBox="0 0 16 11" aria-hidden="true"><path d="M1 10h14L13.5 3l-3.5 3.2L8 1 6 6.2 2.5 3z" /></svg>' : '');
       const said = chance === null ? '' : `, ${percent(chance)} to win${p === lead ? ', the favourite' : ''}`;
       return `<li><button type="button" class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}${chance !== null ? ' with-odds' : ''}" data-player="${p}" style="--ring:${ink(p)}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}: ${cash}${said}, see their card">
-        <img src="${playerImg(p)}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${cash}</span><span class="cash-s">${state.out[p] ? 'Out' : shortMoney(state.cash[p])}</span>${oddsHtml}</button></li>`;
+        <img src="${playerImg(p)}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${cash}</span><span class="cash-s">${state.out[p] ? 'Out' : shortMoney(state.cash[p])}</span>${oddsHtml}${tag}</button>${state.out[p] ? '' : holdingsGrid(p)}</li>`;
     }).join(''));
     drawOdds();
-    const cash = Array.from(state.cash);
-    if (shownCash.game === gameId && shownCash.cash.length === cash.length) {
-      cash.forEach((c, p) => { if (c !== shownCash.cash[p] && !state.out[p]) cashDelta(p, c - shownCash.cash[p]); });
-    }
-    shownCash = { game: gameId, cash };
-  }
-
-  /** Shows a gain or loss of `by` lakhs over player `p`'s cash on their chip for a moment, then fades to the new total. */
-  function cashDelta(p: number, by: number) {
-    const chip = $('players').querySelector<HTMLElement>(`[data-player="${p}"]`);
-    const game = $('game');
-    if (!chip || !chip.offsetParent) return;
-    // It rises from the cash figure the chip shows (full or short, whichever this layout uses).
-    const figure = [...chip.querySelectorAll<HTMLElement>('.cash, .cash-s')].find((el) => el.offsetParent) ?? chip;
-    const r = figure.getBoundingClientRect(), g = game.getBoundingClientRect();
-    const el = document.createElement('span');
-    el.className = `cash-delta ${by > 0 ? 'gain' : 'loss'}`;
-    el.textContent = `${by > 0 ? '+' : '−'}${shortMoney(Math.abs(by))}`;
-    el.style.left = `${r.left - g.left + r.width / 2}px`;
-    el.style.top = `${r.top - g.top + r.height / 2}px`;
-    // At least as wide as the figure it covers, so none of the old total shows at its sides.
-    el.style.minWidth = `${r.width + 12}px`;
-    game.append(el);
-    const done = () => el.remove();
-    if (reduceMotion) { setTimeout(done, 1600); return; }
-    el.animate([
-      { transform: 'translate(-50%, -50%) scale(.6)', opacity: 0 },
-      { transform: 'translate(-50%, -50%) scale(1.06)', opacity: 1, offset: 0.12 },
-      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.2 },
-      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.78 },
-      { transform: 'translate(-50%, -80%) scale(.96)', opacity: 0 },
-    ], { duration: 1800, easing: 'cubic-bezier(.2, .8, .3, 1)' }).finished.then(done, done);
+    shownCash = { game: gameId, cash: Array.from(state.cash) };
   }
 
   /**
@@ -1386,7 +1609,7 @@ import '@fontsource-variable/cinzel';
       case 'act':
         if (state.trade) break;
         prompt = person ? `${name}: build, trade or end your turn` : computer[p] ? `${name} is finishing the turn…` : `${name} is building, trading or ending the turn…`;
-        if (person) buttons = [{ label: state.again ? 'Roll again' : 'End turn', action: { type: 'end-turn' }, primary: true }];
+        if (person) buttons = [state.again ? { label: 'Roll again', run: rollAgain, primary: true } : { label: 'End turn', action: { type: 'end-turn' }, primary: true }];
         break;
       case 'debt':
         prompt = `${name} owes ${money(state.debt)} and has ${money(state.cash[p])}`;
@@ -1407,15 +1630,68 @@ import '@fontsource-variable/cinzel';
         : `${state.names[t.to]} is considering ${state.names[t.from]}'s ${t.round ? 'counter-offer' : 'offer'}…`;
       buttons = controls(t.to) ? [{ label: 'View offer', run: () => openOffer() }] : [];
     }
+    let status = '';
+    if (rolling) {
+      const [a, b] = state.dice ?? [0, 0];
+      const who = state.names[rolling.p];
+      prompt = rolling.stage === 'throw' ? `${who} rolls…` : `${who} rolled ${a + b}${a === b ? ', doubles' : ''}`;
+      status = rolling.stage === 'throw' ? 'Rolling…' : `Moving ${a + b} spaces`;
+      buttons = [];
+    }
     setText($('prompt'), prompt);
-    if (!busy) setText($('turn-sub'), log[log.length - 1] ?? '');
-    setHTML(actions, buttons.map((b, k) => `<button type="button" class="act${b.primary ? ' primary' : ''}" data-k="${k}" ${b.disabled || busy ? 'disabled' : ''}>${b.label}</button>`).join(''));
+    if (!rolling) drawEventLine();
+    else setHTML($('turn-sub'), eventHtml(rolling.stage === 'throw' ? `${state.names[rolling.p]} throws the dice.` : `${state.names[rolling.p]} moves ${(state.dice?.[0] ?? 0) + (state.dice?.[1] ?? 0)} spaces.`));
+    setHTML(actions, status ? `<p class="act status" role="status">${status}</p>`
+      : buttons.map((b, k) => `<button type="button" class="act${b.primary ? ' primary' : ''}" data-k="${k}" ${b.disabled || busy ? 'disabled' : ''}>${b.label}</button>`).join(''));
     // Handlers are bound every time: the same buttons can stand for new actions (a bid's amount).
     actions.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((el) => {
       const b = buttons[Number(el.dataset.k)];
       el.onclick = () => (b.run ? b.run() : personDoes(b.action!));
     });
   }
+
+  /**
+   * A bubble over space `i` for a moment, with the money a landing there moved (`by` lakhs, from
+   * the mover's side): where on the board the bar's event happened.
+   */
+  function spaceBubble(i: number, by: number) {
+    if (!scene || reduceMotion) return;
+    const at = scene.screenOf(i), g = $('game').getBoundingClientRect();
+    const el = document.createElement('span');
+    el.className = `space-bubble ${by > 0 ? 'gain' : 'loss'}`;
+    el.textContent = `${by > 0 ? '+' : '−'}${shortMoney(Math.abs(by))}`;
+    el.style.left = `${at.x - g.left}px`;
+    el.style.top = `${at.y - g.top}px`;
+    $('game').append(el);
+    const done = () => el.remove();
+    el.animate([
+      { transform: 'translate(-50%, -60%) scale(.5)', opacity: 0 },
+      { transform: 'translate(-50%, -140%) scale(1.05)', opacity: 1, offset: 0.15 },
+      { transform: 'translate(-50%, -140%) scale(1)', opacity: 1, offset: 0.8 },
+      { transform: 'translate(-50%, -180%) scale(.95)', opacity: 0 },
+    ], { duration: 2200 * Math.max(0.5, Math.min(1, pace)), easing: 'cubic-bezier(.2, .8, .3, 1)' }).finished.then(done, done);
+  }
+
+  /** The player a log line is about: the one whose name it starts with, or -1. */
+  function subjectOf(line: string): number {
+    let best = -1;
+    state.names.forEach((n, p) => { if (line.startsWith(n) && (best < 0 || n.length > state.names[best].length)) best = p; });
+    return best;
+  }
+
+  /** A log line for the bar: its player's token in front, and the sums of money as chips. */
+  function eventHtml(line: string): string {
+    const p = subjectOf(line);
+    const text = escapeHtml(line).replace(/₹[\d.,]+\s?(?:Cr|L)/g, (m) => `<b class="money">${m}</b>`);
+    return `${p >= 0 ? `<img class="ev-token" src="${playerImg(p)}" alt="" style="--ring:${ink(p)}" />` : ''}<span>${text}</span>`;
+  }
+
+  /** The bar's second line: the latest event, which a tap opens in the log. */
+  function drawEventLine() {
+    const line = log[log.length - 1] ?? '';
+    setHTML($('turn-sub'), line ? eventHtml(line) : '');
+  }
+  $('turn-sub').addEventListener('click', () => { if (log.length) setDrawer(true, 'log'); });
 
   /** A space's painting, small, for lists and tiles. */
   const thumb = (i: number) => `/games/silk-board/spaces/small/${SPACES[i].slug}.avif`;
@@ -2163,81 +2439,186 @@ import '@fontsource-variable/cinzel';
   /** What a space is worth in a trade: its price, half if mortgaged. */
   const tradeValue = (i: number) => (state.mortgaged[i] ? PRICE[i] / 2 : PRICE[i]);
 
-  /** Selectable property tiles for one side of the trade. */
-  /** Selectable property tiles for one side of the trade, grouped by colour group, in a compact grid that stays tidy however many there are. */
+  /** The group space `i` counts towards, for headings: its colour group, the metro or the utilities. */
+  const groupName = (i: number) => (GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities');
+  /** Every space in `i`'s group (colour group, metro lines or utilities). */
+  const groupOf = (i: number): number[] => (GROUP[i] >= 0 ? [...GROUP_SPACES[GROUP[i]]]
+    : [...Array(N_SPACES).keys()].filter((j) => KIND[j] === KIND[i]));
+
+  /**
+   * What taking or giving space `i` does to `p`'s holdings in its group, in a few words for the
+   * row under its name: completing a set, adding to one, or breaking up a whole one.
+   */
+  function tradeNote(i: number, p: number, gets: boolean): string {
+    const members = groupOf(i), name = groupName(i);
+    const have = members.filter((j) => state.owner[j] === p).length;
+    if (KIND[i] === K.metro) return gets ? `You own ${have} line${have === 1 ? '' : 's'}, this makes ${have + 1}` : `You keep ${have - 1} of ${members.length} lines`;
+    if (KIND[i] === K.utility) return gets ? (have ? 'Gives you both utilities' : 'Your first utility') : 'Your utility';
+    if (gets) return have + 1 === members.length ? `Completes your ${name}` : `Gives you ${have + 1} of ${members.length} ${name}`;
+    return have === members.length ? `Breaks up your whole ${name}` : `You keep ${have - 1} of ${members.length}`;
+  }
+
+  /**
+   * One side's tradable places as a list of rows grouped by colour set: painting, name, what it
+   * does for whoever receives it, price (half when mortgaged) and a tick. Each group's heading has
+   * a dot per member in its owner's colour. `name` is the checkboxes' name (`give` or `take`).
+   */
   const tiles = (p: number, name: string) => {
+    const receiver = name === 'give' ? tradePartner() : tradeMe();
+    const gets = name === 'take';
     // Green corridor passes can change hands too; each is worth the jail fine.
     const passes = Array.from({ length: state.passes[p] }, (_, k) =>
-      `<label class="tile pass"><input type="checkbox" name="${name}-pass" value="${k}" /><span class="pass-face">Green corridor pass</span><span>Leave Silk Board free<small>worth about ${money(JAIL_FINE)}</small></span><i class="tick" aria-hidden="true"></i></label>`).join('');
-    const passGroup = passes ? `<div class="tg"><p class="tg-head" style="--band:#2e9e57">Passes</p><div class="tg-grid">${passes}</div></div>` : '';
+      `<label class="tile pass"><input type="checkbox" name="${name}-pass" value="${k}" /><span class="pass-face" aria-hidden="true"></span><span class="t-name">Green corridor pass<small>Leave Silk Board free</small></span><span class="t-price">${money(JAIL_FINE)}</span><i class="tick" aria-hidden="true"></i></label>`).join('');
+    const passGroup = passes ? `<div class="tg"><p class="tg-head" style="--band:#2e9e57">Passes</p>${passes}</div>` : '';
     const groups = new Map<string, number[]>();
-    for (const i of tradable(p)) {
-      const key = GROUP[i] >= 0 ? GROUPS[GROUP[i]].name : KIND[i] === K.metro ? 'Namma Metro' : 'Utilities';
-      groups.set(key, [...(groups.get(key) ?? []), i]);
-    }
-    return [...groups].map(([g, spaces]) => `<div class="tg"><p class="tg-head" style="--band:${bandOf(spaces[0])}">${escapeHtml(g)}</p><div class="tg-grid">${spaces.map((i) =>
-      `<label class="tile${state.mortgaged[i] ? ' mortgaged' : ''}" style="--band:${bandOf(i)}" title="${escapeHtml(SPACES[i].name)}, ${money(PRICE[i])}${state.mortgaged[i] ? ', mortgaged' : ''}"><input type="checkbox" name="${name}" value="${i}" /><img src="${thumb(i)}" alt="" loading="lazy" /><span>${escapeHtml(SPACES[i].name)}<small>${money(PRICE[i])}${state.mortgaged[i] ? ' · M' : ''}</small></span><i class="tick" aria-hidden="true"></i></label>`).join('')}</div></div>`).join('')
-      + passGroup || '<p class="note">Nothing tradable.</p>';
+    for (const i of tradable(p)) groups.set(groupName(i), [...(groups.get(groupName(i)) ?? []), i]);
+    return [...groups].map(([g, spaces]) => {
+      const dots = groupOf(spaces[0]).map((j) => `<i style="background:${state.owner[j] >= 0 ? ink(state.owner[j]) : 'transparent'}" title="${escapeHtml(SPACES[j].name)}: ${state.owner[j] >= 0 ? escapeHtml(state.names[state.owner[j]]) : 'unowned'}"></i>`).join('');
+      return `<div class="tg"><p class="tg-head" style="--band:${bandOf(spaces[0])}"><span>${escapeHtml(g)}</span><span class="tg-dots" aria-hidden="true">${dots}</span></p>${spaces.map((i) => {
+        const note = receiver >= 0 ? tradeNote(i, gets ? receiver : p, gets) : '';
+        const strong = gets && note.startsWith('Completes');
+        return `<label class="tile${state.mortgaged[i] ? ' mortgaged' : ''}" style="--band:${bandOf(i)}"><input type="checkbox" name="${name}" value="${i}" /><img src="${thumb(i)}" alt="" loading="lazy" />`
+          + `<span class="t-name">${escapeHtml(SPACES[i].name)}<small class="${strong ? 'strong' : ''}">${escapeHtml(note)}</small></span>`
+          + `<span class="t-price">${money(tradeValue(i))}${state.mortgaged[i] ? '<small>mortgaged: half</small>' : ''}</span><i class="tick" aria-hidden="true"></i></label>`;
+      }).join('')}</div>`;
+    }).join('') + passGroup || '<p class="note">Nothing tradable: places in a group with buildings cannot change hands.</p>';
   };
-  const who = (p: number, label: string) => `<img src="${playerImg(p)}" alt="" style="--ring:${ink(p)}" /><span><small>${label}</small>${escapeHtml(state.names[p])}</span><b>${money(state.cash[p])}</b>`;
   const tradePartner = () => Number(document.querySelector<HTMLInputElement>('#trade-with input:checked')?.value ?? -1);
 
   /** The offer being countered while the trade sheet is in counter mode, or null for a new offer. */
   let countering: Trade | null = null;
   /** Whose side "You" is on in the trade sheet: the player answering in counter mode, else the viewer. */
   const tradeMe = () => (countering ? countering.to : viewer());
+  /** Cash in the offer, in lakhs: what you give and what you ask for, each at most what its side holds. */
+  const tradeCash = { give: 0, take: 0 };
+  /** Who pays each side's cash. */
+  const payer = (side: 'give' | 'take') => (side === 'give' ? tradeMe() : tradePartner());
 
-  /** Totals both sides, says whether the offer is valid, and enables Send. */
+  /** The places and passes ticked on one side. */
+  const ticked = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]:checked`)].map((c) => Number(c.value));
+
+  /** The offer as the sheet stands, with each side's list value (cash, passes at the jail fine, places at trade value). */
+  function readTrade() {
+    const give: TradeSide = { cash: tradeCash.give, spaces: ticked('give'), passes: ticked('give-pass').length };
+    const take: TradeSide = { cash: tradeCash.take, spaces: ticked('take'), passes: ticked('take-pass').length };
+    const worth = (t: TradeSide) => t.cash + t.passes * JAIL_FINE + t.spaces.reduce((v, i) => v + tradeValue(i), 0);
+    return { give, take, vGive: worth(give), vTake: worth(take) };
+  }
+
+  /** One tray: who and the side's total, the cash, and a chip per ticked place (a tap on one unticks it). */
+  function drawTray(side: 'give' | 'take', t: TradeSide, value: number) {
+    const p = payer(side);
+    $(side === 'give' ? 'tr-me' : 'tr-them').innerHTML = `<img src="${playerImg(p)}" alt="" style="--ring:${ink(p)}" /><span>${side === 'give' ? 'You give' : 'You get'}</span><b>${money(value)}</b>`;
+    $(`tray-${side}`).style.setProperty('--ring', ink(p));
+    $(`${side}-cash-shown`).textContent = money(t.cash);
+    $(`${side}-cash-shown`).parentElement!.classList.toggle('set', t.cash > 0);
+    const chips = [
+      ...t.spaces.map((i) => `<button type="button" class="tray-chip" data-untick="${side}:${i}" style="--band:${bandOf(i)}" aria-label="Take ${escapeHtml(SPACES[i].name)} out">${escapeHtml(SPACES[i].name)}</button>`),
+      ...(t.passes ? [`<button type="button" class="tray-chip" data-untick="${side}-pass:all" style="--band:#2e9e57">${t.passes} pass${t.passes > 1 ? 'es' : ''}</button>`] : []),
+    ];
+    setHTML($(`tray-${side}-items`), chips.join('') || `<p class="tray-empty">${side === 'give' ? 'Tick your places below' : 'Tick their places below'}</p>`);
+  }
+
+  /** Totals both sides, redraws the trays and the meter, says whether the offer is valid, and enables Send. */
   function sumTrade() {
     const p = tradeMe(), q = tradePartner();
     if (p < 0 || q < 0) return;
-    const checked = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]:checked`)].map((c) => Number(c.value));
-    const give: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('give-cash').value) || 0)), spaces: checked('give'), passes: checked('give-pass').length };
-    const take: TradeSide = { cash: Math.max(0, Math.floor(Number($<HTMLInputElement>('take-cash').value) || 0)), spaces: checked('take'), passes: checked('take-pass').length };
-    const vGive = give.cash + give.passes * JAIL_FINE + give.spaces.reduce((t, i) => t + tradeValue(i), 0);
-    const vTake = take.cash + take.passes * JAIL_FINE + take.spaces.reduce((t, i) => t + tradeValue(i), 0);
+    const { give, take, vGive, vTake } = readTrade();
+    drawTray('give', give, vGive);
+    drawTray('take', take, vTake);
+    $('tab-give').textContent = `Your places · ${tradable(p).length}`;
+    $('tab-take').textContent = `${state.names[q].split(' ').pop()}’s places · ${tradable(q).length}`;
     const yourFee = mortgageFee(take.spaces, state.mortgaged), theirFee = mortgageFee(give.spaces, state.mortgaged);
-    const diff = vTake - vGive;
-    const picked = (t: TradeSide) => t.spaces.length + t.passes;
-    $('tr-give-n').textContent = picked(give) ? `${picked(give)} selected` : '';
-    $('tr-take-n').textContent = picked(take) ? `${picked(take)} selected` : '';
-    $('trade-sum').innerHTML = `<div><small>You give</small><b>${money(vGive)}</b></div><div class="${diff >= 0 ? 'gain' : 'spend'}"><small>${diff >= 0 ? 'You gain' : 'You lose'}</small><b>${money(Math.abs(diff))}</b></div><div><small>You get</small><b>${money(vTake)}</b></div>`;
+    const diff = vTake - vGive, total = vTake + vGive;
+    const empty = !total;
+    // The meter: the marker sits right of the middle when you get more than you give.
+    const at = empty ? 50 : 50 + 50 * (diff / total);
+    const even = !empty && Math.abs(diff) <= total * 0.05;
+    $('trade-fair').innerHTML = `<div><small>You give</small><b>${money(vGive)}</b></div><span class="fair-bar" role="meter" aria-label="Balance of the offer" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="${empty ? 0 : (diff / total).toFixed(2)}"><i style="left:${at.toFixed(1)}%"></i></span><div class="r"><small>You get</small><b>${money(vTake)}</b></div>`;
     const ok = act(cloneState(state), p, countering ? { type: 'counter', give, take } : { type: 'propose', to: q, give, take }, Date.now());
-    const empty = !vGive && !vTake;
+    $('trade-verdict').textContent = empty ? 'Nothing in the offer yet' : even ? 'About even' : diff > 0 ? `Uneven: ${money(diff)} in your favour` : `Uneven: ${money(-diff)} in their favour`;
+    $('trade-verdict').className = `tr-verdict${empty || even ? '' : diff > 0 ? ' gain' : ' spend'}`;
     const fees = [yourFee ? `you pay the bank ${money(yourFee)} interest on the mortgages you take over` : '', theirFee ? `${state.names[q]} pays ${money(theirFee)} on theirs` : ''].filter(Boolean).join('; ');
-    $('trade-note').textContent = empty ? 'Pick what you give and what you ask for.'
-      : ok ? `Values use list prices; mortgaged places count half.${fees ? ` On top, ${fees}.` : ''}`
-      : give.cash > state.cash[p] ? `You only have ${money(state.cash[p])}.` : take.cash > state.cash[q] ? `${state.names[q]} only has ${money(state.cash[q])}.`
+    $('trade-note').textContent = empty ? 'Tick places in the list or on the board, or add cash.'
+      : ok ? (fees ? `Mortgage interest on top: ${[yourFee ? `you pay ${money(yourFee)}` : '', theirFee ? `${state.names[q]} pays ${money(theirFee)}` : ''].filter(Boolean).join(', ')}.` : '')
       : fees ? `Not enough cash for the mortgage interest: ${fees}.` : 'That offer does not work.';
+    $('trade-note').title = $('trade-note').textContent ?? '';
     $<HTMLButtonElement>('trade-send').disabled = !ok;
-    // What the trade does to everyone's chances if the other side accepts it.
+    // What the trade does to your chance if the other side accepts it.
     showSwing($('trade-odds'), p, () => {
       if (!ok || empty) return null;
       const c = cloneState(state), now = Date.now();
       if (!act(c, p, countering ? { type: 'counter', give, take } : { type: 'propose', to: q, give, take }, now) || !c.trade) return null;
       return act(c, c.trade.to, { type: 'accept' }, now) ? c : null;
-    }, true);
+    }, true, true);
+    showTradeLens();
     return { q, give, take, ok };
+  }
+
+  /** Shows whose places the list holds: yours (`give`) or the partner's (`take`). */
+  function tradeTab(tab: 'give' | 'take') {
+    $('trade-give').hidden = tab !== 'give';
+    $('trade-take').hidden = tab !== 'take';
+    $('tab-give').setAttribute('aria-pressed', String(tab === 'give'));
+    $('tab-take').setAttribute('aria-pressed', String(tab === 'take'));
   }
 
   function fillTrade() {
     const p = tradeMe(), q = tradePartner();
-    $('tr-me').innerHTML = who(p, 'You');
-    $('tr-them').innerHTML = who(q, 'They');
+    tradeCash.give = tradeCash.take = 0;
     $('trade-give').innerHTML = tiles(p, 'give');
     $('trade-take').innerHTML = tiles(q, 'take');
-    $<HTMLInputElement>('give-cash').value = '0';
-    $<HTMLInputElement>('take-cash').value = '0';
-    $<HTMLInputElement>('give-cash').max = String(state.cash[p]);
-    $<HTMLInputElement>('take-cash').max = String(state.cash[q]);
+    closePad();
     sumTrade();
   }
 
   /** Sets the trade sheet's title and button for a new offer or a counter-offer. */
   function tradeMode(counter: Trade | null) {
     countering = counter;
-    $('trade-title').textContent = counter ? 'Make a counter-offer' : 'Propose a trade';
-    $('trade-send').textContent = counter ? 'Send counter-offer' : 'Send offer';
+    $('trade-title').textContent = counter ? 'Counter' : 'Trade';
+    $('trade-send').textContent = counter ? 'Send counter' : 'Send offer';
+  }
+
+  /** Whether the trade sheet is open; while it is the board shows only tradable places, and a tap on one ticks it. */
+  const trading = () => $<HTMLDialogElement>('trade-sheet').open;
+
+  /** The board while trading: both sides' tradable places lit, the ticked ones marked. */
+  function showTradeLens() {
+    if (!scene || !trading()) return;
+    const p = tradeMe(), q = tradePartner();
+    scene.setLens([...tradable(p), ...tradable(q)], [...ticked('give'), ...ticked('take')]);
+  }
+
+  /** A tap on the board while trading: ticks or unticks that place on its owner's side. Returns false for a place that cannot be traded. */
+  function pickForTrade(i: number): boolean {
+    const side = state.owner[i] === tradeMe() ? 'give' : state.owner[i] === tradePartner() ? 'take' : '';
+    const box = side && document.querySelector<HTMLInputElement>(`#trade-sheet input[name="${side}"][value="${i}"]`);
+    if (!box) return false;
+    box.checked = !box.checked;
+    tradeTab(side as 'give' | 'take');
+    box.closest('.tile')?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+    sumTrade();
+    return true;
+  }
+
+  /** The trade sheet's entrance: up from the bottom edge on an upright phone, in from the right on a phone on its side, else growing from `at`. */
+  function sheetIn(at: { x: number; y: number }) {
+    const d = $('trade-sheet');
+    if (reduceMotion) return;
+    if (railQuery.matches || sideQuery.matches) {
+      enter(d, [{ transform: railQuery.matches ? 'translateY(100%)' : 'translateX(100%)' }, { transform: 'none' }], { duration: SPRING.duration, easing: SPRING.easing });
+    } else growFrom(d, at.x, at.y);
+  }
+
+  /** Opens or closes trading: the sheet, the board's lens, and the overlays it replaces. */
+  function setTrading(open: boolean) {
+    const d = $<HTMLDialogElement>('trade-sheet');
+    if (open && !d.open) d.show();
+    if (!open && d.open) d.close();
+    $('game').classList.toggle('trading', open);
+    if (!open) scene?.setLens(null, []);
+    closeSpaceCard();
+    fitInsets(true);
   }
 
   /**
@@ -2251,18 +2632,96 @@ import '@fontsource-variable/cinzel';
     if (p < 0) return;
     const others = state.names.flatMap((_, q) => (q === p || state.out[q] ? [] : [q]));
     const chosen = others.includes(partner) ? partner : others[0];
-    $('trade-with').innerHTML = others.map((q) => `<label class="tw" style="--ring:${ink(q)}"><input type="radio" name="trade-with" value="${q}" ${q === chosen ? 'checked' : ''} /><img src="${playerImg(q)}" alt="" /><span>${escapeHtml(state.names[q])}<small>${money(state.cash[q])}</small></span></label>`).join('');
+    $('trade-with').innerHTML = others.map((q) => `<label class="tw" style="--ring:${ink(q)}" title="${escapeHtml(state.names[q])}, ${money(state.cash[q])}"><input type="radio" name="trade-with" value="${q}" ${q === chosen ? 'checked' : ''} /><img src="${playerImg(q)}" alt="" /><span>${escapeHtml(state.names[q])}<small>${money(state.cash[q])} cash</small></span></label>`).join('');
+    setDrawer(false);
+    setTrading(true);
     fillTrade();
+    tradeTab(want >= 0 ? 'take' : 'give');
     if (want >= 0) {
       const box = document.querySelector<HTMLInputElement>(`#trade-sheet input[name="take"][value="${want}"]`);
       if (box) { box.checked = true; sumTrade(); box.closest('.tile')?.scrollIntoView({ block: 'nearest' }); }
     }
-    const d = $<HTMLDialogElement>('trade-sheet');
-    d.showModal();
+    fitInsets(true);
     const r = $('trade-open').getBoundingClientRect();
-    growFrom(d, at?.x ?? r.left + r.width / 2, at?.y ?? r.top + r.height / 2);
+    sheetIn(at ?? { x: r.left + r.width / 2, y: r.top + r.height / 2 });
   }
   $('trade-open').addEventListener('click', () => openTrade());
+
+  // ---- The cash pad: the amount one side of a trade pays ----
+
+  /** The side the pad is setting, or null when it is closed. */
+  let padSide: 'give' | 'take' | null = null;
+
+  function openPad(side: 'give' | 'take') {
+    padSide = side;
+    const q = tradePartner(), max = state.cash[payer(side)];
+    $('pad-title').textContent = side === 'give' ? `Cash you give ${state.names[q]}` : `Cash you ask ${state.names[q]} for`;
+    const range = $<HTMLInputElement>('pad-range');
+    range.max = String(max);
+    $('pad-max').textContent = side === 'give' ? `You have ${money(max)}` : `They have ${money(max)}`;
+    $('pad-cap').textContent = side === 'give' ? `The most you can give is ${money(max)}, all the cash you hold.`
+      : `On ${state.names[q]}’s side the most you can ask is ${money(max)}, all the cash they hold.`;
+    $('cash-pad').hidden = false;
+    if (!reduceMotion) enter($('cash-pad'), [{ transform: 'translateY(40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration, easing: SPRING.easing });
+    showPad();
+  }
+  function closePad() { padSide = null; $('cash-pad').hidden = true; }
+
+  /** Sets the pad's side to `v` lakhs, held between nothing and all the cash its payer has. */
+  function setPad(v: number) {
+    if (!padSide) return;
+    tradeCash[padSide] = Math.max(0, Math.min(state.cash[payer(padSide)], Math.round(v)));
+    showPad();
+    sumTrade();
+  }
+
+  /** The pad's figure, slider and the cash that would even the list values. */
+  function showPad() {
+    if (!padSide) return;
+    const v = tradeCash[padSide], max = state.cash[payer(padSide)];
+    const cr = v >= 100;
+    $('pad-value').innerHTML = `₹${cr ? +(v / 100).toFixed(2) : v}<small>${cr ? 'Cr' : 'L'}</small>`;
+    $<HTMLInputElement>('pad-range').value = String(v);
+    $<HTMLInputElement>('pad-range').style.setProperty('--at', `${max ? (v / max) * 100 : 0}%`);
+    const { vGive, vTake } = readTrade();
+    // The cash on this side that makes both sides' list values equal.
+    const even = padSide === 'give' ? vTake - (vGive - v) : vGive - (vTake - v);
+    const fits = even > 0 && even <= max;
+    $('pad-balance').innerHTML = !fits ? `<span>${even <= 0 ? 'Cash on this side only adds to its total.' : `Evening the values would take ${money(even)}, more than ${padSide === 'give' ? 'you have' : 'they have'}.`}</span>`
+      : `<span><b>Balance:</b> ${money(even)} evens the list values</span>${even !== v ? `<button type="button" class="act" id="pad-even" data-even="${even}">Use ${money(even)}</button>` : ''}`;
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-pad]').forEach((b) => b.addEventListener('click', () => openPad(b.dataset.pad as 'give' | 'take')));
+  $('pad-range').addEventListener('input', () => setPad(Number($<HTMLInputElement>('pad-range').value)));
+  $('cash-pad').addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    const add = t.closest<HTMLButtonElement>('[data-pad-add]');
+    if (add && padSide) setPad(add.dataset.padAdd === 'max' ? Infinity : tradeCash[padSide] + Number(add.dataset.padAdd));
+    const even = t.closest<HTMLButtonElement>('[data-even]');
+    if (even) setPad(Number(even.dataset.even));
+  });
+  // − and + step by ₹10 L, and repeat while held, faster the longer they are held.
+  document.querySelectorAll<HTMLButtonElement>('[data-pad-by]').forEach((b) => {
+    let timer = 0;
+    const stop = () => { clearTimeout(timer); timer = 0; };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const by = Number(b.dataset.padBy);
+      let n = 0;
+      const step = () => {
+        if (!padSide) return;
+        setPad(tradeCash[padSide] + by * (n > 24 ? 10 : n > 10 ? 5 : 1));
+        n++;
+        timer = window.setTimeout(step, n === 1 ? 420 : n > 10 ? 70 : 110);
+      };
+      step();
+    });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, stop);
+    // Keyboard presses (no pointer) step once.
+    b.addEventListener('click', (e) => { if ((e as PointerEvent).pointerType === '' && padSide) setPad(tradeCash[padSide] + Number(b.dataset.padBy)); });
+  });
+  $('pad-clear').addEventListener('click', () => setPad(0));
+  $('pad-done').addEventListener('click', closePad);
 
   /**
    * The card's way into a trade for space `i`, owned by `o`: a button that opens the trade sheet
@@ -2303,15 +2762,26 @@ import '@fontsource-variable/cinzel';
   });
   $('trade-with').addEventListener('change', fillTrade);
   $('trade-sheet').addEventListener('change', (e) => { if ((e.target as HTMLElement).closest('.tr-sides')) sumTrade(); });
-  $('trade-sheet').addEventListener('input', (e) => { if ((e.target as HTMLElement).closest('.tr-cash')) sumTrade(); });
-  document.querySelectorAll<HTMLButtonElement>('[data-cash]').forEach((b) => b.addEventListener('click', () => {
-    const input = $<HTMLInputElement>(`${b.dataset.cash}-cash`);
-    input.value = String(Math.max(0, Math.min(Number(input.max) || 0, (Number(input.value) || 0) + Number(b.dataset.by))));
+  document.querySelectorAll<HTMLButtonElement>('#trade-sheet [data-tab]').forEach((b) => b.addEventListener('click', () => tradeTab(b.dataset.tab as 'give' | 'take')));
+  // A tap on a chip in a tray takes that place (or the passes) back out.
+  $('trade-sheet').addEventListener('click', (e) => {
+    const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-untick]');
+    if (!chip) return;
+    const [name, v] = chip.dataset.untick!.split(':');
+    document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]`).forEach((box) => { if (v === 'all' || box.value === v) box.checked = false; });
     sumTrade();
-  }));
-  $('trade-cancel').addEventListener('click', () => $<HTMLDialogElement>('trade-sheet').close());
+  });
+  $('trade-cancel').addEventListener('click', () => setTrading(false));
+  // Not modal (the board stays live for picking), so Escape is handled here.
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !trading()) return;
+    if (padSide) closePad(); else setTrading(false);
+  });
   // Leaving a counter-offer unsent goes back to the offer it was answering.
   $('trade-sheet').addEventListener('close', () => {
+    $('game').classList.remove('trading');
+    scene?.setLens(null, []);
+    fitInsets(true);
     if (!countering) return;
     tradeMode(null);
     if (state.trade && controls(state.trade.to)) openOffer();
@@ -2321,7 +2791,7 @@ import '@fontsource-variable/cinzel';
     if (!t?.ok) return;
     const counter = countering;
     countering = null;
-    $<HTMLDialogElement>('trade-sheet').close();
+    setTrading(false);
     tradeMode(null);
     personDoes(counter ? { type: 'counter', give: t.give, take: t.take } : { type: 'propose', to: t.q, give: t.give, take: t.take });
   });
@@ -2430,7 +2900,8 @@ import '@fontsource-variable/cinzel';
     if (!t || !controls(t.to) || t.round >= MAX_COUNTERS) return;
     $<HTMLDialogElement>('offer').close();
     tradeMode(t);
-    $('trade-with').innerHTML = `<label class="tw" style="--ring:${ink(t.from)}"><input type="radio" name="trade-with" value="${t.from}" checked /><img src="${playerImg(t.from)}" alt="" /><span>${escapeHtml(state.names[t.from])}<small>${money(state.cash[t.from])}</small></span></label>`;
+    $('trade-with').innerHTML = `<label class="tw" style="--ring:${ink(t.from)}"><input type="radio" name="trade-with" value="${t.from}" checked /><img src="${playerImg(t.from)}" alt="" /><span>${escapeHtml(state.names[t.from])}<small>${money(state.cash[t.from])} cash</small></span></label>`;
+    setTrading(true);
     fillTrade();
     const tick = (name: string, values: number[]) => document.querySelectorAll<HTMLInputElement>(`#trade-sheet input[name="${name}"]`)
       .forEach((c, k) => { c.checked = name.endsWith('-pass') ? k < values.length : values.includes(Number(c.value)); });
@@ -2438,12 +2909,12 @@ import '@fontsource-variable/cinzel';
     tick('take', t.give.spaces);
     tick('give-pass', Array.from({ length: t.take.passes }, (_, k) => k));
     tick('take-pass', Array.from({ length: t.give.passes }, (_, k) => k));
-    $<HTMLInputElement>('give-cash').value = String(t.take.cash);
-    $<HTMLInputElement>('take-cash').value = String(t.give.cash);
+    tradeCash.give = t.take.cash;
+    tradeCash.take = t.give.cash;
     sumTrade();
-    const d = $<HTMLDialogElement>('trade-sheet');
-    d.showModal();
-    growFrom(d, innerWidth / 2, innerHeight / 2);
+    tradeTab('take');
+    fitInsets(true);
+    sheetIn({ x: innerWidth / 2, y: innerHeight / 2 });
   });
 
   // ---- The end-of-game summary ----
@@ -2843,7 +3314,7 @@ import '@fontsource-variable/cinzel';
     }
     sync();
     render();
-    if (added > 0 && log.length) toast(log[log.length - 1]);
+    if (added > 0 && log.length && !railQuery.matches && !sideQuery.matches) toast(log[log.length - 1]);
     if (state.phase === 'over') finishGame();
   }
 
@@ -2911,6 +3382,13 @@ import '@fontsource-variable/cinzel';
     fit();
     window.parent.addEventListener('resize', fit);
     renderSeats();
+  }
+
+  if (midgame && !room) {
+    // `&players=6` seats more computers first (up to the six seats).
+    const want = Number(new URLSearchParams(location.search).get('players')) || 0;
+    while (active().length < Math.min(6, want)) $('add-seat').click();
+    $<HTMLFormElement>('setup').requestSubmit();
   }
 
   if (showPerf) Object.assign(window, { silk: { get state() { return state; }, get scene() { return scene; }, get bootMs() { return bootMs; }, get bootParts() { return bootParts; }, benchRules, render } });
@@ -3272,14 +3750,38 @@ import '@fontsource-variable/cinzel';
   .odds-swing :global(.sw-num em) { font-style: normal; }
   .odds-swing :global(.sw-line) { margin: 8px 0 0; font-size: 12px; color: var(--ink-soft); }
   /* A change in someone's cash, briefly over their total on the chip. */
-  .game :global(.cash-delta) { position: absolute; z-index: 9; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; line-height: 1.4; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; color: #fff; pointer-events: none; transform: translate(-50%, -50%); box-shadow: 0 3px 10px -3px rgb(0 0 0 / .45); }
-  .game :global(.cash-delta.gain) { background: #2f9e5c; }
-  .game :global(.cash-delta.loss) { background: var(--terra); }
+  /* Holdings grids: only on the strip at the top of an upright phone, where the band under the chips is free. */
+  .players :global(.pgrid) { display: none; }
+  .rail .players :global(.pgrid) { display: flex; align-items: center; gap: 3px; max-width: 100%; min-height: 24px; padding: 2px 6px; border: 0; border-radius: 999px; background: var(--chip); color: var(--ink-soft); font: inherit; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .rail .players :global(.pgrid svg) { flex: none; width: 10px; height: 10px; fill: currentColor; }
+  .rail .players :global(.pgrid.on) { background: var(--chip-on); color: var(--ink); box-shadow: 0 0 0 1.5px var(--marigold); }
+  .players :global(.pg-sets) { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
+  .players :global(.pg-sets i) { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
+  /* The ownership lens's summary, over the bar. */
+  .lens-card { position: absolute; left: 12px; right: calc(var(--hud-w, 0px) + 12px); bottom: calc(var(--hud-h, 140px) + 12px); z-index: 4; display: flex; align-items: center; gap: 10px; max-width: 520px; margin: 0 auto; padding: 8px 12px 8px 8px; border-radius: 18px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+  .lens-card[hidden] { display: none; }
+  .lens-card :global(img) { width: 40px; height: 40px; border-radius: 50%; object-fit: contain; background: var(--paper); box-shadow: 0 0 0 2px var(--ring); }
+  .lens-card :global(div) { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .lens-card :global(b) { font-size: 14px; }
+  .lens-card :global(small) { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
+  .lens-card :global(.lens-x) { flex: none; font-size: 11px; font-weight: 800; color: var(--marigold); }
+
+  .game :global(.space-bubble) { position: absolute; z-index: 3; padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; color: #fff; pointer-events: none; box-shadow: 0 4px 12px -3px rgb(0 0 0 / .5); }
+  .game :global(.space-bubble.gain) { background: #2f9e5c; }
+  .game :global(.space-bubble.loss) { background: #c4472c; }
+
+  /* This turn's change in a player's cash: a tag on the chip's corner, clear of the figure. */
+  .players :global(.pchip) { position: relative; }
+  .players :global(.cash-tag) { position: absolute; top: -7px; right: -4px; z-index: 1; padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 800; line-height: 1.45; white-space: nowrap; font-variant-numeric: tabular-nums; color: #fff; pointer-events: none; box-shadow: 0 2px 6px -2px rgb(0 0 0 / .5); }
+  .players :global(.cash-tag.gain) { background: #2f9e5c; }
+  .players :global(.cash-tag.loss) { background: #c4472c; }
+  .players :global(.cash-tag.fresh) { animation: tag-pop .6s cubic-bezier(.2, 1.6, .4, 1); }
+  @keyframes tag-pop { from { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.25); opacity: 1; } }
   /* Phones held upright: the chips in their own strip under the top bar (see placeRail), token
      over cash, so every player's money is always in view. */
   .rail { display: none; position: absolute; z-index: 2; top: calc(max(12px, env(safe-area-inset-top)) + 50px); left: 12px; right: 12px; padding: 5px 4px; border-radius: 20px; }
   .rail .players { justify-content: space-evenly; gap: 2px; }
-  .rail .players :global(li) { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; }
+  .rail .players :global(li) { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .rail .players :global(.pchip) { flex-direction: column; gap: 3px; width: 100%; max-width: 76px; padding: 4px 2px 3px; border-radius: 14px; border-color: transparent; background: none; }
   .rail .players :global(.pchip img) { width: 32px; height: 32px; }
   .rail .players :global(.pchip .pname), .rail .players :global(.pchip .cash) { display: none; }
@@ -3303,7 +3805,12 @@ import '@fontsource-variable/cinzel';
   .turn-label { margin: 0; font-weight: 800; font-size: 15px; line-height: 1.25; overflow-wrap: normal; word-break: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* The latest event in full: two lines are kept free for it so the bar (and with it the board's
      framing) does not jump as messages come and go. */
-  .turn-sub { margin: 2px 0 0; min-height: calc(2 * 1.3em); font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .turn-sub { display: flex; align-items: flex-start; gap: 6px; width: 100%; margin: 2px 0 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; min-height: calc(2 * 1.3em); font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; cursor: pointer; }
+  .turn-sub :global(span) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .turn-sub :global(.ev-token) { flex: none; width: 20px; height: 20px; margin-top: -1px; border-radius: 50%; object-fit: contain; background: #fff; box-shadow: 0 0 0 1.5px var(--ring); }
+  .turn-sub :global(.money) { padding: 0 5px; border-radius: 6px; background: var(--chip-on); color: var(--ink); font-weight: 800; white-space: nowrap; }
+  /* What happens while a roll plays out, where the buttons stand: no greyed-out button. */
+  .game :global(.act.status) { display: grid; place-items: center; flex: 1; margin: 0; border-style: dashed; background: none; color: var(--ink-soft); cursor: default; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   .game :global(.act) {
     height: 44px;
@@ -3516,45 +4023,98 @@ import '@fontsource-variable/cinzel';
   .cf-rows :global(svg) { width: 16px; height: 16px; opacity: .6; }
   .cf-note { margin: 10px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-soft); }
 
-  .trade-sheet { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px; border-radius: 28px; color: var(--ink); overflow: auto; }
-  .tr-head { display: flex; justify-content: space-between; align-items: center; }
-  .tr-head h2 { margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 26px; text-transform: none; letter-spacing: -.01em; }
-  .tr-label { margin: 12px 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
-  .tr-with { display: flex; flex-wrap: wrap; gap: 8px; }
-  .tr-with :global(.tw) { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 4px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-weight: 800; font-size: 13px; cursor: pointer; transition: transform .25s, box-shadow .25s; }
+  /* ---- The trade sheet: not modal, so the board stays live for picking places ----
+     A panel down the right on wide screens and phones on their side; a sheet across the bottom
+     of an upright phone. Header, trays, tabs and footer stay put; only the list scrolls. */
+  .trade-sheet { position: absolute; inset: 12px 12px 12px auto; z-index: 6; width: min(460px, calc(100vw - 24px)); height: auto; max-height: none; margin: 0; padding: 14px; border-radius: 26px; color: var(--ink); overflow: hidden; }
+  .trade-sheet[open] { display: flex; flex-direction: column; gap: 10px; }
+  .game:global(.trading) .hud, .game:global(.trading) .rail { display: none !important; }
+  .tr-head { flex: none; display: flex; align-items: center; gap: 8px; }
+  .tr-head h2 { flex: 1; margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 22px; text-transform: none; letter-spacing: -.01em; }
+  .tr-with { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .tr-with :global(.tw) { position: relative; flex: none; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 3px 12px 3px 3px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-weight: 800; font-size: 12.5px; line-height: 1.2; cursor: pointer; }
   .tr-with :global(.tw input) { position: absolute; opacity: 0; pointer-events: none; }
-  .tr-with :global(.tw img) { width: 40px; height: 40px; border-radius: 50%; object-fit: contain; box-shadow: 0 0 0 2px var(--ring); background: var(--paper); }
-  .tr-with :global(.tw small) { display: block; font-size: 11px; font-weight: 600; color: var(--ink-soft); }
-  .tr-with :global(.tw:has(input:checked)) { background: var(--chip-on); box-shadow: 0 0 0 2px var(--marigold); transform: translateY(-1px); }
-  .tr-sides { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; margin-top: 14px; }
-  .tr-side { min-width: 0; padding: 12px; border-radius: 20px; background: var(--chip); }
-  .tr-who { display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center; }
-  .tr-who :global(img) { width: 52px; height: 52px; border-radius: 50%; object-fit: contain; background: var(--paper); box-shadow: 0 0 0 3px var(--ring); }
-  .tr-who :global(span) { font-weight: 800; font-size: 16px; }
-  .tr-who :global(small) { display: block; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
-  .tr-who :global(b) { font-variant-numeric: tabular-nums; }
-  .tr-label span { margin-left: 6px; color: var(--marigold); letter-spacing: .04em; }
-  /* The lists scroll inside their side, so a big portfolio never pushes the summary off screen. */
-  .tr-props { display: grid; gap: 10px; max-height: min(42dvh, 360px); overflow: auto; padding-right: 2px; }
-  .tr-props :global(.tg-head) { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 11.5px; font-weight: 800; color: var(--ink-soft); }
-  .tr-props :global(.tg-head)::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--band); }
-  .tr-props :global(.tg-grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
-  .tr-props :global(.tile) { position: relative; display: grid; grid-template-rows: auto auto; border-radius: 14px; background: var(--paper); border: 1px solid var(--rule); overflow: hidden; cursor: pointer; transition: transform .2s, box-shadow .2s; }
-  @media (hover: hover) { .tr-props :global(.tile:hover) { transform: translateY(-2px); } }
+  .tr-with :global(.tw img) { width: 36px; height: 36px; border-radius: 50%; object-fit: contain; box-shadow: 0 0 0 2px var(--ring); background: var(--paper); }
+  .tr-with :global(.tw small) { display: block; font-size: 10.5px; font-weight: 600; color: var(--ink-soft); }
+  /* Partners not chosen shrink to their token, so three fit beside the title. */
+  .tr-with :global(.tw:not(:has(input:checked))) { padding-right: 3px; }
+  .tr-with :global(.tw:not(:has(input:checked)) span) { display: none; }
+  .tr-with :global(.tw:has(input:checked)) { background: var(--chip-on); box-shadow: 0 0 0 2px var(--marigold); }
+  .tr-trays { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tray { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 18px; background: var(--chip); border: 2px solid color-mix(in srgb, var(--ring) 70%, transparent); }
+  .tray-head { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+  .tray-head :global(img) { width: 24px; height: 24px; border-radius: 50%; object-fit: contain; background: var(--paper); box-shadow: 0 0 0 2px var(--ring); }
+  .tray-head :global(span) { flex: 1; white-space: nowrap; }
+  .tray-head :global(b) { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .tray-cash { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 10px; border: 1.5px dashed var(--rule); border-radius: 12px; background: none; font: inherit; color: var(--ink); cursor: pointer; }
+  .tray-cash b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .tray-cash span { font-size: 12px; font-weight: 800; color: var(--marigold); }
+  .tray-cash:global(.set) { border-style: solid; border-color: var(--marigold); }
+  .tray-items { display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; max-height: 66px; overflow: auto; }
+  .tray-items :global(.tray-chip) { display: inline-flex; align-items: center; min-height: 30px; padding: 0 9px 0 0; border: 0; border-radius: 9px; background: var(--paper); font: inherit; font-size: 12px; font-weight: 700; color: var(--ink); cursor: pointer; overflow: hidden; white-space: nowrap; }
+  .tray-items :global(.tray-chip)::before { content: ''; align-self: stretch; width: 5px; margin-right: 7px; background: var(--band); }
+  .tray-items :global(.tray-empty) { margin: 0; align-self: center; font-size: 11.5px; color: var(--ink-soft); }
+  .tr-tabs { flex: none; }
+  .tr-tabs button { min-height: 40px; }
+  .tr-list { flex: 1; min-height: 90px; overflow: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
+  .tr-props[hidden] { display: none; }
+  .tr-props :global(.tg) { margin-bottom: 8px; }
+  .tr-props :global(.tg-head) { display: flex; align-items: center; gap: 6px; margin: 0 2px 4px; font-size: 12px; font-weight: 800; color: var(--ink-soft); }
+  .tr-props :global(.tg-head)::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--band); }
+  .tr-props :global(.tg-head span:first-child) { flex: 1; }
+  .tr-props :global(.tg-dots) { display: flex; gap: 3px; }
+  .tr-props :global(.tg-dots i) { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 35%, transparent); }
+  .tr-props :global(.tile) { position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr) auto 30px; align-items: center; gap: 10px; min-height: 54px; margin-bottom: 4px; padding: 4px 8px 4px 4px; border-radius: 14px; background: var(--paper); border: 1.5px solid var(--rule); cursor: pointer; }
   .tr-props :global(.tile input) { position: absolute; opacity: 0; pointer-events: none; }
-  .tr-props :global(.tile img) { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 3px solid var(--band); }
+  .tr-props :global(.tile img), .tr-props :global(.tile .pass-face) { width: 52px; height: 44px; border-radius: 10px; object-fit: cover; border-bottom: 3px solid var(--band); }
+  .tr-props :global(.tile .pass-face) { background: linear-gradient(135deg, #3fb86a, #1f7a44); border-color: #1f7a44; }
   .tr-props :global(.tile.mortgaged img) { filter: grayscale(1); }
-  .tr-props :global(.tile .pass-face) { display: grid; place-items: center; aspect-ratio: 16 / 9; padding: 6px; background: linear-gradient(135deg, #3fb86a, #1f7a44); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-align: center; white-space: normal; border-bottom: 3px solid #1f7a44; }
-  .tr-props :global(.tile span) { padding: 5px 7px 6px; font-weight: 700; font-size: 12px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tr-props :global(.tile small) { display: block; font-weight: 600; font-size: 11px; color: var(--ink-soft); }
-  .tr-props :global(.tick) { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; background: rgb(0 0 0 / .25); box-shadow: 0 1px 4px rgb(0 0 0 / .35); transition: background .2s, border-color .2s, transform .3s cubic-bezier(.2, 1.6, .4, 1); }
-  .tr-props :global(.tile:has(input:checked)) { box-shadow: 0 0 0 2px var(--marigold); }
-  .tr-props :global(.tile:has(input:checked) .tick) { transform: scale(1.1); background: var(--marigold) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12l5 5 9-10' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat; border-color: var(--marigold); }
-  .tr-props :global(.note) { margin: 0; font-size: 13px; color: var(--ink-soft); }
-  .tr-cash { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
-  .trade-sheet { width: min(900px, calc(100vw - 24px)); }
-  .tr-cash > span { font-size: 12px; font-weight: 800; color: var(--ink-soft); margin-right: 4px; }
-  .tr-swap { align-self: center; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--chip-on); }
+  .tr-props :global(.t-name) { min-width: 0; font-weight: 800; font-size: 14px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tr-props :global(.t-name small) { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
+  .tr-props :global(.t-name small.strong) { color: #2f9e5c; font-weight: 800; }
+  .tr-props :global(.t-price) { text-align: right; font-weight: 800; font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tr-props :global(.t-price small) { display: block; font-size: 10.5px; font-weight: 600; color: var(--ink-soft); }
+  .tr-props :global(.tick) { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--rule); transition: background .2s, border-color .2s, transform .3s cubic-bezier(.2, 1.6, .4, 1); }
+  .tr-props :global(.tile:has(input:checked)) { border-color: var(--marigold); box-shadow: 0 0 0 1px var(--marigold); }
+  .tr-props :global(.tile:has(input:checked) .tick) { transform: scale(1.05); background: var(--marigold) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12l5 5 9-10' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat; border-color: var(--marigold); }
+  .tr-props :global(.note) { margin: 8px 2px; font-size: 13px; color: var(--ink-soft); }
+  .tr-foot { flex: none; display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rule); }
+  .fair { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+  .fair :global(small) { display: block; font-size: 11px; font-weight: 800; color: var(--ink-soft); }
+  .fair :global(b) { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .fair :global(.r) { text-align: right; }
+  .fair :global(.fair-bar) { position: relative; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #d0563a, color-mix(in srgb, var(--ink) 18%, transparent) 50%, #2f9e5c); }
+  .fair :global(.fair-bar i) { position: absolute; top: -5px; width: 6px; height: 18px; margin-left: -3px; border-radius: 3px; background: var(--ink); box-shadow: 0 0 0 2px var(--paper); transition: left .35s cubic-bezier(.2, 1.3, .4, 1); }
+  .odds-swing.compact { margin: 0; padding: 0; background: none; }
+  .odds-swing :global(.sw-one) { margin: 0; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+  .odds-swing :global(.sw-one b) { color: var(--ink); }
+  .tr-foot .tr-note { margin: 0; font-size: 11.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tr-foot .tr-note:empty { display: none; }
+  .tr-send { display: flex; align-items: center; gap: 10px; }
+  .tr-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .tr-verdict { margin: 0; font-size: 13px; font-weight: 800; color: var(--ink-soft); }
+  .tr-verdict:global(.gain) { color: #2f9e5c; }
+  .tr-verdict:global(.spend) { color: var(--terra); }
+  /* The cash pad: over the lower part of the sheet, the trays' totals still in view above it. */
+  .cash-pad { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: grid; align-content: start; gap: 8px; max-height: 100%; overflow: auto; padding: 10px 14px max(14px, env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; background: var(--paper); box-shadow: 0 -16px 40px -12px rgb(0 0 0 / .5); }
+  .cash-pad[hidden] { display: none; }
+  .pad-grab { justify-self: center; width: 40px; height: 5px; border-radius: 3px; background: var(--rule); }
+  .pad-title { margin: 0; font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
+  .pad-amount { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; }
+  .pad-amount output { text-align: center; font-family: 'Fraunces Variable', Georgia, serif; font-size: 42px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .pad-amount output :global(small) { margin-left: 4px; font-family: Manrope, system-ui, sans-serif; font-size: 16px; color: var(--ink-soft); }
+  .pad-step { height: 52px; border: 1px solid var(--rule); border-radius: 16px; background: var(--chip); font-size: 28px; font-weight: 700; color: var(--ink); cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  .pad-hint { margin: -4px 0 0; text-align: center; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+  #pad-range { width: 100%; height: 32px; accent-color: var(--marigold); }
+  .pad-ends { display: flex; justify-content: space-between; margin-top: -8px; font-size: 11.5px; font-weight: 700; color: var(--ink-soft); }
+  .pad-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .pad-quick button { min-height: 44px; border: 1px solid var(--rule); border-radius: 12px; background: var(--chip); font: inherit; font-size: 13px; font-weight: 800; color: var(--ink); cursor: pointer; }
+  .pad-balance { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 6px 6px 12px; border-radius: 14px; background: color-mix(in srgb, var(--marigold) 14%, transparent); border: 1px solid color-mix(in srgb, var(--marigold) 50%, transparent); font-size: 12.5px; font-weight: 600; }
+  .pad-balance :global(span) { flex: 1; }
+  .pad-balance :global(b) { color: var(--marigold); }
+  .pad-balance :global(.act) { height: 36px; padding: 0 12px; background: var(--marigold); border: 0; color: #2b170d; }
+  .pad-cap { margin: 0; font-size: 11.5px; color: var(--ink-soft); }
+  .pad-buttons { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
   /* The way into a trade from a property's card. */
   .card-body :global(.card-trade) { display: grid; gap: 6px; margin: 10px 0 12px; }
   .card-body :global(.card-trade .act) { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; font-family: inherit; }
@@ -3688,8 +4248,6 @@ import '@fontsource-variable/cinzel';
     #speed-cycle .chev { display: none; }
     .game:global(.card-open) .hud { opacity: 0; transform: translateY(30px); pointer-events: none; }
     .drawer { bottom: 12px; top: auto; height: 62%; width: auto; left: 12px; }
-    .tr-sides { grid-template-columns: 1fr; }
-    .tr-head h2 { font-size: 20px; }
     .offer { padding: 16px; }
     .of-head h2 { font-size: 20px; }
     .of-sides { grid-template-columns: 1fr; padding-bottom: 16px; }
@@ -3699,9 +4257,6 @@ import '@fontsource-variable/cinzel';
     .sm-titles h2 { font-size: 23px; }
     .sm-body :global(.sm-standings li) { grid-template-columns: 34px 34px 1fr auto; gap: 8px; padding: 8px 10px; }
     .sm-buttons .act { flex: 1; min-width: 0; }
-    .trade-sheet { padding: 14px; }
-    .tr-props { max-height: 34dvh; }
-    .tr-swap { justify-self: center; transform: rotate(90deg); }
     .auction { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); translate: -50% 0; max-height: calc(100% - 90px); border-radius: 24px; }
     .auc-art { aspect-ratio: 16 / 5; }
     .auc-body { padding: 10px 14px 14px; }
@@ -3819,6 +4374,35 @@ import '@fontsource-variable/cinzel';
     .card-body { padding: 12px 16px 18px; }
     .card-body :global(.rent) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; font-size: 12.5px; }
     .card-body :global(.rent.pc-table) { display: block; }
+  }
+  /* An upright phone: the trade sheet across the bottom, the board above it for picking. */
+  @media (max-width: 700px) and (orientation: portrait) {
+    .trade-sheet { inset: auto 0 0 0; width: auto; height: min(60dvh, 600px); padding: 12px 12px max(12px, env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; border-bottom: 0; }
+  }
+  /* A phone on its side: the sheet down the right, as the bar is. */
+  @media (orientation: landscape) and (max-height: 500px) {
+    .trade-sheet { inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) auto; width: min(460px, 54vw); padding: 8px 10px; gap: 6px; }
+    /* Short screens: the title gives way to the partners, and the trays fold to one line of chips. */
+    .tr-head h2 { display: none; }
+    .tr-head .tr-with { flex: 1; }
+    .tray { gap: 4px; padding: 5px 6px; border-radius: 14px; }
+    .tray-cash { min-height: 34px; }
+    .tray-items { min-height: 0; max-height: 32px; }
+    .tray-items :global(.tray-empty) { display: none; }
+    .tr-tabs button { min-height: 34px; padding: 4px 0; }
+    .tr-list { min-height: 0; }
+    .tr-props :global(.tile) { min-height: 46px; }
+    .tr-props :global(.tile img), .tr-props :global(.tile .pass-face) { height: 38px; }
+    .fair :global(small) { display: none; }
+    .tr-foot { gap: 4px; padding-top: 6px; }
+    .tr-send .act { height: 40px; }
+  }
+  /* Touch screens: every button at least 44 px, the size a fingertip hits without aiming. */
+  @media (pointer: coarse) {
+    .icon-btn { width: 44px; height: 44px; }
+    .pill { min-width: 44px; height: 44px; }
+    .chip-btn { min-height: 44px; }
+    .step { width: 44px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .game *, .game *::after { transition-duration: .01s !important; animation-duration: .01s !important; }

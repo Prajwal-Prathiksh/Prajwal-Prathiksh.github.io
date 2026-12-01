@@ -27,8 +27,11 @@ export interface Palette {
   slotFill: string; slotStroke: string; deckInk: [string, string];
   /** Card backs: each deck's colours (light, deep), the card's border paper and the foil. */
   decks: [[string, string], [string, string]]; cardPaper: string; foil: string;
-  /** Dice: body and pips (ordinary and the red 1 and 4), each pip a gradient (light, deep). */
-  die: string; pip: [string, string]; pipRed: [string, string];
+  /**
+   * Dice: body, the line round each face, and pips (ordinary and the red 1 and 4), each pip a
+   * gradient (light, deep). Each table's dice are the colour that stands out most on its board.
+   */
+  die: string; dieEdge: string; pip: [string, string]; pipRed: [string, string];
   /**
    * Outline drawn around names and prices in their own colour, in texture pixels: it thickens
    * the strokes so type survives being shrunk on screen. Dark type on light paper thins out
@@ -49,7 +52,7 @@ export const DAY: Palette = {
   corners: { 0: '#fbe0a6', 10: '#f3c9b3', 20: '#d5eacb', 30: '#f6cfb0' },
   slotFill: 'rgba(110,70,40,.06)', slotStroke: 'rgba(110,70,40,.45)', deckInk: [TERRA, LEAF],
   decks: [['#c9553a', '#8f3320'], ['#4c9d5a', '#2a6b37']], cardPaper: '#fbf3e4', foil: MARIGOLD,
-  die: '#fbf5ea', pip: ['#5a3a2a', '#24150e'], pipRed: ['#d4553a', '#8f2a18'],
+  die: '#c42630', dieEdge: '#7d1219', pip: ['#ffffff', '#efe6d8'], pipRed: ['#ffffff', '#efe6d8'],
   weight: 6,
   rail: ['#b9c0c8', '#6f7882'],
 };
@@ -62,7 +65,7 @@ export const NIGHT: Palette = {
   corners: { 0: '#3d3220', 10: '#3d2824', 20: '#20372b', 30: '#3d2c1f' },
   slotFill: 'rgba(245,197,111,.06)', slotStroke: 'rgba(245,197,111,.5)', deckInk: ['#ff8a62', '#74cc84'],
   decks: [['#8e2f1f', '#4d160c'], ['#25603a', '#0f3320']], cardPaper: '#16120f', foil: '#e8b65a',
-  die: '#26211d', pip: ['#f7d796', '#c99a45'], pipRed: ['#ff8a62', '#c2452a'],
+  die: '#fffaf0', dieEdge: '#c9b99a', pip: ['#3a2a20', '#0d0805'], pipRed: ['#e0412e', '#9a1f12'],
   weight: 3,
   rail: ['#e3e7ec', '#9aa3ad'],
 };
@@ -78,7 +81,7 @@ export const RELIEF: Palette = {
   corners: { 0: '#000', 10: '#000', 20: '#000', 30: '#000' },
   slotFill: 'rgba(0,0,0,0)', slotStroke: '#aaa', deckInk: ['#fff', '#fff'],
   decks: [['#000', '#000'], ['#000', '#000']], cardPaper: '#000', foil: '#fff',
-  die: '#000', pip: ['#fff', '#fff'], pipRed: ['#fff', '#fff'],
+  die: '#000', dieEdge: '#000', pip: ['#fff', '#fff'], pipRed: ['#fff', '#fff'],
   weight: 4, relief: true, rail: ['#000', '#000'],
 };
 
@@ -574,17 +577,20 @@ const PIP: Record<number, [number, number][]> = {
 };
 
 /**
- * One face of a die in `pal`, 256 × 256, with red pips for the 1 and 4 as on Indian dice: ivory
- * with dark pips by day, ebony with gold by night.
+ * One face of a die in `pal`, 256 × 256, with large pips and a line round the face so the
+ * cube's edges read even from overhead: red with white pips on the cream day board, ivory with
+ * black pips (the 1 and 4 red, as on Indian dice) on the slate night board.
  */
 export function drawDieFace(v: number, pal: Palette, into?: HTMLCanvasElement): HTMLCanvasElement {
   const cv = into ?? document.createElement('canvas');
   cv.width = cv.height = 256;
   const g = cv.getContext('2d')!;
   g.fillStyle = pal.die; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = pal.dieEdge; g.lineWidth = 10;
+  g.beginPath(); g.roundRect(14, 14, 228, 228, 34); g.stroke();
   const red = v === 1 || v === 4;
   for (const [x, y] of PIP[v]) {
-    const cx = 128 + x * 62, cy = 128 + y * 62, r = v === 1 ? 34 : 24;
+    const cx = 128 + x * 66, cy = 128 + y * 66, r = v === 1 ? 42 : 30;
     const rg = g.createRadialGradient(cx - r * 0.3, cy - r * 0.3, 2, cx, cy, r);
     const [c0, c1] = red ? pal.pipRed : pal.pip;
     rg.addColorStop(0, c0); rg.addColorStop(1, c1);

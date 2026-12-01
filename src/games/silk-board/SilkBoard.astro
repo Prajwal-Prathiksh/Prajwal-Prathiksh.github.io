@@ -120,6 +120,7 @@ import '@fontsource-variable/cinzel';
         <span class="bank-item" id="bank-flats-left"><i class="bk-flat" aria-hidden="true"></i><b></b><small>flats</small></span>
         <span class="bank-item" id="bank-towers-left"><i class="bk-tower" aria-hidden="true"></i><b></b><small>towers</small></span>
       </div>
+      <button type="button" class="fps-chip glass" id="fps-chip" aria-label="Frame rate: tap for details" aria-expanded="false" aria-controls="stats" hidden><b id="fps-chip-n">–</b></button>
       <div class="tools">
         <div class="speed-wrap">
           <button type="button" class="pill glass" id="speed-cycle" title="Game speed (S cycles)" aria-haspopup="menu" aria-expanded="false" aria-controls="speed-menu">
@@ -287,7 +288,7 @@ import '@fontsource-variable/cinzel';
 
     <dialog class="trade-sheet glass" id="trade-sheet" aria-labelledby="trade-title">
       <header class="tr-head">
-        <h2 id="trade-title">Trade</h2>
+        <h2 id="trade-title" tabindex="-1" autofocus>Trade</h2>
         <div class="tr-with" id="trade-with" role="radiogroup" aria-label="Trade with"></div>
         <button type="button" class="icon-btn" id="trade-cancel" aria-label="Cancel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       </header>
@@ -357,7 +358,7 @@ import '@fontsource-variable/cinzel';
     <dialog class="summary glass" id="summary" aria-labelledby="sm-title">
       <header class="sm-head">
         <img class="sm-token" id="sm-token" alt="" />
-        <div class="sm-titles"><small id="sm-kicker"></small><h2 id="sm-title"></h2><p id="sm-sub"></p></div>
+        <div class="sm-titles"><small id="sm-kicker"></small><h2 id="sm-title" tabindex="-1" autofocus></h2><p id="sm-sub"></p></div>
         <button type="button" class="icon-btn" id="sm-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       </header>
       <div class="seg sm-tabs" role="tablist" aria-label="Game summary">
@@ -367,7 +368,7 @@ import '@fontsource-variable/cinzel';
       <div class="sm-buttons" id="sm-buttons"></div>
     </dialog>
     <div class="toast glass" id="toast" role="status"></div>
-    <section class="stats glass" id="stats" aria-label="Performance" hidden>
+    <section class="stats glass" id="stats" aria-label="Performance: drag to move, tap to fold away" hidden>
       <div class="stats-head">
         <span class="fps"><b id="fps">–</b><small id="fps-unit">fps</small></span>
         <span class="stats-hz" id="stats-hz"></span>
@@ -759,7 +760,8 @@ import '@fontsource-variable/cinzel';
     const el = $('odds');
     el.hidden = !odds || state.phase === 'over';
     if (el.hidden) return;
-    const order = state.names.map((_, p) => p).filter((p) => !state.out[p]).sort((a, b) => odds![b] - odds![a]);
+    // A chance that rounds to nothing would be a sliver that looks like a glitch.
+    const order = state.names.map((_, p) => p).filter((p) => !state.out[p] && odds![p] >= 0.005).sort((a, b) => odds![b] - odds![a]);
     setHTML($('odds-bar'), order.map((p) => `<i style="flex-basis:${(odds![p] * 100).toFixed(2)}%;background:${ink(p)}" title="${escapeHtml(state.names[p])}: ${percent(odds![p])}"></i>`).join(''));
   }
 
@@ -1730,7 +1732,7 @@ import '@fontsource-variable/cinzel';
           <button type="button" class="hp-main" data-show="${i}">
             <img src="${thumb(i)}" alt="" loading="lazy" />
             <span class="hp-name">${escapeHtml(SPACES[i].name)}<small>${built}</small></span>
-            <span class="hp-rent"><small>Rent</small>${rent}</span>
+            <span class="hp-rent"><small>Rent</small> ${rent}</span>
           </button>
           ${btns ? `<div class="hp-do">${btns}</div>` : ''}
         </article>`;
@@ -2201,10 +2203,13 @@ import '@fontsource-variable/cinzel';
     const now = performance.now();
     const recent = frameAt.filter((t) => now - t <= 1000);
     const idle = !frameAt.length || now - frameAt[frameAt.length - 1] > 400;
+    const mood = idle ? 'idle' : recent.length >= Math.min(60, s.hz) * 0.9 ? 'good' : recent.length >= Math.min(60, s.hz) * 0.6 ? 'fair' : 'poor';
     setText($('fps'), idle ? 'Idle' : String(recent.length));
-    $('fps').parentElement!.dataset.state = idle ? 'idle' : recent.length >= s.hz * 0.9 ? 'good' : recent.length >= s.hz * 0.6 ? 'fair' : 'poor';
-    setText($('fps-unit'), idle ? 'nothing moving, nothing drawn' : 'fps');
-    setText($('stats-hz'), `${s.hz} Hz display`);
+    $('fps').parentElement!.dataset.state = mood;
+    setText($('fps-unit'), idle ? 'nothing to draw' : 'fps');
+    setText($('stats-hz'), `${s.hz} Hz`);
+    setText($('fps-chip-n'), idle ? '0' : String(recent.length));
+    $('fps-chip').dataset.state = mood;
     // Frame intervals over the last two seconds, with the display's refresh period as a guide.
     const c = $<HTMLCanvasElement>('spark'), g = c.getContext('2d')!;
     const W = c.width, H = c.height, budget = 1000 / s.hz;
@@ -2235,16 +2240,21 @@ import '@fontsource-variable/cinzel';
     setHTML($('stats-rows'), rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join(''));
   }
 
+  /**
+   * The monitor shows as a round frame-rate counter in the top bar; a tap opens the bubble with
+   * the graph and the numbers, which can be dragged anywhere and folds back into the counter
+   * when tapped. Whether it is open and where it was left are remembered.
+   */
   function setStats(on: boolean) {
     statsOn = on;
-    $('stats').hidden = !on;
+    $('fps-chip').hidden = !on;
     $('stats-toggle').setAttribute('aria-pressed', String(on));
     try { localStorage.setItem(statsKey, on ? 'on' : 'off'); } catch { /* lasts for this visit */ }
+    showBubble(on && bubbleOpen, false);
     clearInterval(statsTimer);
     if (!scene) return;
     scene.onFrame = on ? recordFrame : null;
     if (!on) return;
-    if (!reduceMotion) enter($('stats'), [{ transform: 'translateY(-8px) scale(.96)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration * 0.8, easing: SPRING.easing });
     drawStats();
     let ticks = 0;
     statsTimer = window.setInterval(() => {
@@ -2254,6 +2264,88 @@ import '@fontsource-variable/cinzel';
     }, 500);
   }
   $('stats-toggle').addEventListener('click', () => setStats(!statsOn));
+
+  const bubbleKey = 'silk-board:stats-bubble';
+  /** Whether the bubble is open, and where it was left: its top left corner as fractions of the table's size. */
+  let bubbleOpen = false;
+  let bubbleAt: { x: number; y: number } | null = null;
+  try {
+    const v = JSON.parse(localStorage.getItem(bubbleKey) ?? 'null');
+    if (v && typeof v.x === 'number' && typeof v.y === 'number') { bubbleOpen = !!v.open; bubbleAt = { x: v.x, y: v.y }; }
+  } catch { /* closed, under the counter */ }
+  const saveBubble = () => { try { localStorage.setItem(bubbleKey, JSON.stringify({ open: bubbleOpen, ...(bubbleAt ?? { x: -1, y: -1 }) })); } catch { /* this visit only */ } };
+
+  /** Puts the bubble at `bubbleAt`, or under the counter the first time, kept inside the table. */
+  function placeBubble() {
+    const el = $('stats'), g = $('game').getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x: number, y: number;
+    if (bubbleAt && bubbleAt.x >= 0) { x = bubbleAt.x * g.width; y = bubbleAt.y * g.height; }
+    else { const c = $('fps-chip').getBoundingClientRect(); x = c.left - g.left; y = c.bottom - g.top + 8; }
+    x = Math.max(8, Math.min(g.width - w - 8, x));
+    y = Math.max(8, Math.min(g.height - h - 8, y));
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+  }
+
+  /** Opens the bubble out of the counter, or folds it back in. */
+  function showBubble(open: boolean, animate = true) {
+    bubbleOpen = open;
+    const el = $('stats'), chip = $('fps-chip');
+    chip.setAttribute('aria-expanded', String(open));
+    const show = open && statsOn;
+    if (!show) { el.hidden = true; return; }
+    el.hidden = false;
+    placeBubble();
+    if (animate && !reduceMotion) {
+      const c = chip.getBoundingClientRect(), r = el.getBoundingClientRect();
+      enter(el, [{ transform: `translate(${c.left + c.width / 2 - (r.left + r.width / 2)}px, ${c.top + c.height / 2 - (r.top + r.height / 2)}px) scale(.15)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SPRING.duration, easing: SPRING.easing });
+    }
+  }
+  $('fps-chip').addEventListener('click', () => { showBubble(!bubbleOpen); saveBubble(); });
+
+  // Dragging the bubble moves it; a tap without a drag folds it back into the counter.
+  {
+    const el = $('stats');
+    let grab: { id: number; x: number; y: number; left: number; top: number; moved: boolean } | null = null;
+    el.addEventListener('pointerdown', (e) => {
+      grab = { id: e.pointerId, x: e.clientX, y: e.clientY, left: el.offsetLeft, top: el.offsetTop, moved: false };
+      el.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!grab || e.pointerId !== grab.id) return;
+      const dx = e.clientX - grab.x, dy = e.clientY - grab.y;
+      if (!grab.moved && Math.hypot(dx, dy) < 6) return;
+      grab.moved = true;
+      el.classList.add('dragging');
+      const g = $('game');
+      el.style.left = `${Math.max(8, Math.min(g.clientWidth - el.offsetWidth - 8, grab.left + dx))}px`;
+      el.style.top = `${Math.max(8, Math.min(g.clientHeight - el.offsetHeight - 8, grab.top + dy))}px`;
+    });
+    const end = (e: PointerEvent) => {
+      if (!grab || e.pointerId !== grab.id) return;
+      const moved = grab.moved;
+      grab = null;
+      el.classList.remove('dragging');
+      if (moved) {
+        const g = $('game');
+        bubbleAt = { x: el.offsetLeft / g.clientWidth, y: el.offsetTop / g.clientHeight };
+      } else {
+        // Folds back into the counter it came from.
+        const c = $('fps-chip').getBoundingClientRect(), r = el.getBoundingClientRect();
+        const fold = () => { el.hidden = true; el.style.transform = ''; };
+        bubbleOpen = false;
+        $('fps-chip').setAttribute('aria-expanded', 'false');
+        if (reduceMotion) fold();
+        else el.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${c.left + c.width / 2 - (r.left + r.width / 2)}px, ${c.top + c.height / 2 - (r.top + r.height / 2)}px) scale(.15)`, opacity: 0 }], { duration: 240, easing: 'cubic-bezier(.4, 0, .8, .4)' }).finished.then(fold, fold);
+      }
+      saveBubble();
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    addEventListener('resize', () => { if (!el.hidden) placeBubble(); });
+  }
 
   // ---- Confirming build, sell, mortgage and redeem ----
 
@@ -3540,6 +3632,8 @@ import '@fontsource-variable/cinzel';
   .game .start {
     position: sticky;
     bottom: 0;
+    /* A band of the panel's own colour round the button, so fields scrolling under it do not show. */
+    box-shadow: 0 0 0 10px var(--glass), 0 -22px 18px -4px var(--glass);
     margin-top: auto;
     flex: none;
     height: 54px;
@@ -3651,7 +3745,8 @@ import '@fontsource-variable/cinzel';
   .chip-btn:disabled { opacity: .35; cursor: default; }
   .drawer { width: min(380px, calc(100% - 24px)); }
   .props-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
-  .props-sum :global(div) { padding: 8px 10px; border-radius: 14px; background: var(--chip); }
+  .props-sum :global(div) { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: 8px 10px; border-radius: 14px; background: var(--chip); }
+  .props-sum :global(div small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .props-sum :global(small), .hg :global(.hp-rent small) { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
   .props-sum :global(b) { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .holdings { display: grid; gap: 12px; }
@@ -3724,8 +3819,10 @@ import '@fontsource-variable/cinzel';
   .odds-label { font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); white-space: nowrap; }
   .odds-bar { flex: 1; display: flex; gap: 2px; height: 8px; min-width: 60px; border-radius: 999px; overflow: hidden; background: var(--chip); }
   .odds-bar :global(i) { display: block; flex-shrink: 0; height: 100%; transition: flex-basis .6s cubic-bezier(.2, .8, .3, 1); }
-  .odds-q { flex: none; width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--glass-edge); background: var(--chip); color: var(--ink); font: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
-  .odds-note { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 10px); width: min(320px, calc(100vw - 32px)); margin: 0; padding: 12px 14px; border-radius: 16px; font-size: 12.5px; line-height: 1.45; font-weight: 600; color: var(--ink); }
+  .odds-q { position: relative; flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid var(--glass-edge); background: var(--chip); color: var(--ink); font: inherit; font-size: 12px; font-weight: 800; line-height: 1; cursor: pointer; }
+  /* A fingertip-sized target round the small circle. */
+  .odds-q::after { content: ''; position: absolute; inset: -11px; }
+  .odds-note { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 10px); width: min(320px, calc(100vw - 32px)); margin: 0; padding: 12px 14px; border-radius: 16px; background: var(--paper); font-size: 12.5px; line-height: 1.45; font-weight: 600; color: var(--ink); }
   .odds-note[hidden] { display: none; }
   .players :global(.pchip.with-odds) { position: relative; padding-bottom: 6px; }
   .players :global(.odds-pct) { display: inline-flex; align-items: baseline; gap: 3px; margin-left: 2px; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -3793,7 +3890,7 @@ import '@fontsource-variable/cinzel';
   .rail .players :global(.odds-crown) { left: calc(50% - 22px); top: -3px; }
   .rail .odds { margin: 5px 6px 2px; }
   .rail .odds-label { display: none; }
-  .rail .odds-note { top: calc(100% + 10px); bottom: auto; }
+  .rail .odds-note { top: calc(100% + 10px); bottom: auto; left: 0; right: 0; width: auto; }
   @media (max-width: 700px) and (orientation: portrait) {
     .game:not(.setting-up) .rail:has(.players :global(li)) { display: block; }
   }
@@ -3808,7 +3905,7 @@ import '@fontsource-variable/cinzel';
   .turn-sub { display: flex; align-items: flex-start; gap: 6px; width: 100%; margin: 2px 0 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; min-height: calc(2 * 1.3em); font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; cursor: pointer; }
   .turn-sub :global(span) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .turn-sub :global(.ev-token) { flex: none; width: 20px; height: 20px; margin-top: -1px; border-radius: 50%; object-fit: contain; background: #fff; box-shadow: 0 0 0 1.5px var(--ring); }
-  .turn-sub :global(.money) { padding: 0 5px; border-radius: 6px; background: var(--chip-on); color: var(--ink); font-weight: 800; white-space: nowrap; }
+  .turn-sub :global(.money) { padding: 0 4px; border-radius: 5px; background: var(--chip-on); color: var(--ink); font-weight: 800; white-space: nowrap; line-height: 1; }
   /* What happens while a roll plays out, where the buttons stand: no greyed-out button. */
   .game :global(.act.status) { display: grid; place-items: center; flex: 1; margin: 0; border-style: dashed; background: none; color: var(--ink-soft); cursor: default; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
@@ -3857,7 +3954,8 @@ import '@fontsource-variable/cinzel';
   .card-titles :global(.card-title) { margin: 3px 0 2px; font-family: 'Fraunces Variable', Georgia, serif; font-weight: 700; font-size: 28px; line-height: 1.02; letter-spacing: -.01em; color: #fff; text-transform: none; text-shadow: 0 2px 10px rgb(0 0 0 / .45), 0 1px 2px rgb(0 0 0 / .5); overflow-wrap: anywhere; }
   .card-titles :global(.card-price) { font-size: 14px; font-weight: 800; color: #ffd9a0; text-shadow: 0 1px 3px rgb(0 0 0 / .55); }
   .space-card:global(.player) .card-titles :global(.card-price) { font-size: 12.5px; font-weight: 700; color: rgb(255 248 236 / .9); }
-  .card-close { position: absolute; top: 12px; right: 12px; z-index: 2; background: rgb(20 12 8 / .42); color: #fff; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .card-close { position: absolute; top: 12px; right: 12px; z-index: 2; background: rgb(255 250 240 / .85); color: #2b170d; box-shadow: 0 2px 10px -2px rgb(0 0 0 / .45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .card-close svg { stroke: currentColor; }
   .card-body { padding: 14px 18px 18px; }
   .card-body :global(.rent) { margin-top: 12px; font-size: 13.5px; }
   .card-body :global(.r) { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px solid var(--rule); }
@@ -3907,7 +4005,22 @@ import '@fontsource-variable/cinzel';
   .icon-pill { width: 40px; padding: 0; justify-content: center; }
   .icon-pill[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--marigold), 0 18px 50px -18px rgb(40 15 5 / .5); }
   /* Top left in play (cards and the drawer open on the right); top right beside the setup panel. */
-  .stats { position: absolute; left: 12px; top: calc(max(12px, env(safe-area-inset-top)) + 56px); width: 272px; padding: 10px 12px 10px; border-radius: 18px; z-index: 4; pointer-events: none; font-variant-numeric: tabular-nums; }
+  /* The monitor's bubble: placed by script (left, top), over everything, moved by dragging. */
+  .stats { position: absolute; left: 12px; top: 64px; z-index: 12; width: 272px; max-width: calc(100% - 16px); padding: 10px 12px; border-radius: 18px; font-variant-numeric: tabular-nums; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  /* Its own layout: the page's section rules space sections out, which a small panel does not want. */
+  .stats { display: block; }
+  .stats[hidden] { display: none; }
+  .stats:global(.dragging) { cursor: grabbing; box-shadow: 0 22px 50px -16px rgb(0 0 0 / .6); }
+  .stats-head { white-space: nowrap; }
+  /* The counter in the top bar: the frame rate in a circle, coloured by how well it keeps up. */
+  .fps-chip { display: grid; place-items: center; min-width: var(--bar); height: var(--bar); padding: 0 6px; border-radius: 999px; font: inherit; color: var(--ink); cursor: pointer; font-variant-numeric: tabular-nums; }
+  .fps-chip[hidden] { display: none; }
+  .fps-chip b { font-size: 14px; font-weight: 800; line-height: 1; }
+  .fps-chip[data-state='good'] b { color: #2f9e5c; }
+  .fps-chip[data-state='fair'] b { color: #d08b16; }
+  .fps-chip[data-state='poor'] b { color: #d6452f; }
+  .fps-chip[data-state='idle'] b { color: var(--ink-soft); }
+  .fps-chip[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--marigold); }
   .stats-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .fps { display: flex; align-items: baseline; gap: 6px; }
   .fps b { font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
@@ -3922,15 +4035,6 @@ import '@fontsource-variable/cinzel';
   .stats-rows :global(dt), .stats-rows :global(dd) { margin: 0; font-size: 11.5px; line-height: 1.55; }
   .stats-rows :global(dt) { color: var(--ink-soft); font-weight: 600; }
   .stats-rows :global(dd) { min-width: 0; text-align: right; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .setting-up .stats { left: auto; right: 12px; }
-  /* Phones: just the frame rate and the graph, in a strip under the top bar. */
-  @media (max-width: 700px) {
-    .stats { width: auto; right: 12px; padding: 6px 10px; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; }
-    .stats-rows, .stats-hz { display: none; }
-    .fps b { font-size: 22px; }
-    .spark { height: 28px; margin: 0; }
-    .card-open .stats { display: none; }
-  }
 
   /* ---- A player's card: stats, a way to trade, their colour sets as picture tiles ---- */
   .card-body :global(.pc-stats) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -3973,7 +4077,7 @@ import '@fontsource-variable/cinzel';
   .cf-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
   .act.ghost { background: none; border-color: transparent; color: var(--ink-soft); }
 
-  .auction { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: min(420px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow: auto; border-radius: 28px; z-index: 6; }
+  .auction { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + var(--bar) + 12px); translate: -50% 0; width: min(420px, calc(100% - 24px)); max-height: calc(100% - var(--hud-h, 150px) - var(--bar) - 36px); overflow: auto; border-radius: 28px; z-index: 6; }
   .auc-art { position: relative; aspect-ratio: 16 / 7; overflow: hidden; border-bottom: 6px solid var(--band); }
   .auc-art img { width: 100%; height: 100%; object-fit: cover; }
   .auc-tag { position: absolute; left: 14px; top: 12px; padding: 5px 12px; border-radius: 999px; background: rgb(20 10 4 / .55); color: #fff4e0; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; backdrop-filter: blur(8px); }
@@ -4031,7 +4135,7 @@ import '@fontsource-variable/cinzel';
   .game:global(.trading) .hud, .game:global(.trading) .rail { display: none !important; }
   .tr-head { flex: none; display: flex; align-items: center; gap: 8px; }
   .tr-head h2 { flex: 1; margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 22px; text-transform: none; letter-spacing: -.01em; }
-  .tr-with { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .tr-with { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
   .tr-with :global(.tw) { position: relative; flex: none; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 3px 12px 3px 3px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-weight: 800; font-size: 12.5px; line-height: 1.2; cursor: pointer; }
   .tr-with :global(.tw input) { position: absolute; opacity: 0; pointer-events: none; }
   .tr-with :global(.tw img) { width: 36px; height: 36px; border-radius: 50%; object-fit: contain; box-shadow: 0 0 0 2px var(--ring); background: var(--paper); }
@@ -4088,7 +4192,7 @@ import '@fontsource-variable/cinzel';
   .odds-swing.compact { margin: 0; padding: 0; background: none; }
   .odds-swing :global(.sw-one) { margin: 0; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
   .odds-swing :global(.sw-one b) { color: var(--ink); }
-  .tr-foot .tr-note { margin: 0; font-size: 11.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tr-foot .tr-note { margin: 0; font-size: 11.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .tr-foot .tr-note:empty { display: none; }
   .tr-send { display: flex; align-items: center; gap: 10px; }
   .tr-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
@@ -4137,6 +4241,8 @@ import '@fontsource-variable/cinzel';
   .sm-titles h2 { margin: 2px 0 0; font-family: 'Fraunces Variable', Georgia, serif; font-size: 30px; line-height: 1.1; letter-spacing: -.01em; text-transform: none; text-shadow: var(--emboss); }
   .sm-titles p { margin: 4px 0 0; font-size: 13.5px; font-weight: 600; color: var(--ink-soft); }
   .sm-head .icon-btn { align-self: flex-start; }
+  /* Opening focuses the title (see the dialog's markup), which needs no ring. */
+  #sm-title:focus, #trade-title:focus { outline: none; }
   .sm-tabs { flex: none; }
   .sm-tabs button { font-family: inherit; }
   .sm-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -4165,6 +4271,7 @@ import '@fontsource-variable/cinzel';
   .sm-body :global(.sm-end) { font-size: 12px; font-weight: 800; font-family: inherit; }
   .sm-body :global(.sm-caption) { margin: 6px 2px 0; font-size: 12.5px; line-height: 1.45; font-weight: 600; color: var(--ink-soft); }
   /* Awards */
+  .sm-body :global(.sm-awards b) { white-space: nowrap; }
   .sm-body :global(.sm-awards) { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
   .sm-body :global(.sm-award) { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 16px; background: var(--chip); border: 1px solid var(--glass-edge); box-shadow: inset 3px 0 0 var(--ring, var(--band)); }
   .sm-body :global(.sm-award.place) { box-shadow: inset 3px 0 0 var(--band); }
@@ -4268,7 +4375,6 @@ import '@fontsource-variable/cinzel';
     .auc-bidders :global(li img) { width: 24px; height: 24px; }
     .auc-controls { margin-top: 10px; gap: 6px; }
     .auc-steps :global(.act) { padding: 6px 2px; font-size: 13px; }
-    .game:has(.auction:not([hidden])) .stats { display: none; }
   }
   /* A phone on its side: little height, so the screen splits in two. The board takes the left at
      full height (see fitInsets); a column on the right holds everything else, the top bar's round
@@ -4309,7 +4415,9 @@ import '@fontsource-variable/cinzel';
     .players :global(.pchip .cash) { font-size: 11.5px; line-height: 1.2; }
     .players :global(.pchip.now) { transform: none; }
     .players :global(.pchip.with-odds) { grid-template-columns: 28px minmax(0, 1fr) auto; }
-    .players :global(.odds-pct) { grid-column: 3; grid-row: 1 / span 2; align-self: center; flex-direction: column; align-items: flex-end; gap: 0; font-size: 12px; line-height: 1.1; }
+    /* The name has the chip's whole width; the chance sits beside the cash under it. */
+    .players :global(.pchip.with-odds .pname) { grid-column: 2 / -1; }
+    .players :global(.odds-pct) { grid-column: 3; grid-row: 2; align-self: center; flex-direction: row; align-items: baseline; gap: 2px; font-size: 11.5px; line-height: 1.2; }
     .players :global(.odds-line) { left: 34px; right: 8px; bottom: 1px; }
     .odds-label { display: none; }
     .turn { flex: none; min-width: 0; }
@@ -4329,11 +4437,10 @@ import '@fontsource-variable/cinzel';
     .card-body { padding: 12px 14px 14px; }
     .card-body :global(.rent) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; font-size: 12.5px; }
     .card-body :global(.rent.pc-table) { display: block; }
-    .stats { display: none; }
     /* The auction over the board: the painting down the left, the bidding beside it. */
     .auction { left: max(8px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); bottom: max(8px, env(safe-area-inset-bottom)); translate: none; width: calc(100% - var(--side) - 32px); max-height: none; display: grid; grid-template-columns: minmax(0, 28%) minmax(0, 1fr); overflow: hidden; border-radius: 22px; }
     .auc-art { aspect-ratio: auto; height: 100%; border-bottom: 0; border-right: 6px solid var(--band); }
-    .auc-body { overflow: auto; padding: 10px 14px 12px; }
+    .auc-body { min-height: 0; overflow: auto; padding: 10px 14px 12px; }
     .auc-body h2 { font-size: 21px; }
     .auc-list { margin-bottom: 6px; font-size: 11.5px; }
     .auc-bid { padding: 6px; }
@@ -4397,10 +4504,26 @@ import '@fontsource-variable/cinzel';
     .tr-foot { gap: 4px; padding-top: 6px; }
     .tr-send .act { height: 40px; }
   }
-  /* Touch screens: every button at least 44 px, the size a fingertip hits without aiming. */
+  /* The top bar's controls share one height (--bar), centred on one line: the back button is
+     the round glass itself, the bank and the pills the same height beside it. */
+  .game { --bar: 42px; }
+  .topbar { align-items: center; }
+  .brand { padding: 0; }
+  .brand .icon-btn { width: var(--bar); height: var(--bar); background: none; }
+  .bank, .pill { height: var(--bar); }
+  .pill { min-width: var(--bar); }
+  @media (max-width: 700px) { .game { --bar: 40px; } .pill { width: var(--bar); } }
+  @media (orientation: landscape) and (max-height: 500px) { .game { --bar: 38px; } .pill { width: var(--bar); } }
+  /* Touch screens: every button at least 44 px, the size a fingertip hits without aiming (42 on a
+     phone on its side, where five controls share the column's width). */
+  @media (pointer: coarse) { .game { --bar: 44px; } }
+  @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) { .game { --bar: 42px; } }
+  /* A phone on its side: the column has no room left, so the counter sits just left of it. */
+  @media (orientation: landscape) and (max-height: 500px) { .game:not(.setting-up) .fps-chip { position: absolute; right: calc(100% + 8px); top: 0; } }
+  /* The side panel's strip is near the top of the screen: its note opens below it. */
+  @media (orientation: landscape) and (max-height: 500px) { .odds-note { top: calc(100% + 10px); bottom: auto; left: 0; right: 0; width: auto; } }
   @media (pointer: coarse) {
     .icon-btn { width: 44px; height: 44px; }
-    .pill { min-width: 44px; height: 44px; }
     .chip-btn { min-height: 44px; }
     .step { width: 44px; }
   }

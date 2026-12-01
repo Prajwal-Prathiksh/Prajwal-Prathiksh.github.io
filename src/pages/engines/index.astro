@@ -1,0 +1,68 @@
+---
+// The Engines (/engines/): one card per technical companion, with its title and
+// subtitle as Typst built them (src/engines/integration.mjs), in the companions' type: its
+// heading uses epiphany's title-block classes and stylesheet, as the companions themselves do.
+import { readFileSync } from 'node:fs';
+import Base from '../../layouts/Base.astro';
+import GameThumb from '../../games/GameThumb.astro';
+import CowrieSprite from '../../components/CowrieSprite.astro';
+import { builtHtml, companionSlugs } from '../../engines/integration.mjs';
+import 'epiphany-web/epiphany.css';
+import '../../engines/companion.css';
+
+/**
+ * The reading order, simplest game first, with the ideas each companion introduces. Later
+ * companions build on ideas explained in earlier ones; one not listed here goes last.
+ */
+const ORDER: { slug: string; ideas: string }[] = [
+  { slug: 'tic-tac-toe', ideas: 'Game trees and minimax' },
+  { slug: 'chopsticks', ideas: 'Solving a game backwards from its end' },
+  { slug: 'four-in-a-row', ideas: 'Bitboards, alpha-beta pruning, opening books' },
+  { slug: 'chowka-bhara', ideas: 'Planning with dice, and a neural network trained by self-play' },
+];
+const place = (slug: string) => {
+  const i = ORDER.findIndex((o) => o.slug === slug);
+  return i < 0 ? ORDER.length : i;
+};
+
+const strip = (v: string) => v.replace(/<[^>]+>/g, '');
+const items = (await companionSlugs()).sort((a, b) => place(a) - place(b)).map((slug) => {
+  const html = readFileSync(builtHtml(slug), 'utf8');
+  return {
+    slug,
+    title: strip(/<title>([\s\S]*?)<\/title>/.exec(html)?.[1] ?? slug),
+    subtitle: strip(/<p class="ep-subtitle">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? ''),
+    ideas: ORDER.find((o) => o.slug === slug)?.ideas,
+  };
+});
+---
+
+<Base wide title="The Engines" description="How the computer players in Pocket Arcade's games work, explained with live figures that run the real engines. Each also comes as a PDF.">
+  <div class="companion"><div class="ep-doc engines-index">
+    <header class="ep-head">
+      <p class="ep-kicker">The Engines</p>
+      <h1 class="ep-title">How the computers play</h1>
+      <p class="ep-subtitle">Each game's engine, explained with pictures first and figures you can play with. Every companion also comes as a PDF.</p>
+    </header>
+    <div class="engines-scale" aria-label="Ordered from the simplest game to the hardest">
+      <span>Simplest</span><i aria-hidden="true"></i><span>Hardest</span>
+    </div>
+    <CowrieSprite />
+    <ul class="engines-shelf">
+      {items.map((c, i) => (
+        <li>
+          <a class="engines-tile" href={`/engines/${c.slug}/`}>
+            <span class="engines-tile-art"><GameThumb slug={c.slug} /><b class="engines-badge" style={`--level: ${i / Math.max(1, items.length - 1)}`}>{i + 1}</b></span>
+            <span class="engines-tile-text">
+              <span class="engines-meter" role="img" aria-label={`Difficulty ${i + 1} of ${items.length}`}>
+                {items.map((_, k) => <i class:list={{ on: k <= i }} style={`--level: ${k / Math.max(1, items.length - 1)}`}></i>)}
+              </span>
+              {c.ideas && <small class="engines-step">{c.ideas}</small>}
+              <strong>{c.title}</strong><span>{c.subtitle}</span>
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </div></div>
+</Base>

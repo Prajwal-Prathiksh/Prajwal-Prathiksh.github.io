@@ -16,6 +16,7 @@ Run from the repository root (Node 22.12 or newer).
 | `npm run preview` | Serves `dist/` (only one preview per project runs at a time). |
 | `npm run screenshots [-- --only=wordling]` | After a build: every page (or one) at phone and laptop sizes, light and dark, in `scratch/screenshots/`, using the machine's Chromium (`CHROMIUM_PATH` to choose one). Look at these after any layout or visual change. |
 | `npm run icons` | Renders Pocket Arcade's app icon (`src/icons/pocket-arcade.svg`) to the home-screen and install icons in `public/icons/` (needs Chromium, as screenshots do). The browser tab's icon is `public/favicon.svg`. |
+| `npm run engines:figures` | Rebuilds the companions' worked examples (`src/engines/<game>/figures/example.json`) from the real engines. The companions themselves build with the site and need the `typst` CLI (0.15) on the PATH; they use the epiphany package (README, The Engines). |
 | `npm run chowka:smoke` | Chowka Bhara rules, computers, deals and outlook on both boards, in a few seconds. |
 | `npm run chowka:train -- --board=5` | Continues training Chowka's network (checkpoints in `.training/`). |
 | `npm run chowka:arena -- --a=hard --b=easy` | Compares two Chowka computers. |

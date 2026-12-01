@@ -1,12 +1,12 @@
 // Second step of `npm run build`, after `astro build`: writes dist/sw.js, a Workbox service
-// worker that precaches every file the site serves from dist/ (pages, scripts, styles, images, and
-// the CV and resume PDFs), so the games, Tools and About all work offline once the site has been
-// visited or installed. The page side lives in src/shared/pwa.ts.
+// worker that precaches every file the site serves from dist/ (pages, scripts, styles, images,
+// fonts, the companions' PDFs and the CV and resume), so the games, the companions, Tools and
+// About all work offline once the site has been visited or installed. The page side lives in src/shared/pwa.ts.
 import { generateSW } from 'workbox-build';
 
 const { count, size, warnings } = await generateSW({
   globDirectory: 'dist',
-  globPatterns: ['**/*.{html,js,css,svg,png,webp,avif,jpg,txt,webmanifest,pdf}'],
+  globPatterns: ['**/*.{html,js,css,svg,png,webp,avif,jpg,txt,webmanifest,pdf,woff2}'],
   globIgnores: ['sw.js', 'workbox-*.js'],
   swDest: 'dist/sw.js',
   // Pages are served as /path/ -> /path/index.html.

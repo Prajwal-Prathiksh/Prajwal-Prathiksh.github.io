@@ -1,0 +1,50 @@
+---
+// A technical companion's page in The Engines (/engines/<slug>/): the HTML Typst builds from
+// src/engines/<slug>/main.typ (by src/engines/integration.mjs) with the epiphany package,
+// styled by the package's stylesheet and then the site's (src/engines/companion.css) inside the
+// site's layout, with the PDF to download and the live figures (src/engines/live.ts) that run
+// the game's engine.
+import { readFileSync } from 'node:fs';
+import Base from '../../layouts/Base.astro';
+import CowrieSprite from '../../components/CowrieSprite.astro';
+import { builtHtml, companionSlugs } from '../../engines/integration.mjs';
+import { games } from '../../games/catalog';
+import 'epiphany-web/epiphany.css';
+import '../../engines/companion.css';
+
+export async function getStaticPaths() {
+  return (await companionSlugs()).map((slug) => ({ params: { slug } }));
+}
+
+const { slug } = Astro.params as { slug: string };
+const html = readFileSync(builtHtml(slug), 'utf8');
+// Typst writes a whole document; the page keeps its <body> and the MathML styles from its <head>.
+// The document's inline custom properties are its PDF theme, in one colour each; the site's
+// stylesheet sets them instead, with a light and a dark value.
+const body = (/<body>([\s\S]*)<\/body>/.exec(html)?.[1] ?? '').replace(/(<article class="ep-doc") style="[^"]*"/, '$1');
+const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
+const title = /<title>([\s\S]*?)<\/title>/.exec(html)?.[1] ?? slug;
+const subtitle = /<p class="ep-subtitle">([\s\S]*?)<\/p>/.exec(html)?.[1]?.replace(/<[^>]+>/g, '') ?? '';
+const game = games.find((g) => g.slug === slug);
+const escape = (v: string) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+// Typst writes the PDF's download button under the title; the page gives it an icon and a file
+// name, and adds the way to the game beside it.
+const download = `<a class="ep-button ep-pdf" href="/engines/${slug}/${slug}.pdf" download="${escape(title)}.pdf">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14" /></svg>Download PDF</a>`;
+const play = game ? `<a class="ep-button" href="/${slug}/">Play ${escape(game.name)} <span aria-hidden="true">→</span></a>` : '';
+const page = body.replace(/<a class="ep-button ep-pdf"[^>]*>Download PDF<\/a>/, download + play);
+---
+
+<Base wide title={title} description={subtitle}>
+  <p class="back"><a href="/engines/">← The Engines</a></p>
+  <div class="companion" data-slug={slug}>
+    <Fragment set:html={page} />
+  </div>
+  {slug === 'chowka-bhara' && <CowrieSprite />}
+</Base>
+
+<style is:inline set:html={styles}></style>
+
+<script>
+  import '../../engines/live';
+</script>

@@ -35,7 +35,7 @@ returns null outside a room, so the same page serves play on one device.
   share sheet or QR code. An invite link opens a short join screen; up to three friends ask to
   join and the host lets them in. While a game is being played the room accepts no new people.
 - Every message travels over one WebSocket per phone to the Cloudflare Worker in
-  `worker/chowka-signal.ts`, one Durable Object per room, so there are no direct connections to
+  `worker/room-relay.ts`, one Durable Object per room, so there are no direct connections to
   fail on mobile networks.
 - A dropped connection never means leaving. Every player keeps a private seat key in local
   storage, and reconnecting with it returns the same seat. `src/multiplayer/relay.ts` reconnects
@@ -107,4 +107,4 @@ the host's "Paste it instead" box. Phones need HTTPS for the camera and share sh
 `npx wrangler deploy` publishes `wrangler.jsonc` to Cloudflare. The deploy workflow passes the
 GitHub repository variable `PUBLIC_CHOWKA_SIGNAL_URL` (the Worker's `wss://` address) into the
 static build; without it the page says online rooms are unavailable, and Nearby still works.
-Redeploy the Worker whenever `worker/chowka-signal.ts` changes.
+Redeploy the Worker whenever `worker/room-relay.ts` changes.

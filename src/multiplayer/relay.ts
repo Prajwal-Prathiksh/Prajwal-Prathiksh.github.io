@@ -1,5 +1,5 @@
 // The online link for Play with friends rooms: one WebSocket from this page to the
-// room relay (worker/chowka-signal.ts). Used by the room session in
+// room relay (worker/room-relay.ts). Used by the room session in
 // src/multiplayer/room.ts.
 //
 // Phones freeze background tabs, and Safari drops their sockets within seconds

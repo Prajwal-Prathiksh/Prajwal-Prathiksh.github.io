@@ -1,5 +1,6 @@
-// The Chowka Bhara room relay, a Cloudflare Worker (deployed with
-// wrangler.jsonc; the page's client is src/multiplayer/relay.ts).
+// The room relay for Play with friends, a Cloudflare Worker (deployed with
+// wrangler.jsonc; the page's client is src/multiplayer/relay.ts). Every game
+// played in a room uses it: the room's page and each game's page talk through it.
 //
 // One Durable Object per room. Every player keeps a WebSocket open to it, and
 // it forwards small JSON game messages between the host and the guests. The
@@ -33,7 +34,8 @@ const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
 const KEY = /^[a-f0-9]{32}$/;
 // Largest message accepted, in characters; a larger one closes the sender's socket (1009).
 const MAX_MESSAGE = 131_072;
-const MAX_SEATED = 3; // guests; with the host, four players fill the board
+// Guests; with the host, the four people a room holds (MAX_PEOPLE in src/multiplayer/room.ts).
+const MAX_SEATED = 3;
 const MAX_WAITING = 6; // join requests the host has not answered yet
 const GRACE_MS = 30 * 60_000; // how long a room waits for its host
 // A dying network can leave a socket that looks open but carries nothing.

@@ -26,7 +26,7 @@ Run from the repository root (Node 22.12 or newer).
 | `npm run test:gift-exchange` | The gift-exchange counting tests. |
 | `npm run four-in-a-row:book` | Rebuilds Four in a Row's opening book. |
 | `npm run signal:dev` | The room relay locally on port 8787, for testing Play with friends against `npm run preview -- --port 4324`. |
-| `npx wrangler deploy` | Publishes the room relay (`worker/`) to Cloudflare; needed after changing `worker/chowka-signal.ts`. |
+| `npx wrangler deploy` | Publishes the room relay (`worker/`) to Cloudflare; needed after changing `worker/room-relay.ts`. |
 | `python3 src/games/wordling/tools/words.py` | Regenerates Wordling's word lists. |
 
 A one-off TypeScript script runs with `node scripts/run-ts-tool.mjs <file.ts>` (see below).

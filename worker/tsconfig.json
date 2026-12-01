@@ -8,5 +8,5 @@
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["chowka-signal.ts"]
+  "include": ["room-relay.ts"]
 }

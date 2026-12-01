@@ -4,7 +4,7 @@ Source for my personal site, <https://prajwal-prathiksh.github.io>. It is built 
 
 ## Local workflow
 
-Needs Node 22.12 or newer.
+Needs Node 22.12 or newer, and the [Typst](https://typst.app/open-source/) CLI 0.15 or newer for the companions.
 
 ```sh
 npm install        # once, or after pulling dependency updates
@@ -64,11 +64,39 @@ npm run chowka:arena -- --a=hard --b=easy     # compare two computers
 
 ## Silk Board
 
-`/silk-board/` is a Bengaluru property-trading board game on a 3D table (three.js): two to six players, people or computers, with day and night tables, a game length, the bank's building stock and the finer classic rules chosen at setup. In a Play with friends room the host's phone runs the game and sends each change to the others, who send their moves back. The rules live in `src/games/silk-board/rules.ts` (typed arrays, seeded and replayable), the table in `src/games/silk-board/scene/`.
+`/silk-board/` is a Bengaluru property-trading board game on a 3D table (three.js): two to six players, people or computers, with day and night tables, the bank's building stock and the finer classic rules chosen at setup. A game ends with the last player standing, on time, or after a set number of rounds, the richest player winning the last two. Each player's chance of winning (`src/games/silk-board/outlook.ts`, from the Hard computer's network with one calibration temperature) shows on their chip, in a strip, in trade offers and in the end-of-game summary; a setting turns it off. In a Play with friends room the host's phone runs the game and sends each change to the others, who send their moves back. The rules live in `src/games/silk-board/rules.ts` (typed arrays, seeded and replayable), the table in `src/games/silk-board/scene/`.
 
 ```sh
-npm run silk-board:smoke   # rule invariants over 300 computer games, replay, snapshots, speed
+npm run silk-board:smoke       # rule invariants over 300 computer games, replay, snapshots, speed
+npm run silk-board:calibrate   # how honest the win chances are, and the temperature that fits best
 ```
+
+## The Engines
+
+`/engines/`, The Engines, explains how each game's computer plays, one companion per game. A companion is a Typst document,
+`src/engines/<game>/main.typ`, written with the
+[epiphany](https://github.com/Prajwal-Prathiksh/epiphany) package in the arcade's style
+(`src/engines/arcade.typ`). The site builds each one twice with the `typst` CLI (0.15 or newer,
+on the PATH): as HTML for its page and as a PDF to download (`src/engines/integration.mjs`); the
+dev server rebuilds a companion when its files change. The pages include epiphany's own stylesheet
+and live-figure runtime, from the package as Typst resolves it, and restyle them in the site's
+palette (`src/engines/companion.css`). Live figures (`live` in the document,
+`src/engines/<game>/live/` on the page) run the game's own engine. Each companion's worked
+example comes from its `figures.ts`, which runs the engine: `npm run engines:figures`.
+
+epiphany is not published on Typst Universe yet. The documents import it as
+`@preview/epiphany:0.1.0`, and Typst finds that version in its local package directory, where a
+checkout of the epiphany repository is linked:
+
+- **On your machine:** clone epiphany and run its `scripts/install.sh` once. It links the checkout
+  in Typst's package directory, so every build uses the checkout as it is, and the dev server
+  rebuilds the companions when the package changes.
+- **In the deploy** (`.github/workflows/deploy.yml`): the "Link epiphany" step fetches the
+  epiphany repository at the commit named there and links it the same way. Updating the site to
+  newer epiphany code means changing that commit.
+
+Once epiphany 0.1.0 is on Typst Universe, the same import downloads the published package when no
+local link is present, and the deploy's link step can go.
 
 ## Tools
 

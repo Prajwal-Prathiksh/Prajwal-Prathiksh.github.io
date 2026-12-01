@@ -16,10 +16,12 @@ Run from the repository root (Node 22.12 or newer).
 | `npm run preview` | Serves `dist/` (only one preview per project runs at a time). |
 | `npm run screenshots [-- --only=wordling]` | After a build: every page (or one) at phone and laptop sizes, light and dark, in `scratch/screenshots/`, using the machine's Chromium (`CHROMIUM_PATH` to choose one). Look at these after any layout or visual change. |
 | `npm run icons` | Renders Pocket Arcade's app icon (`src/icons/pocket-arcade.svg`) to the home-screen and install icons in `public/icons/` (needs Chromium, as screenshots do). The browser tab's icon is `public/favicon.svg`. |
+| `npm run engines:figures` | Rebuilds the companions' worked examples (`src/engines/<game>/figures/example.json`) from the real engines. The companions themselves build with the site and need the `typst` CLI (0.15) on the PATH; they use the epiphany package (README, The Engines). |
 | `npm run chowka:smoke` | Chowka Bhara rules, computers, deals and outlook on both boards, in a few seconds. |
 | `npm run chowka:train -- --board=5` | Continues training Chowka's network (checkpoints in `.training/`). |
 | `npm run chowka:arena -- --a=hard --b=easy` | Compares two Chowka computers. |
 | `npm run silk-board:smoke` | Silk Board rules: invariants over 300 computer games, seed replay, snapshots, and actions per second. |
+| `npm run silk-board:calibrate` | Checks Silk Board's win chances against 3,600 headless games (`-- --end=rounds --games=1200` for games of so many rounds): reliability, scores and the best temperature for `outlook.ts`; `-- --json=src/engines/silk-board/figures/calibration.json` (or `calibration-rounds.json`) refreshes the companion's calibration figures. Rerun after retraining the network. |
 | `npm run silk-board:pieces` | Re-renders Silk Board's token pictures, every token in every player colour, after changing a model or `colours.ts` (needs Chromium, as screenshots do). |
 | `npm run test:gift-exchange` | The gift-exchange counting tests. |
 | `npm run four-in-a-row:book` | Rebuilds Four in a Row's opening book. |

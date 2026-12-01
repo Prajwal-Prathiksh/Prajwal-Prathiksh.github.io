@@ -48,8 +48,9 @@ export interface DecideOptions {
    * A cheap judge that shortlists options before `judge` rates them, or null to rate every
    * option with `judge`. Hard screens with Medium's evaluator (about 1 µs a position against
    * about 14 µs for the network): its network is a correction to that evaluator, so the
-   * evaluator's best few owner actions almost always include the network's best (Hard with a
-   * shortlist of five plays as well as rating every option).
+   * evaluator's best few owner actions usually include the network's best. With a shortlist of
+   * five they did in about 80% of decisions in Hard's own games, and rating every option instead
+   * changed the move in about 3%.
    */
   screen: Judge | null;
   /** Options the screen keeps for `judge` to rate. */
@@ -87,13 +88,13 @@ function scratch(s: State, k: number): State {
 }
 
 /** `p`'s chance of winning from `s`, with the option's noise. */
-function value(s: State, p: number, o: DecideOptions): number {
+export function value(s: State, p: number, o: DecideOptions): number {
   const v = o.judge(s, chances)[p];
   return o.noise ? v + o.noise * (o.random() + o.random() - 1) : v;
 }
 
 /** `p`'s value after trying `action` on a copy (scratch slot `k`), or -Infinity when the rules refuse it. */
-function tryAction(s: State, p: number, action: Action, o: DecideOptions, k = 0): number {
+export function tryAction(s: State, p: number, action: Action, o: DecideOptions, k = 0): number {
   const c = scratch(s, k);
   return act(c, p, action, o.now) ? value(c, p, o) : -Infinity;
 }
@@ -158,7 +159,7 @@ function improve(s: State, p: number, o: DecideOptions): Action | null {
  * the building, it is judged as winning that auction at the opening price with everyone else
  * passing (the best case, which the bidding then tests); -Infinity once tried this turn.
  */
-function buildValue(s: State, p: number, i: number, o: DecideOptions): number {
+export function buildValue(s: State, p: number, i: number, o: DecideOptions): number {
   const c = scratch(s, 0);
   if (!act(c, p, { type: 'build', space: i }, o.now)) return -Infinity;
   if (c.phase !== 'auction') return value(c, p, o);
@@ -209,7 +210,7 @@ function settleAuction(c: State, o: DecideOptions) {
 }
 
 /** `p`'s value if they bid `amount` and nobody bids again. */
-function winAt(s: State, p: number, amount: number, o: DecideOptions): number {
+export function winAt(s: State, p: number, amount: number, o: DecideOptions): number {
   const c = scratch(s, 2);
   if (!act(c, p, { type: 'bid', amount }, o.now)) return -Infinity;
   settleAuction(c, o);
@@ -220,7 +221,7 @@ function winAt(s: State, p: number, amount: number, o: DecideOptions): number {
  * `p`'s value if they drop out: the leader takes it at the current bid, or, with no bid yet, the
  * next bidder takes it at a discount.
  */
-function loseValue(s: State, p: number, o: DecideOptions): number {
+export function loseValue(s: State, p: number, o: DecideOptions): number {
   const c = scratch(s, 3);
   act(c, p, PASS_BID, o.now);
   if (c.phase === 'auction' && c.auctionSpace === s.auctionSpace && c.auctionLot === s.auctionLot && c.auctionLeader < 0) {
@@ -300,7 +301,7 @@ const groupOf = (i: number) => (GROUP[i] >= 0 ? GROUP_SPACES[GROUP[i]] : null);
  * Both players' values after the trade (`p` gives `give` and pays `cash`, negative to receive),
  * applied exactly by the rules (mortgage fees included); null when the rules refuse it.
  */
-function tradeValues(s: State, p: number, q: number, give: number[], take: number[], cash: number, o: DecideOptions): [number, number] | null {
+export function tradeValues(s: State, p: number, q: number, give: number[], take: number[], cash: number, o: DecideOptions): [number, number] | null {
   const c = scratch(s, 4);
   c.trade = { from: p, to: q, give: side(Math.max(0, cash), give), take: side(Math.max(0, -cash), take), round: 0 };
   if (!act(c, q, ACCEPT, o.now) || c.trade) return null;
@@ -308,12 +309,6 @@ function tradeValues(s: State, p: number, q: number, give: number[], take: numbe
   return [v[p], v[q]];
 }
 
-/**
- * The best trade for `p` to offer: for each partner, asks for the spaces that would complete or
- * advance one of `p`'s groups, giving nothing, or the partner's missing pieces of their own
- * groups, or a lone property, with the cash found by bisection that leaves the partner just over
- * the trade margin (by `p`'s judge of their view). Null when no offer gains `p` the margin.
- */
 /**
  * An offer found with the screen, kept only if `o.judge` agrees: it must gain the proposer the
  * trade margin and leave the partner at least half of it.
@@ -326,6 +321,12 @@ function confirmOffer(s: State, p: number, offer: Action | null, o: DecideOption
   return after[0] - before[p] >= o.tradeMargin && after[1] - before[offer.to] >= o.tradeMargin / 2 ? offer : null;
 }
 
+/**
+ * The best trade for `p` to offer: for each partner, asks for the spaces that would complete or
+ * advance one of `p`'s groups, giving nothing, or the partner's missing pieces of their own
+ * groups, or a lone property, with the cash found by bisection that leaves the partner just over
+ * the trade margin (by `p`'s judge of their view). Null when no offer gains `p` the margin.
+ */
 function bestOffer(s: State, p: number, o: DecideOptions): Action | null {
   const base = o.judge(s, chances);
   const baseP = base[p];

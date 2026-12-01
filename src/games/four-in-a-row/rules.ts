@@ -265,6 +265,11 @@ export class Solver {
   private values = new Uint8Array(TT_SIZE);
   /** Positions searched since the solver was created; never reset. */
   nodes = 0;
+  /**
+   * When set, solve() appends each null-window search it runs as [med, result]: the search asks
+   * whether the score is above med, and the result is a bound on that side. Off (null) in play.
+   */
+  trace: [number, number][] | null = null;
   private deadline = Infinity;
 
   /** Empties the transposition table. */
@@ -357,6 +362,7 @@ export class Solver {
       if (med <= 0 && Math.trunc(min / 2) < med) med = Math.trunc(min / 2);
       else if (med >= 0 && Math.trunc(max / 2) > med) med = Math.trunc(max / 2);
       const r = this.negamax(p, med, med + 1);
+      this.trace?.push([med, r]);
       if (r <= med) max = r;
       else min = r;
     }

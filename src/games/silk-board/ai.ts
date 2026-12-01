@@ -18,8 +18,18 @@ import { act, canBuild, canMortgage, canSell, cloneState, type Action, type Stat
 /** The computer levels offered at setup. */
 export type Level = 'easy' | 'medium' | 'hard';
 
-/** Rounds a timed game has left at clock `now`, at the headless pace; Infinity for a last-player-standing game. */
+/**
+ * Rounds a game has left: for a game of so many rounds, the rounds not yet played less the share
+ * of this round already played; for a timed game, the time left at clock `now` at the headless
+ * pace; Infinity for a last-player-standing game.
+ */
 export function roundsLeft(s: State, now: number): number {
+  if (s.rules.end.kind === 'rounds') {
+    let alive = 0;
+    let played = 0;
+    for (let p = 0; p < s.out.length; p++) if (!s.out[p]) { alive++; if (p < s.current) played++; }
+    return Math.max(0, s.rules.end.rounds - s.round - played / Math.max(1, alive));
+  }
   if (!s.endsAt) return Infinity;
   let alive = 0;
   for (let p = 0; p < s.out.length; p++) if (!s.out[p]) alive++;

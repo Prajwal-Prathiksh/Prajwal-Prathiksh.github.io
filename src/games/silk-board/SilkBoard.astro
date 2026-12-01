@@ -41,10 +41,20 @@ import '@fontsource-variable/cinzel';
         <div class="pills" role="radiogroup" aria-label="Game length">
           <label><input type="radio" name="end" value="last" checked /><span>Last one standing</span></label>
           <label><input type="radio" name="end" value="time" /><span>Timed</span></label>
+          <label><input type="radio" name="end" value="rounds" /><span>Rounds</span></label>
           <select name="minutes" id="minutes" aria-label="Minutes" hidden>
-            <option value="30">30 min</option><option value="45" selected>45 min</option><option value="60">60 min</option><option value="90">90 min</option>
+            <option value="15">15 min</option><option value="30">30 min</option><option value="45" selected>45 min</option><option value="60">60 min</option><option value="90">90 min</option><option value="custom">Custom…</option>
+          </select>
+          <select name="rounds" id="rounds" aria-label="Rounds" hidden>
+            <option value="10">10 rounds</option><option value="20" selected>20 rounds</option><option value="30">30 rounds</option><option value="50">50 rounds</option><option value="custom">Custom…</option>
           </select>
         </div>
+        <label class="length-custom" id="minutes-custom" hidden>
+          <input type="number" name="minutes-custom" inputmode="numeric" min="5" max="600" step="1" value="40" aria-label="Minutes" /><span>minutes</span>
+        </label>
+        <label class="length-custom" id="rounds-custom" hidden>
+          <input type="number" name="rounds-custom" inputmode="numeric" min="1" max="500" step="1" value="25" aria-label="Rounds" /><span>rounds</span>
+        </label>
         <p class="hint" id="end-hint"></p>
       </section>
       <section class="setup-section">
@@ -169,6 +179,10 @@ import '@fontsource-variable/cinzel';
           <div><b>Names on the board</b><small id="label-mode-name">Turn to face you as the board turns</small></div>
           <button type="button" class="switch" id="label-mode" role="switch" aria-pressed="true" aria-label="Names turn to face you"></button>
         </div>
+        <div class="set-row">
+          <div><b>Win chances</b><small>Each player's chance of winning, on their chip and in trade offers</small></div>
+          <button type="button" class="switch" id="odds-toggle" role="switch" aria-pressed="true" aria-label="Show win chances"></button>
+        </div>
         <div class="set-row" id="fs-row" hidden>
           <div><b>Full screen</b><small>Hide the browser's bars and tabs</small></div>
           <button type="button" class="switch" id="fs-toggle" role="switch" aria-pressed="false" aria-label="Full screen"></button>
@@ -192,6 +206,12 @@ import '@fontsource-variable/cinzel';
     </aside>
 
     <div class="hud glass" id="hud">
+      <div class="odds" id="odds" hidden>
+        <span class="odds-label">Win chances</span>
+        <span class="odds-bar" id="odds-bar"></span>
+        <button type="button" class="odds-q" id="odds-q" aria-expanded="false" aria-controls="odds-note" aria-label="How are win chances worked out?">?</button>
+        <p class="odds-note glass" id="odds-note" hidden>Each player's chance of winning, from the network the Hard computer plays with, as if everyone plays equally well from here. It changes after every roll, purchase, auction and trade; the small figure on a chip is the change since this turn began.</p>
+      </div>
       <ul class="players" id="players"></ul>
       <div class="turn">
         <p class="turn-label" id="prompt" aria-live="polite"></p>
@@ -272,6 +292,7 @@ import '@fontsource-variable/cinzel';
         </section>
       </div>
       <div class="tr-sum" id="trade-sum"></div>
+      <div class="odds-swing" id="trade-odds" hidden></div>
       <p class="tr-note" id="trade-note"></p>
       <div class="cf-buttons"><button type="button" class="act primary" id="trade-send">Send offer</button></div>
     </dialog>
@@ -286,6 +307,7 @@ import '@fontsource-variable/cinzel';
         <section class="of-side of-give"><p class="of-label">You give</p><div class="of-items" id="of-give"></div></section>
       </div>
       <div class="tr-sum" id="of-sum"></div>
+      <div class="odds-swing" id="of-odds" hidden></div>
       <p class="tr-note" id="of-note"></p>
       <div class="of-buttons">
         <button type="button" class="act" id="of-decline">Decline</button>
@@ -300,7 +322,7 @@ import '@fontsource-variable/cinzel';
         <button type="button" class="icon-btn" id="sm-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       </header>
       <div class="seg sm-tabs" role="tablist" aria-label="Game summary">
-        <button type="button" role="tab" data-sm="standings">Standings</button><button type="button" role="tab" data-sm="worth">Net worth</button><button type="button" role="tab" data-sm="awards">Awards</button><button type="button" role="tab" data-sm="numbers">Numbers</button>
+        <button type="button" role="tab" data-sm="standings">Standings</button><button type="button" role="tab" data-sm="worth">Net worth</button><button type="button" role="tab" data-sm="chances">Chances</button><button type="button" role="tab" data-sm="awards">Awards</button><button type="button" role="tab" data-sm="numbers">Numbers</button>
       </div>
       <div class="sm-body" id="sm-body"></div>
       <div class="sm-buttons" id="sm-buttons"></div>
@@ -334,6 +356,7 @@ import '@fontsource-variable/cinzel';
   } from './rules';
   import { makeComputers, randomAction, type Level } from './ai';
   import { unpackNet, type NetModel } from './net';
+  import { winChances } from './outlook';
   import type { Policy } from './match';
   import { recordResult } from '../../shared/scores';
   import { iconUrl, shade } from './scene/board-face';
@@ -588,6 +611,105 @@ import '@fontsource-variable/cinzel';
   try { const saved = localStorage.getItem(levelKey); if (saved === 'easy' || saved === 'medium' || saved === 'hard') level = saved; } catch { /* default */ }
   let netLoad: Promise<NetModel | null> | null = null;
   const loadNet = () => (netLoad ??= import('./data/net.json').then((m) => unpackNet(m.default)).catch(() => null));
+
+  // ---- Win chances ----
+  // Each player's chance of winning (outlook.ts), from the network the Hard computer plays with.
+  // They show on the chips and in a strip split by player colour, in trade offers as what
+  // accepting would do, and in the summary as a chart over the game. A setting turns them off.
+
+  const oddsKey = 'silk-board:odds';
+  let oddsOn = true;
+  try { if (localStorage.getItem(oddsKey) === 'off') oddsOn = false; } catch { /* on by default */ }
+  /** The network the chances come from: fetched when a game first shows them (Hard loads the same file). */
+  let oddsNet: NetModel | null = null;
+  let oddsLoading = false;
+  /** Every player's chance now; null while the chances are off or the network is not loaded yet. */
+  let odds: Float64Array | null = null;
+  /** The chances when the current turn began: each chip shows the change since then. */
+  let turnOdds: number[] | null = null;
+  /** The chances after `k` turns at index `k`, the indexing of `state.stats.worth`, for the summary chart. */
+  let oddsHistory: number[][] = [];
+  let oddsGame = -1;
+  let oddsTurn = '';
+
+  /** A chance as the chips print it: whole percent, with the ends shown as "<1%" and ">99%". */
+  const percent = (c: number) => (c < 0.005 ? '<1%' : c > 0.995 ? '>99%' : `${Math.round(c * 100)}%`);
+  /** The player with the highest chance. */
+  const leader = (c: ArrayLike<number>) => { let best = 0; for (let p = 1; p < c.length; p++) if (c[p] > c[best]) best = p; return best; };
+
+  /** Works the chances out for the position on the table, and records them once per turn. */
+  function updateOdds() {
+    if (!oddsOn || !state) { odds = null; return; }
+    if (!oddsNet) {
+      if (!oddsLoading) {
+        oddsLoading = true;
+        loadNet().then((m) => { oddsNet = m; oddsLoading = false; if (m && state) render(); });
+      }
+      odds = null;
+      return;
+    }
+    if (oddsGame !== gameId) { oddsGame = gameId; oddsHistory = []; turnOdds = null; oddsTurn = ''; }
+    odds = winChances(oddsNet, state, Date.now());
+    const now = Array.from(odds);
+    const turns = state.stats?.turns ?? 0;
+    const key = `${turns}:${state.current}`;
+    if (key !== oddsTurn) { oddsTurn = key; turnOdds = now; }
+    if (state.stats) {
+      // A finished game's last sample is the result itself, where net worth takes its last one too.
+      const k = state.phase === 'over' ? state.stats.worth[0].length - 1 : turns;
+      if (state.phase === 'over' || oddsHistory[k] === undefined) oddsHistory[k] = now;
+    }
+  }
+
+  /** The strip: one bar split by player colour, the favourite first. */
+  function drawOdds() {
+    const el = $('odds');
+    el.hidden = !odds || state.phase === 'over';
+    if (el.hidden) return;
+    const order = state.names.map((_, p) => p).filter((p) => !state.out[p]).sort((a, b) => odds![b] - odds![a]);
+    setHTML($('odds-bar'), order.map((p) => `<i style="flex-basis:${(odds![p] * 100).toFixed(2)}%;background:${ink(p)}" title="${escapeHtml(state.names[p])}: ${percent(odds![p])}"></i>`).join(''));
+  }
+
+  /**
+   * What a trade would do to everyone's chances, into `el`: each player's chance now (a tick) and
+   * after the trade (the bar), and a line on the chance of `me`: the player answering an offer, or
+   * with `proposing`, the player making one. `after` plays the trade on a copy of the game and
+   * returns it, or null when it does not go through.
+   */
+  function showSwing(el: HTMLElement, me: number, after: () => State | null, proposing = false) {
+    const done = oddsOn && oddsNet && state.phase !== 'over' ? after() : null;
+    el.hidden = !done;
+    if (!done) return;
+    const now = winChances(oddsNet!, state, Date.now());
+    const then = winChances(oddsNet!, done, Date.now());
+    const rows = state.names.map((name, p) => p).filter((p) => !state.out[p]).map((p) => {
+      const a = Math.round(now[p] * 100), b = Math.round(then[p] * 100), d = b - a;
+      return `<div class="sw-row" style="--c:${ink(p)}"><span class="sw-name">${escapeHtml(p === me ? 'You' : state.names[p])}</span>
+        <span class="sw-track"><i style="width:${(then[p] * 100).toFixed(1)}%"></i><b style="left:${(now[p] * 100).toFixed(1)}%"></b></span>
+        <span class="sw-num">${a}% → ${b}%${d ? ` <em class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : '−'}${Math.abs(d)}</em>` : ''}</span></div>`;
+    }).join('');
+    // The same rounding as the rows, so the line and the row agree.
+    const d = Math.round(then[me] * 100) - Math.round(now[me] * 100);
+    const lead = proposing ? 'If they accept, your' : 'Accepting, your';
+    const line = d > 0 ? `${lead} chance of winning goes up by ${d} point${d === 1 ? '' : 's'}.`
+      : d < 0 ? `${lead} chance of winning goes down by ${-d} point${d === -1 ? '' : 's'}.` : `${lead} chance of winning stays about where it is.`;
+    el.innerHTML = `<p class="sw-head">Win chances if accepted <small>bar: after · tick: now</small></p>${rows}<p class="sw-line">${line}</p>`;
+  }
+
+  function showOddsToggle() { $('odds-toggle').setAttribute('aria-pressed', String(oddsOn)); }
+  $('odds-toggle').addEventListener('click', () => {
+    oddsOn = !oddsOn;
+    try { localStorage.setItem(oddsKey, oddsOn ? 'on' : 'off'); } catch { /* the choice lasts for this visit */ }
+    showOddsToggle();
+    if (state) render();
+  });
+  showOddsToggle();
+  $('odds-q').addEventListener('click', () => {
+    const note = $('odds-note');
+    note.hidden = !note.hidden;
+    $('odds-q').setAttribute('aria-expanded', String(!note.hidden));
+  });
+
   if (level === 'hard') setTimeout(loadNet, 1500);
 
   // ---- Setup: a glass panel on the table; the chosen tokens wait on Majestic in 3D ----
@@ -659,6 +781,7 @@ import '@fontsource-variable/cinzel';
   const HINTS: Record<string, string> = {
     last: 'Play until everyone else is bankrupt.',
     time: 'When time runs out, the richest player wins: cash plus what their property and buildings would fetch.',
+    rounds: 'A round is over when everyone still in has had a turn. After the last round, the richest player wins: cash plus what their property and buildings would fetch.',
     none: 'A free rest, nothing more.',
     pot: 'Taxes, fines and repair bills pile up in the park, and whoever lands there takes the lot.',
     bonus: `Landing in the park pays ${money(100)}.`,
@@ -689,6 +812,23 @@ import '@fontsource-variable/cinzel';
     $('adv-summary').textContent = changed ? `${changed} change${changed > 1 ? 's' : ''} from classic` : 'Classic';
     $('bank-custom').hidden = f.get('bank') !== 'custom';
     $('minutes').hidden = f.get('end') !== 'time';
+    $('rounds').hidden = f.get('end') !== 'rounds';
+    $('minutes-custom').hidden = f.get('end') !== 'time' || f.get('minutes') !== 'custom';
+    $('rounds-custom').hidden = f.get('end') !== 'rounds' || f.get('rounds') !== 'custom';
+  }
+
+  /**
+   * How the game chosen in setup ends. A custom length is a whole number clamped to its input's
+   * range (5 to 600 minutes, 1 to 500 rounds); an empty or invalid entry takes the input's minimum.
+   */
+  function endRule(f: FormData): Rules['end'] {
+    const length = (preset: string, custom: string, min: number, max: number) => {
+      const v = f.get(preset) === 'custom' ? Math.floor(Number(f.get(custom))) : Number(f.get(preset));
+      return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : min;
+    };
+    if (f.get('end') === 'time') return { kind: 'time', minutes: length('minutes', 'minutes-custom', 5, 600) };
+    if (f.get('end') === 'rounds') return { kind: 'rounds', rounds: length('rounds', 'rounds-custom', 1, 500) };
+    return { kind: 'last' };
   }
 
   /** The bank chosen in setup: classic, unlimited (null) or the custom counts, clamped to what the board can hold. */
@@ -796,7 +936,7 @@ import '@fontsource-variable/cinzel';
     if (canFullscreen && matchMedia('(pointer: coarse)').matches) setFullscreen(true);
     const f = new FormData($<HTMLFormElement>('setup'));
     const rules: Rules = {
-      end: f.get('end') === 'time' ? { kind: 'time', minutes: Number(f.get('minutes')) } : { kind: 'last' },
+      end: endRule(f),
       park: f.get('park') as Rules['park'],
       bank: bankRule(f),
       shortage: f.get('shortage') as Rules['shortage'],
@@ -1029,12 +1169,22 @@ import '@fontsource-variable/cinzel';
    * marked. A change in anyone's cash rises from their chip as a gain or a loss.
    */
   function drawPlayers() {
+    const showOdds = !!odds && state.phase !== 'over';
+    const lead = showOdds ? leader(odds!) : -1;
     setHTML($('players'), state.names.map((name, p) => {
       const tags = [state.jail[p] >= 0 ? 'At Silk Board' : '', computer[p] ? 'Computer' : ''].filter(Boolean).join(' · ');
       const cash = state.out[p] ? 'Out' : money(state.cash[p]);
-      return `<li><button type="button" class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}" data-player="${p}" style="--ring:${ink(p)}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}: ${cash}, see their card">
-        <img src="${playerImg(p)}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${cash}</span><span class="cash-s">${state.out[p] ? 'Out' : shortMoney(state.cash[p])}</span></button></li>`;
+      const chance = showOdds && !state.out[p] ? odds![p] : null;
+      const moved = chance !== null && turnOdds ? Math.round((chance - turnOdds[p]) * 100) : 0;
+      const oddsHtml = chance === null ? ''
+        : `<span class="odds-pct">${percent(chance)}${moved ? `<small class="odds-d ${moved > 0 ? 'up' : 'down'}">${moved > 0 ? '▲' : '▼'}${Math.abs(moved)}</small>` : ''}</span>`
+          + `<span class="odds-line"><i style="width:${(chance * 100).toFixed(1)}%"></i></span>`
+          + (p === lead ? '<svg class="odds-crown" viewBox="0 0 16 11" aria-hidden="true"><path d="M1 10h14L13.5 3l-3.5 3.2L8 1 6 6.2 2.5 3z" /></svg>' : '');
+      const said = chance === null ? '' : `, ${percent(chance)} to win${p === lead ? ', the favourite' : ''}`;
+      return `<li><button type="button" class="pchip${p === state.current && state.phase !== 'over' ? ' now' : ''}${state.out[p] ? ' out' : ''}${chance !== null ? ' with-odds' : ''}" data-player="${p}" style="--ring:${ink(p)}" title="${escapeHtml(name)}${tags ? ` · ${tags}` : ''}: ${cash}${said}, see their card">
+        <img src="${playerImg(p)}" alt="" /><span class="pname">${escapeHtml(name)}</span><span class="cash">${cash}</span><span class="cash-s">${state.out[p] ? 'Out' : shortMoney(state.cash[p])}</span>${oddsHtml}</button></li>`;
     }).join(''));
+    drawOdds();
     const cash = Array.from(state.cash);
     if (shownCash.game === gameId && shownCash.cash.length === cash.length) {
       cash.forEach((c, p) => { if (c !== shownCash.cash[p] && !state.out[p]) cashDelta(p, c - shownCash.cash[p]); });
@@ -1077,9 +1227,13 @@ import '@fontsource-variable/cinzel';
   /** A phone on its side: the bar is a panel down the right (the same query as the page's styles). */
   const sideQuery = matchMedia('(orientation: landscape) and (max-height: 500px)');
   function placeRail() {
-    const players = $('players');
+    const players = $('players'), strip = $('odds');
     const home = railQuery.matches ? $('rail') : $('hud');
     if (players.parentElement !== home) home.prepend(players);
+    // The win-chances strip sits above the chips in the bottom bar and the side panel, and under
+    // them on the rail at the top of an upright phone.
+    if (railQuery.matches) { if (players.nextElementSibling !== strip) players.after(strip); }
+    else if (players.previousElementSibling !== strip) players.before(strip);
     fitInsets();
   }
   /**
@@ -1339,6 +1493,7 @@ import '@fontsource-variable/cinzel';
   }
 
   function render() {
+    updateOdds();
     drawBank();
     drawPlayers();
     drawHud();
@@ -1727,15 +1882,23 @@ import '@fontsource-variable/cinzel';
     }
   });
 
-  // ---- The clock of a timed game ----
+  // ---- The clock of a timed game, and the round of a game of so many rounds ----
 
   let bootMs = 0;
   setInterval(() => {
     const el = $('clock');
-    if (!state || !state.endsAt || state.phase === 'over' || $('game').hidden) { el.hidden = true; return; }
-    const left = Math.max(0, state.endsAt - Date.now());
+    const end = state?.rules.end;
+    if (!state || !end || end.kind === 'last' || state.phase === 'over' || $('game').hidden) { el.hidden = true; return; }
     el.hidden = false;
+    if (end.kind === 'rounds') {
+      const left = end.rounds - state.round;
+      el.textContent = left <= 1 ? 'Last round' : sideQuery.matches ? `Round ${state.round + 1}/${end.rounds}` : `Round ${state.round + 1} of ${end.rounds}`;
+      el.title = `${left} round${left === 1 ? '' : 's'} left, this one included`;
+      return;
+    }
+    const left = Math.max(0, state.endsAt - Date.now());
     el.textContent = left ? `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}` : 'Last turn';
+    el.title = 'Time left';
   }, 500);
 
   // ---- Performance panel: frame rate, a frame-time graph and what the table costs ----
@@ -2047,6 +2210,13 @@ import '@fontsource-variable/cinzel';
       : give.cash > state.cash[p] ? `You only have ${money(state.cash[p])}.` : take.cash > state.cash[q] ? `${state.names[q]} only has ${money(state.cash[q])}.`
       : fees ? `Not enough cash for the mortgage interest: ${fees}.` : 'That offer does not work.';
     $<HTMLButtonElement>('trade-send').disabled = !ok;
+    // What the trade does to everyone's chances if the other side accepts it.
+    showSwing($('trade-odds'), p, () => {
+      if (!ok || empty) return null;
+      const c = cloneState(state), now = Date.now();
+      if (!act(c, p, countering ? { type: 'counter', give, take } : { type: 'propose', to: q, give, take }, now) || !c.trade) return null;
+      return act(c, c.trade.to, { type: 'accept' }, now) ? c : null;
+    }, true);
     return { q, give, take, ok };
   }
 
@@ -2214,6 +2384,7 @@ import '@fontsource-variable/cinzel';
     const yourFee = mortgageFee(t.give.spaces, state.mortgaged);
     $('of-note').textContent = `By list price, mortgaged places at half.${yourFee ? ` You would pay the bank ${money(yourFee)} interest on the mortgages you take over.` : ''}${t.round >= MAX_COUNTERS ? ' No more counter-offers: accept or decline.' : ''}`;
     $<HTMLButtonElement>('of-counter').disabled = t.round >= MAX_COUNTERS;
+    showSwing($('of-odds'), me, () => { const c = cloneState(state); return act(c, me, { type: 'accept' }, Date.now()) ? c : null; });
   }
 
   /** Opens the popup for the offer waiting on this phone's player, answer buttons asleep for a moment. */
@@ -2280,7 +2451,7 @@ import '@fontsource-variable/cinzel';
   // from the statistics the rules keep (`state.stats`). It opens when the game ends, and earlier
   // for this phone's player if they go bankrupt while the others play on.
 
-  type SummaryTab = 'standings' | 'worth' | 'awards' | 'numbers';
+  type SummaryTab = 'standings' | 'worth' | 'chances' | 'awards' | 'numbers';
   /** Summaries already shown this game: 'over', or 'out:<seat>' for a player who went bankrupt. */
   const summaryShown = new Set<string>();
   let summaryTab: SummaryTab = 'standings';
@@ -2372,6 +2543,53 @@ import '@fontsource-variable/cinzel';
       <p class="sm-caption">Net worth after every turn: cash, property at list price (half if mortgaged) and buildings at half their cost. The richest anyone got was ${escapeHtml(state.names[peak.p])}, with ${money(peak.v)} on turn ${turnAt(peak.k)}.</p>`;
   }
 
+  /** Whether this game recorded its win chances: the summary's chart needs at least two turns of them. */
+  const hasChances = () => oddsGame === gameId && oddsHistory.filter(Boolean).length >= 2;
+
+  /**
+   * Everyone's chance of winning over the game as lines in their colours, the turns where a chance
+   * moved most marked with the turn and the change.
+   */
+  function drawChances(): string {
+    const len = oddsHistory.length, n = state.out.length;
+    const W = Math.round(Math.max(320, Math.min(680, $('sm-body').clientWidth || 640)));
+    const narrow = W < 480;
+    const room = ($('sm-body').clientHeight || 400) - 56;
+    const H = Math.round(Math.max(150, Math.min(narrow ? 240 : 300, room))), L = narrow ? 40 : 48, R = narrow ? 78 : 104, T = 14, B = 30;
+    const x = (k: number) => L + (len > 1 ? k / (len - 1) : 0) * (W - L - R);
+    const y = (v: number) => T + (1 - v) * (H - T - B);
+    let grid = '';
+    for (const v of [0, 0.5, 1]) grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="sm-grid" /><text x="${L - 8}" y="${y(v) + 4}" class="sm-axis" text-anchor="end">${v * 100}%</text>`;
+    const turns = [0, Math.round((len - 1) / 2), len - 1].filter((v, k, a) => a.indexOf(v) === k);
+    grid += turns.map((k, i) => `<text x="${x(k)}" y="${H - 8}" class="sm-axis" text-anchor="${i === 0 ? 'start' : i === turns.length - 1 ? 'end' : 'middle'}">${k ? `Turn ${k}` : 'Start'}</text>`).join('');
+    let lines = '';
+    // The largest moves from one recorded turn to the next, at most two, for the markers.
+    const swings: { k: number; p: number; d: number }[] = [];
+    for (let p = 0; p < n; p++) {
+      const pts: string[] = [];
+      let prev: number | null = null;
+      for (let k = 0; k < len; k++) {
+        const h = oddsHistory[k];
+        if (!h) continue;
+        pts.push(`${x(k).toFixed(1)},${y(h[p]).toFixed(1)}`);
+        if (prev !== null && k < len - 1) swings.push({ k, p, d: h[p] - prev });
+        prev = h[p];
+      }
+      lines += `<polyline points="${pts.join(' ')}" fill="none" stroke="${ink(p)}" stroke-width="${p === state.winner ? 3.2 : 2.2}" stroke-linejoin="round" stroke-linecap="round" />`;
+    }
+    const marks = swings.sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).filter((s, i, a) => a.findIndex((t) => Math.abs(t.k - s.k) < Math.max(2, len / 10)) === i).slice(0, 2)
+      .map((s) => {
+        const cy = y(oddsHistory[s.k][s.p]);
+        return `<circle cx="${x(s.k)}" cy="${cy}" r="5" fill="none" stroke="${ink(s.p)}" stroke-width="2" /><text x="${x(s.k)}" y="${cy + (cy < H / 2 ? 18 : -10)}" class="sm-axis" text-anchor="middle">Turn ${s.k}: ${s.d > 0 ? '+' : '−'}${Math.round(Math.abs(s.d) * 100)}</text>`;
+      }).join('');
+    const ends = state.names.map((name, p) => ({ p, y: y(oddsHistory[len - 1]?.[p] ?? 0), label: name })).sort((a, b) => a.y - b.y);
+    for (let k = 1; k < ends.length; k++) ends[k].y = Math.max(ends[k].y, ends[k - 1].y + 15);
+    const cut = narrow ? 9 : 12;
+    const labels = ends.map((e) => `<text x="${W - R + 8}" y="${e.y + 4}" class="sm-end" fill="${ink(e.p)}">${escapeHtml(e.label.length > cut ? `${e.label.slice(0, cut - 1)}…` : e.label)}</text>`).join('');
+    return `<svg class="sm-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Win chances over the game">${grid}${lines}${marks}${labels}</svg>
+      <p class="sm-caption">Each player's chance of winning at the start of every turn, from the network the Hard computer plays with. The circles mark the biggest swings from one turn to the next.</p>`;
+  }
+
   /** Fun awards from the statistics: who led each one, and the busiest and most lucrative squares. */
   function drawAwards(): string {
     const st = state.stats!;
@@ -2426,13 +2644,13 @@ import '@fontsource-variable/cinzel';
 
   function drawSummaryBody() {
     const has = !!state.stats;
-    if (!has) summaryTab = 'standings';
+    if (!has || (summaryTab === 'chances' && !hasChances())) summaryTab = 'standings';
     document.querySelectorAll<HTMLButtonElement>('#summary [data-sm]').forEach((b) => {
-      b.hidden = !has && b.dataset.sm !== 'standings';
+      b.hidden = (!has && b.dataset.sm !== 'standings') || (b.dataset.sm === 'chances' && !hasChances());
       b.setAttribute('aria-pressed', String(b.dataset.sm === summaryTab));
       b.setAttribute('aria-selected', String(b.dataset.sm === summaryTab));
     });
-    $('sm-body').innerHTML = summaryTab === 'worth' ? drawWorth() : summaryTab === 'awards' ? drawAwards() : summaryTab === 'numbers' ? drawNumbers() : drawStandings();
+    $('sm-body').innerHTML = summaryTab === 'worth' ? drawWorth() : summaryTab === 'chances' ? drawChances() : summaryTab === 'awards' ? drawAwards() : summaryTab === 'numbers' ? drawNumbers() : drawStandings();
     $('sm-body').scrollTop = 0;
   }
 
@@ -2443,16 +2661,18 @@ import '@fontsource-variable/cinzel';
     const order = standings();
     const p = over ? state.winner : Number(kind.slice(4));
     const turns = state.stats?.turns;
-    const timed = over && state.out.filter((o) => !o).length > 1;
+    // A game stopped with several players still in ended on time or after its last round.
+    const stopped = over && state.out.filter((o) => !o).length > 1;
+    const byRounds = state.rules.end.kind === 'rounds';
     const img = $<HTMLImageElement>('sm-token');
     img.src = playerImg(p);
     img.style.setProperty('--ring', ink(p));
     $('summary').classList.toggle('lost', !over);
-    $('sm-kicker').textContent = over ? `${timed ? "Time's up" : 'Last one standing'}${turns ? ` · ${turns} turns` : ''}` : 'Bankrupt';
+    $('sm-kicker').textContent = over ? `${stopped ? (byRounds ? 'Last round played' : "Time's up") : 'Last one standing'}${turns ? ` · ${turns} turns` : ''}` : 'Bankrupt';
     $('sm-title').textContent = over ? (isYou(p) ? 'You win!' : `${state.names[p]} wins`)
       : `${isYou(p) ? 'You are' : `${state.names[p]} is`} out, in ${ordinal(order.indexOf(p) + 1)} place`;
     $('sm-sub').textContent = over
-      ? (timed ? `Richest when the clock ran out, with ${money(netWorth(state, p))}.` : `The last one left on the streets of Bengaluru, with ${money(netWorth(state, p))}.`)
+      ? (stopped ? `Richest ${byRounds ? `after ${state.round} rounds` : 'when the clock ran out'}, with ${money(netWorth(state, p))}.` : `The last one left on the streets of Bengaluru, with ${money(netWorth(state, p))}.`)
       : 'The others play on: watch how it ends, or start again.';
     drawSummaryBody();
     const canRestart = !room || hosting;
@@ -2834,6 +3054,9 @@ import '@fontsource-variable/cinzel';
   .pills label span { display: block; padding: 7px 13px; border-radius: 999px; background: var(--chip); border: 1px solid var(--glass-edge); font-size: 13px; font-weight: 700; color: var(--ink-soft); cursor: pointer; transition: background .2s, transform .3s cubic-bezier(.2, 1.6, .4, 1); }
   .pills label:has(input:checked) span { background: var(--chip-on); color: var(--ink); box-shadow: 0 0 0 2px var(--marigold); }
   .pills label:active span { transform: scale(.95); }
+  .length-custom { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+  .length-custom[hidden] { display: none; }
+  .length-custom input { width: 96px; height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 800; text-align: center; }
   .pills select { padding: 6px 10px; border: 1px solid var(--glass-edge); border-radius: 999px; background: var(--chip-on); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; }
   .hint { margin: 8px 2px 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-soft); font-weight: 500; }
   .game .start {
@@ -2928,7 +3151,7 @@ import '@fontsource-variable/cinzel';
   .bank-custom label { display: grid; grid-template-columns: 64px 40px 1fr 40px; gap: 6px; align-items: center; font-size: 13px; font-weight: 700; color: var(--ink-soft); }
   .bank-custom input { height: 40px; min-width: 0; padding: 0 12px; border-radius: 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 800; text-align: center; }
   .bank-custom .step { height: 40px; }
-  .clock { font-weight: 800; font-size: 13px; color: var(--terra-deep); font-variant-numeric: tabular-nums; }
+  .clock { font-weight: 800; font-size: 13px; color: var(--terra-deep); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tools { display: flex; gap: 8px; justify-content: flex-end; }
   .pill { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), filter .2s; }
   @media (hover: hover) { .pill:hover { filter: brightness(1.04); transform: translateY(-1px); } }
@@ -3015,6 +3238,39 @@ import '@fontsource-variable/cinzel';
   .players :global(.pchip .cash-s) { display: none; }
   .players :global(.pchip.now) { background: var(--chip-on); box-shadow: 0 0 0 2px var(--marigold), 0 4px 14px -4px rgb(240 164 34 / .7); transform: translateY(-2px); }
   .players :global(.pchip.out) { opacity: .4; }
+
+  /* Win chances: a strip split by player colour, and on each chip the chance, its change this turn,
+     a thin bar in the player's colour and a crown for the favourite. */
+  .odds { position: relative; display: flex; flex: 1 1 100%; align-items: center; gap: 8px; min-width: 0; }
+  .odds[hidden] { display: none; }
+  .odds-label { font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); white-space: nowrap; }
+  .odds-bar { flex: 1; display: flex; gap: 2px; height: 8px; min-width: 60px; border-radius: 999px; overflow: hidden; background: var(--chip); }
+  .odds-bar :global(i) { display: block; flex-shrink: 0; height: 100%; transition: flex-basis .6s cubic-bezier(.2, .8, .3, 1); }
+  .odds-q { flex: none; width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--glass-edge); background: var(--chip); color: var(--ink); font: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
+  .odds-note { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 10px); width: min(320px, calc(100vw - 32px)); margin: 0; padding: 12px 14px; border-radius: 16px; font-size: 12.5px; line-height: 1.45; font-weight: 600; color: var(--ink); }
+  .odds-note[hidden] { display: none; }
+  .players :global(.pchip.with-odds) { position: relative; padding-bottom: 6px; }
+  .players :global(.odds-pct) { display: inline-flex; align-items: baseline; gap: 3px; margin-left: 2px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .players :global(.odds-d) { font-size: 9.5px; font-weight: 800; }
+  .players :global(.odds-d.up), .odds-swing :global(.up) { color: light-dark(#1e7b4f, #4cc38a); }
+  .players :global(.odds-d.down), .odds-swing :global(.down) { color: light-dark(#b8492f, #ff8a62); }
+  .players :global(.odds-line) { position: absolute; left: 38px; right: 10px; bottom: 2px; height: 2.5px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--ink) 12%, transparent); }
+  .players :global(.odds-line i) { display: block; height: 100%; background: var(--ring); transition: width .6s cubic-bezier(.2, .8, .3, 1); }
+  .players :global(.odds-crown) { position: absolute; top: -5px; left: 9px; width: 15px; height: 11px; fill: var(--marigold); stroke: color-mix(in srgb, #000 35%, var(--marigold)); stroke-width: .8; }
+
+  /* A trade's effect on everyone's chances, in the offer popup and the trade sheet. */
+  .odds-swing { margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--chip); }
+  .odds-swing[hidden] { display: none; }
+  .odds-swing :global(.sw-head) { margin: 0 0 6px; font-size: 12px; font-weight: 800; }
+  .odds-swing :global(.sw-head small) { margin-left: 6px; font-weight: 600; color: var(--ink-soft); }
+  .odds-swing :global(.sw-row) { display: grid; grid-template-columns: minmax(0, 7.5rem) 1fr auto; align-items: center; gap: 8px; margin: 5px 0; font-size: 12px; font-weight: 700; }
+  .odds-swing :global(.sw-name) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .odds-swing :global(.sw-track) { position: relative; height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  .odds-swing :global(.sw-track i) { position: absolute; left: 0; top: 0; height: 100%; border-radius: 999px; background: var(--c); }
+  .odds-swing :global(.sw-track b) { position: absolute; top: -3px; width: 2px; height: 15px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+  .odds-swing :global(.sw-num) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .odds-swing :global(.sw-num em) { font-style: normal; }
+  .odds-swing :global(.sw-line) { margin: 8px 0 0; font-size: 12px; color: var(--ink-soft); }
   /* A change in someone's cash, briefly over their total on the chip. */
   .game :global(.cash-delta) { position: absolute; z-index: 9; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; line-height: 1.4; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; color: #fff; pointer-events: none; transform: translate(-50%, -50%); box-shadow: 0 3px 10px -3px rgb(0 0 0 / .45); }
   .game :global(.cash-delta.gain) { background: #2f9e5c; }
@@ -3030,6 +3286,12 @@ import '@fontsource-variable/cinzel';
   .rail .players :global(.pchip .cash-s) { display: block; font-size: 11.5px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
   .rail .players :global(.pchip.now) { background: var(--chip-on); transform: none; }
   .rail .players :global(.pchip.out .cash-s) { color: var(--ink-soft); }
+  .rail .players :global(.odds-pct) { margin: 0; font-size: 12.5px; }
+  .rail .players :global(.odds-line) { left: 10px; right: 10px; bottom: 1px; }
+  .rail .players :global(.odds-crown) { left: calc(50% - 22px); top: -3px; }
+  .rail .odds { margin: 5px 6px 2px; }
+  .rail .odds-label { display: none; }
+  .rail .odds-note { top: calc(100% + 10px); bottom: auto; }
   @media (max-width: 700px) and (orientation: portrait) {
     .game:not(.setting-up) .rail:has(.players :global(li)) { display: block; }
   }
@@ -3491,6 +3753,10 @@ import '@fontsource-variable/cinzel';
     .players :global(.pchip .pname), .players:has(:global(li:nth-child(5))) :global(.pchip:not(.now) .pname) { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; line-height: 1.2; }
     .players :global(.pchip .cash) { font-size: 11.5px; line-height: 1.2; }
     .players :global(.pchip.now) { transform: none; }
+    .players :global(.pchip.with-odds) { grid-template-columns: 28px minmax(0, 1fr) auto; }
+    .players :global(.odds-pct) { grid-column: 3; grid-row: 1 / span 2; align-self: center; flex-direction: column; align-items: flex-end; gap: 0; font-size: 12px; line-height: 1.1; }
+    .players :global(.odds-line) { left: 34px; right: 8px; bottom: 1px; }
+    .odds-label { display: none; }
     .turn { flex: none; min-width: 0; }
     .turn-label { font-size: 14px; }
     .turn-sub { min-height: 0; }

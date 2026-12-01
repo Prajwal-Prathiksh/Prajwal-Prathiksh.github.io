@@ -1,0 +1,996 @@
+/* Pocket Arcade's look for its companions. The pages host epiphany's documents
+   (src/engines/arcade.typ builds them with `standalone: false`) and include the package's own
+   stylesheet first; this file then sets them in the type of their PDFs, which is Typst's own
+   (Libertinus Serif, DejaVu Sans Mono for code, New Computer Modern for mathematics), so a report
+   reads apart from the site around it, in the site's palette in light and dark. It also styles the companions index and the pieces
+   the live figures draw (src/engines/<slug>/live/*.ts). */
+
+@import '@fontsource/libertinus-serif/400.css';
+@import '@fontsource/libertinus-serif/400-italic.css';
+@import '@fontsource/libertinus-serif/700.css';
+@import '@fontsource/libertinus-serif/700-italic.css';
+@import '@fontsource/dejavu-mono/400.css';
+@import '@fontsource/dejavu-mono/700.css';
+
+@font-face {
+  font-family: 'New Computer Modern Math';
+  src: url('/fonts/NewCMMath-Regular.woff2') format('woff2');
+  font-display: swap;
+}
+
+/* epiphany's custom properties, set from the site's palette; `.companion` raises these above the
+   package's defaults on `.ep-doc`. */
+.companion .ep-doc {
+  --ep-accent: var(--terra);
+  --ep-muted: var(--muted);
+  --ep-focus: light-dark(#fbeccc, #3a3016);
+  --ep-focus-rule: var(--marigold);
+  --ep-definition: light-dark(var(--fg), #b9c6dc);
+  --ep-result: var(--emerald);
+  --ep-invariant: var(--marigold);
+  --ep-ink: var(--fg);
+  --ep-line: var(--line);
+  --ep-panel: var(--surface);
+  --ep-code-bg: light-dark(#fbf7ef, #18202b);
+  --ep-page: var(--bg);
+  --ep-font-body: 'Libertinus Serif';
+  /* DejaVu Sans Mono, as the web-font package names it. */
+  --ep-font-mono: 'DejaVu Mono', 'DejaVu Sans Mono';
+}
+
+/* The download is the site's main action, in its accent (marigold in dark mode). */
+.companion .ep-doc .ep-pdf {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* ---- The companions index ---- */
+.companion .engines-index {
+  max-width: none;
+}
+
+.engines-index .ep-head {
+  max-width: var(--ep-measure);
+}
+
+.engines-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  gap: 1rem;
+  margin: 2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.companion .engines-tile {
+  display: grid;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--fg);
+  text-decoration: none;
+  transition: translate 0.45s cubic-bezier(0.2, 1.5, 0.4, 1), border-color 0.2s;
+}
+
+.companion .engines-tile:hover {
+  translate: 0 -4px;
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  text-decoration: none;
+}
+
+.engines-tile-art {
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+}
+
+.engines-tile-text {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1rem 1.1rem 1.2rem;
+}
+
+.engines-tile-text strong {
+  font-size: 1.2rem;
+  line-height: 1.25;
+}
+
+.engines-tile-text span {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.engines-tile-text .engines-step {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+/* The reading order, simplest game first: an arrow over the shelf, a numbered badge on each
+   tile, and a meter that fills one more segment per tile. `--level` runs 0 (simplest) to 1
+   (hardest) and mixes the colour from emerald through marigold to terracotta. */
+.engines-index {
+  --easy: var(--emerald);
+  --hard: var(--terra);
+}
+
+.engines-scale {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.6rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.engines-scale span:first-child { color: var(--easy); }
+.engines-scale span:last-child { color: var(--hard); }
+
+.engines-scale i {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--easy), var(--marigold), var(--hard));
+}
+
+.engines-scale i::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  top: 50%;
+  border: 7px solid transparent;
+  border-left: 11px solid var(--hard);
+  border-right: 0;
+  translate: 0 -50%;
+}
+
+.engines-tile-art {
+  position: relative;
+}
+
+.engines-badge {
+  position: absolute;
+  left: 0.8rem;
+  top: 0.8rem;
+  display: grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--easy) calc((1 - var(--level)) * 100%), var(--hard));
+  color: #fff;
+  font-size: 1.1rem;
+  box-shadow: 0 6px 16px -6px rgb(0 0 0 / 0.5);
+}
+
+.engines-meter {
+  display: flex;
+  gap: 4px;
+}
+
+.engines-meter i {
+  width: 1.6rem;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.engines-meter i.on {
+  background: color-mix(in oklab, var(--easy) calc((1 - var(--level)) * 100%), var(--hard));
+}
+
+/* Stacked tiles read top to bottom, so the arrow points down the page beside them. */
+@media (max-width: 46rem) {
+  .engines-index .engines-shelf {
+    position: relative;
+    padding-left: 1.6rem;
+  }
+
+  .engines-index .engines-shelf::before {
+    content: '';
+    position: absolute;
+    left: 0.35rem;
+    top: 0.5rem;
+    bottom: 0.9rem;
+    width: 4px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, var(--easy), var(--marigold), var(--hard));
+  }
+
+  .engines-index .engines-shelf::after {
+    content: '';
+    position: absolute;
+    left: calc(0.35rem + 2px);
+    bottom: 0;
+    border: 7px solid transparent;
+    border-top: 11px solid var(--hard);
+    border-bottom: 0;
+    translate: -50% 0;
+  }
+
+  .engines-scale {
+    display: none;
+  }
+}
+
+/* ---- The live figures' own pieces (src/engines/<slug>/live/*.ts) ---- */
+.lw-status {
+  margin: 0 !important;
+  min-height: 1.6em;
+  text-align: center;
+  font-size: 0.95rem;
+}
+
+.lw-note {
+  margin: 0 !important;
+  max-width: 36rem;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--ep-muted);
+}
+
+.lw-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.lw-button {
+  height: 2.3rem;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ep-ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: translate 0.35s cubic-bezier(0.2, 1.5, 0.4, 1), scale 0.2s;
+}
+
+.lw-button:hover { translate: 0 -2px; }
+.lw-button:active { scale: 0.96; }
+
+.lw-main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.lw-dot {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 50%;
+  vertical-align: -0.05em;
+}
+
+.lw-first { fill: #c0533a; background: #c0533a; }
+.lw-second { fill: #e8a826; background: #e8a826; }
+
+/* Four in a Row's board. */
+.lw-c4 {
+  width: min(100%, 26rem);
+  height: auto;
+}
+
+.lw-c4-frame { fill: #2f5f9e; }
+.lw-c4-hole { fill: light-dark(#f3ede2, #121823); }
+.lw-c4-first { fill: #c0533a; }
+.lw-c4-second { fill: #e8a826; }
+
+.lw-c4-strip {
+  fill: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.lw-c4-strip:hover,
+.lw-c4-strip:focus-visible { fill: rgb(255 255 255 / 0.12); }
+.lw-c4-strip.lw-off { cursor: not-allowed; fill: transparent; }
+
+/* The two numbers under the bitboard figure. */
+.lw-bitpanel {
+  display: grid;
+  gap: 0.7rem;
+  width: 100%;
+  justify-items: center;
+}
+
+.lw-bits {
+  display: grid;
+  grid-template-columns: 1fr;
+  justify-items: center;
+  gap: 0.3rem;
+}
+
+.lw-bits-label {
+  font-family: var(--ep-font-mono), monospace;
+  font-size: 0.82rem;
+  color: var(--ep-muted);
+}
+
+.lw-bits-cells {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.lw-bits-col {
+  display: flex;
+  gap: 2px;
+}
+
+.lw-bits-col i {
+  width: 0.85rem;
+  height: 1.1rem;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ep-ink) 10%, transparent);
+}
+
+.lw-bits-col i.lw-spare { opacity: 0.4; }
+.lw-bits-p i.on { background: var(--terra); }
+.lw-bits-m i.on { background: light-dark(#2f5f9e, #6fa0e0); }
+.lw-bits-b i.on { background: var(--marigold); }
+.lw-bits-g i.on { background: var(--emerald); }
+.lw-bits-col.lw-focus { outline: 2px solid var(--marigold); outline-offset: 2px; border-radius: 3px; }
+
+/* The last move's operations under the bitboard figure: three groups of small pictures, side by
+   side where they fit, so the whole figure stays within one screen. */
+.lw-ops {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.8rem 1.6rem;
+  width: 100%;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+
+.lw-ops-title {
+  margin: 0 0 0.35rem !important;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.lw-ops-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.lw-mini {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+}
+
+.lw-mini-grid {
+  display: grid;
+  gap: 1px;
+}
+
+.lw-mini-grid i {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--ep-ink) 10%, transparent);
+}
+
+.lw-mini-column .lw-mini-grid i {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.lw-mini-grid i.lw-spare { opacity: 0.4; }
+
+.lw-c4.lw-c4-small { width: min(100%, 17rem); }
+
+.lw-mini-cap {
+  max-width: 6.5rem;
+  font-family: var(--ep-font-mono), monospace;
+  font-size: 0.66rem;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--ep-muted);
+}
+
+.lw-mini.lw-hit .lw-mini-cap { color: var(--emerald); font-weight: 800; }
+.lw-mini-op { font-size: 1rem; color: var(--ep-muted); }
+
+.lw-bits-value {
+  font-family: var(--ep-font-mono), monospace;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The solver's verdict under each column, aligned with the board's columns. */
+.lw-verdicts {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.25rem;
+  width: min(100%, 26rem);
+  margin-top: -0.4rem;
+}
+
+.lw-verdict {
+  min-height: 2.6rem;
+  padding: 0.3rem 0.15rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ep-ink) 6%, transparent);
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.lw-win { background: color-mix(in srgb, var(--emerald) 22%, transparent); color: var(--emerald); }
+.lw-loss { background: color-mix(in srgb, var(--terra) 16%, transparent); color: var(--terra); }
+.lw-draw { color: var(--ep-muted); }
+.lw-thinking { animation: lw-pulse 1s ease-in-out infinite; }
+
+@keyframes lw-pulse {
+  50% { opacity: 0.4; }
+}
+
+/* Chowka's cowries. */
+.lw-tray {
+  display: flex;
+  gap: 1.1rem;
+  padding: 1rem 1.6rem;
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 30%, #a44a33, #6e2a1c);
+}
+
+.lw-shell {
+  width: 2.6rem;
+  height: 3.4rem;
+}
+
+.lw-throw {
+  margin: 0 !important;
+  font-size: 1.05rem;
+}
+
+.lw-throw b {
+  font-size: 1.4rem;
+  color: var(--ep-accent);
+}
+
+.lw-odds {
+  display: grid;
+  grid-template-columns: repeat(5, 3.6rem);
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.lw-odds-col {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+}
+
+.lw-odds-share {
+  min-height: 1.2em;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ep-muted);
+}
+
+.lw-odds-track {
+  position: relative;
+  width: 2.4rem;
+  height: 9rem;
+  border-radius: 8px 8px 3px 3px;
+  background: color-mix(in srgb, var(--ep-ink) 6%, transparent);
+}
+
+.lw-odds-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0;
+  border-radius: 8px 8px 3px 3px;
+  background: var(--terra);
+  transition: height 0.5s cubic-bezier(0.2, 1, 0.3, 1);
+}
+
+.lw-bonus .lw-odds-bar { background: var(--marigold); }
+
+.lw-odds-mark {
+  position: absolute;
+  left: -0.25rem;
+  right: -0.25rem;
+  height: 0;
+  border-top: 2px dashed var(--ep-ink);
+}
+
+.lw-odds-col b { font-size: 1rem; }
+.lw-odds-col small { min-height: 1.2em; font-size: 0.7rem; color: var(--ep-muted); }
+
+/* Chowka's planner: the board beside the throws in hand and the ranked moves. */
+.lw-planner {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+  width: 100%;
+}
+
+.lw-chalk {
+  width: 100%;
+  height: auto;
+}
+
+.lw-chalk-floor { fill: #8f3a26; }
+.lw-chalk-cell { fill: none; stroke: #f4ece0; stroke-opacity: 0.75; stroke-width: 2.5; }
+.lw-chalk-safe { stroke: #f4ece0; stroke-opacity: 0.55; stroke-width: 2.5; }
+.lw-pawn { stroke: #fff; stroke-width: 3; }
+.lw-mine { stroke-width: 5; }
+.lw-chalk-arrow line { stroke: #fff; stroke-width: 6; stroke-dasharray: 12 10; stroke-linecap: round; }
+.lw-chalk-arrow circle { fill: none; stroke: #fff; stroke-width: 5; }
+
+.lw-hand {
+  display: grid;
+  gap: 0.4rem;
+  margin-bottom: 0.9rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ep-muted);
+}
+
+.lw-seg {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.lw-seg button {
+  flex: 1;
+  height: 2.1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ep-ink);
+  font: inherit;
+  font-weight: 750;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.lw-seg button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.lw-plan {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+
+.lw-plan li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.35rem 0.5rem;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  cursor: default;
+  outline: none;
+}
+
+.lw-plan li:hover,
+.lw-plan li:focus-visible { background: color-mix(in srgb, var(--ep-ink) 6%, transparent); }
+.lw-plan em { font-style: normal; font-weight: 750; color: var(--terra); }
+
+.lw-plan-track {
+  height: 0.6rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ep-ink) 8%, transparent);
+}
+
+.lw-plan-bar {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--terra) 70%, transparent);
+  transition: width 0.45s cubic-bezier(0.2, 1, 0.3, 1);
+}
+
+.lw-best .lw-plan-bar { background: var(--emerald); }
+.lw-plan-value { font-variant-numeric: tabular-nums; font-weight: 700; }
+
+@media (max-width: 52rem) {
+  .lw-planner { grid-template-columns: minmax(0, 1fr); }
+  .lw-odds { grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; }
+}
+
+/* Tic-tac-toe's board of values (tic-tac-toe/live/values.ts). */
+.lw-ttt {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 5.2rem));
+  gap: 0.35rem;
+}
+
+.lw-ttt-sq {
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ep-ink);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+}
+
+.lw-ttt-sq:disabled { cursor: default; }
+/* The value tints, raised above the square's own background. */
+.lw-ttt-sq.lw-win { background: color-mix(in srgb, var(--emerald) 22%, transparent); color: var(--emerald); }
+.lw-ttt-sq.lw-loss { background: color-mix(in srgb, var(--terra) 16%, transparent); color: var(--terra); }
+.lw-ttt-sq.lw-draw { background: color-mix(in srgb, var(--ep-ink) 7%, transparent); color: var(--ep-muted); }
+.lw-ttt-X,
+.lw-ttt-O { font-size: 2rem; }
+.lw-ttt-X { color: var(--fg); }
+.lw-ttt-O { color: light-dark(#2f6db5, #7fb0f0); }
+
+/* Tic-tac-toe's matches (tic-tac-toe/live/matches.ts). */
+.lw-ttt-side {
+  align-self: center;
+  min-width: 1.6rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.lw-ttt-bar {
+  display: flex;
+  width: min(100%, 28rem);
+  height: 1.1rem;
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.lw-ttt-part { flex-basis: 0; transition: flex-grow 0.4s ease; }
+.lw-ttt-part-X { background: var(--fg); }
+.lw-ttt-part-draw { background: color-mix(in srgb, var(--ep-ink) 22%, transparent); }
+.lw-ttt-part-O { background: light-dark(#2f6db5, #7fb0f0); }
+
+/* Tic-tac-toe's minimax step by step (tic-tac-toe/live/backup.ts): the tree beside the one board. */
+.lw-ttt-backup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem 1.2rem;
+}
+
+.lw-ttt-tree { width: min(100%, 22rem); height: auto; }
+.lw-ttt-cell { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+.lw-ttt-new { fill: color-mix(in srgb, var(--marigold) 30%, var(--surface)); }
+.lw-ttt-tree .lw-ttt-mark { fill: currentColor; font-size: 11px; font-weight: 800; text-anchor: middle; }
+.lw-ttt-ring { fill: none; stroke: transparent; stroke-width: 3; }
+.lw-ttt-here .lw-ttt-ring { stroke: var(--marigold); }
+.lw-ttt-open .lw-ttt-ring { stroke: color-mix(in srgb, var(--marigold) 55%, transparent); stroke-dasharray: 4 3; }
+.lw-ttt-node { transition: opacity 0.25s; }
+.lw-ttt-unseen { opacity: 0.22; }
+.lw-ttt-edge { stroke: var(--line); stroke-width: 1.2; }
+.lw-ttt-walked { stroke: var(--muted); }
+.lw-ttt-best { stroke: var(--marigold); stroke-width: 3.5; }
+.lw-ttt-tag text { font-size: 10px; font-weight: 800; text-anchor: middle; fill: var(--ep-muted); }
+.lw-ttt-tag rect { fill: color-mix(in srgb, var(--ep-ink) 9%, transparent); }
+.lw-ttt-tag.lw-win rect { fill: color-mix(in srgb, var(--emerald) 24%, transparent); }
+.lw-ttt-tag.lw-win text { fill: var(--emerald); }
+.lw-ttt-tag.lw-loss rect { fill: color-mix(in srgb, var(--terra) 18%, transparent); }
+.lw-ttt-tag.lw-loss text { fill: var(--terra); }
+.lw-ttt-hidden { visibility: hidden; }
+
+.lw-ttt-side-panel {
+  display: grid;
+  flex: 1 1 14rem;
+  justify-items: center;
+  gap: 0.3rem;
+  max-width: 24rem;
+}
+
+.lw-ttt-side-panel .lw-status,
+.lw-ttt-side-panel .lw-note { margin: 0; text-align: center; }
+.lw-ttt-work { grid-template-columns: repeat(3, 2.4rem); gap: 0.2rem; }
+.lw-ttt-work .lw-ttt-sq { display: grid; place-items: center; cursor: default; font-size: 1.3rem; }
+.lw-ttt-work .lw-ttt-filled { background: color-mix(in srgb, var(--marigold) 32%, var(--surface)); }
+.lw-ttt-work .lw-ttt-cleared { outline: 2px dashed var(--marigold); outline-offset: -3px; }
+
+/* Chopsticks' solution table (chopsticks/live/sweeps.ts). */
+.lw-cs-grid {
+  display: grid;
+  gap: 2px;
+  width: min(100%, 26rem);
+  font-size: 0.55rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lw-cs-head {
+  align-self: end;
+  text-align: center;
+  color: var(--ep-muted);
+  writing-mode: vertical-rl;
+}
+
+.lw-cs-row {
+  align-self: center;
+  padding-right: 0.3rem;
+  text-align: right;
+  writing-mode: horizontal-tb;
+}
+
+.lw-cs-cell {
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ep-ink) 6%, transparent);
+  transition: background-color 0.25s;
+}
+
+.lw-cs-cell[data-v='W'] { background: var(--emerald); }
+.lw-cs-cell[data-v='L'] { background: var(--terra); }
+.lw-cs-cell[data-v='D'] { background: color-mix(in srgb, var(--ep-ink) 24%, transparent); }
+.lw-cs-cell { cursor: pointer; }
+.lw-cs-cell.lw-cs-picked { outline: 2.5px solid var(--marigold); outline-offset: 1px; }
+
+/* Why the picked position has its label: its moves and what the table says of each. */
+.lw-cs-why {
+  width: min(100%, 30rem);
+  min-height: 7.5rem;
+  font-size: 0.82rem;
+}
+
+.lw-cs-why-head { margin: 0 0 0.25rem; font-weight: 700; }
+.lw-cs-why ul { display: grid; gap: 0.15rem; margin: 0; padding-left: 1.1rem; }
+.lw-cs-why li { color: var(--ep-muted); }
+.lw-cs-why .lw-loss-for-them { color: var(--emerald); font-weight: 650; }
+.lw-cs-why .lw-win-for-them { color: var(--terra); }
+
+/* Chopsticks' hands and moves (chopsticks/live/explorer.ts). */
+.lw-cs-table {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.lw-cs-player {
+  --hand: var(--terra);
+  display: flex;
+  justify-content: center;
+  gap: 1.2rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 14px;
+}
+
+.lw-cs-p1 { --hand: light-dark(#2f6db5, #7fb0f0); }
+.lw-cs-player[data-turn='true'] { background: color-mix(in srgb, var(--hand) 12%, transparent); }
+
+.lw-cs-hand {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  color: var(--hand);
+}
+
+/* Four fingers over a palm: raised fingers in the player's colour, lowered ones short and faint. */
+.lw-cs-fingers {
+  display: flex;
+  align-items: end;
+  gap: 3px;
+  height: 2.1rem;
+  padding: 0 0.35rem;
+}
+
+.lw-cs-fingers i {
+  width: 0.5rem;
+  height: 2.1rem;
+  border-radius: 999px 999px 0 0;
+  background: var(--hand);
+}
+
+.lw-cs-fingers i.lw-cs-down {
+  height: 0.7rem;
+  background: color-mix(in srgb, var(--hand) 25%, transparent);
+}
+
+.lw-cs-hand b {
+  display: grid;
+  place-items: center;
+  width: 3.1rem;
+  height: 1.8rem;
+  margin-top: -0.2rem;
+  border-radius: 0.5rem 0.5rem 1rem 1rem;
+  background: color-mix(in srgb, var(--hand) 22%, transparent);
+  border: 1.5px solid var(--hand);
+}
+
+.lw-cs-out { opacity: 0.45; }
+
+.lw-cs-moves {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.lw-cs-move {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 7rem;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lw-cs-move small { font-size: 0.75rem; font-weight: 600; }
+.lw-cs-move.lw-draw { background: var(--surface); }
+
+/* ---- Chowka Bhara's planner, judge, λ and noise figures (chowka-bhara/live/*.ts) ---- */
+/* The board stays small beside its panel, so each figure fits one laptop window. */
+.lw-planner .lw-chalk,
+.lw-cb-judge .lw-chalk { width: min(100%, 17rem); justify-self: center; }
+.lw-cb-step { fill: #f4ece0; font-size: 19px; font-weight: 700; opacity: 0.8; }
+.lw-cb-pawn { fill: #fff; stroke: none; font-size: 21px; font-weight: 800; text-anchor: middle; }
+.lw-cb-pawn.lw-cb-dark { fill: #1e2633; }
+.lw-cb-route { fill: none; stroke: #f0a422; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+.lw-cb-ring { fill: none; stroke: #f0a422; stroke-width: 6; }
+.lw-cb-route.lw-cb-later,
+.lw-cb-ring.lw-cb-later { stroke: #fff; stroke-dasharray: 10 9; stroke-width: 5; }
+.lw-cb-side { display: grid; gap: 0.5rem; min-width: 0; }
+.lw-cb-side .lw-plan { margin: 0; }
+.lw-plan li[aria-current='true'] { background: color-mix(in srgb, var(--marigold) 18%, transparent); }
+.lw-plan small { color: var(--ep-muted); font-weight: 600; }
+.lw-cb-detail { font-size: 0.82rem; }
+.lw-cb-head,
+.lw-cb-sum { margin: 0 0 0.3rem !important; color: var(--ep-muted); }
+.lw-cb-chance { display: grid; gap: 0.15rem; }
+.lw-cb-chance div {
+  display: grid;
+  grid-template-columns: 1.4rem 2.6rem minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.lw-cb-next div { grid-template-columns: minmax(0, 1fr) auto; }
+.lw-cb-chance div:hover { background: color-mix(in srgb, var(--ep-ink) 6%, transparent); }
+.lw-cb-best { background: color-mix(in srgb, var(--emerald) 16%, transparent); }
+.lw-cb-then { overflow-wrap: anywhere; }
+.lw-cb-sum { font-weight: 700; color: var(--ep-ink); }
+
+/* The judge: move buttons that wrap, the board beside the network's view. */
+.lw-seg.lw-cb-wrap { flex-wrap: wrap; }
+.lw-seg.lw-cb-wrap button { flex: 1 1 11rem; height: auto; min-height: 2.1rem; padding: 0.2rem 0.5rem; font-size: 0.8rem; }
+.lw-seg > span { align-self: center; padding-right: 0.3rem; font-size: 0.8rem; font-weight: 700; color: var(--ep-muted); }
+.lw-seg[hidden] { display: none; }
+.lw-cb-judge {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  width: 100%;
+  margin-top: 0.6rem;
+}
+.lw-cb-view { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.6rem 0.8rem; }
+.lw-cb-grid i { width: 0.85rem; height: 0.85rem; }
+.lw-cb-grid i.on { background: var(--c); border-radius: 50%; scale: 0.8; }
+.lw-cb-grid i.on.many { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--c); }
+.lw-cb-grid i.new { outline: 2px dashed var(--ep-ink); outline-offset: 2px; }
+.lw-cb-grid i.gone { background: color-mix(in srgb, var(--ep-ink) 30%, transparent); opacity: 0.45; }
+.lw-cb-hidden { grid-template-columns: repeat(8, 1fr); }
+.lw-cb-hidden i { width: 0.7rem; height: 0.7rem; }
+.lw-cb-hidden i.on { background: var(--emerald); }
+.lw-cb-output { display: grid; justify-items: center; font-size: 0.75rem; color: var(--ep-muted); }
+.lw-cb-output b { font-size: 1.6rem; color: var(--ep-ink); font-variant-numeric: tabular-nums; }
+
+/* The λ figure: player buttons in their colours, a slider and the chart. */
+.lw-seg button[style*='--c'][aria-pressed='true'] { border-color: var(--c); background: var(--c); color: #fff; }
+.lw-cb-slider { display: flex; align-items: center; gap: 0.6rem; width: min(100%, 26rem); margin: 0.5rem auto; font-weight: 700; }
+.lw-cb-slider input { flex: 1; accent-color: var(--accent); }
+.lw-cb-slider b { min-width: 2.6rem; font-variant-numeric: tabular-nums; }
+.lw-cb-chart { width: 100%; max-width: 40rem; height: auto; }
+.lw-cb-grid-line { stroke: color-mix(in srgb, var(--ep-ink) 14%, transparent); stroke-width: 1; }
+.lw-cb-axis { fill: var(--ep-muted); font-size: 16px; }
+.lw-seg.lw-cb-auto button { height: auto; min-height: 2.1rem; padding: 0.2rem 0.4rem; font-size: 0.82rem; }
+.lw-cb-mark { stroke: var(--marigold); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.lw-cb-values { fill: none; stroke-width: 1.5; opacity: 0.7; }
+.lw-cb-targets { fill: none; stroke: var(--ep-ink); stroke-width: 2.2; }
+.lw-cb-result { fill: var(--marigold); }
+.lw-cb-key { display: inline-block; width: 1.2rem; height: 3px; vertical-align: middle; background: var(--ep-ink); }
+.lw-cb-key-v { background: var(--terra); opacity: 0.7; }
+.lw-cb-key-r { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--marigold); }
+
+@media (max-width: 52rem) {
+  .lw-cb-judge { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- Silk Board's board, auction, trade, judge and reliability figures (silk-board/live/*.ts) ---- */
+/* The board is a square ring of 40 numbered spaces, kept to one screen beside or above its panel. */
+.lw-sb-board { width: min(100%, 30rem); height: auto; justify-self: center; }
+.lw-sb-paper { fill: light-dark(#faf5ec, #1f2731); stroke: var(--line); stroke-width: 2; }
+.lw-sb-tile { fill: transparent; stroke: color-mix(in srgb, var(--ep-ink) 22%, transparent); stroke-width: 1.5; transition: fill 0.3s; }
+.lw-sb-tile.lw-sb-start { stroke: var(--ep-ink); stroke-width: 4; }
+.lw-sb-space { cursor: pointer; outline: none; }
+.lw-sb-space:hover .lw-sb-tile,
+.lw-sb-space:focus-visible .lw-sb-tile { stroke: var(--accent); stroke-width: 4; }
+.lw-sb-num { fill: var(--ep-ink); font-size: 25px; font-weight: 800; }
+.lw-sb-name { fill: var(--ep-ink); font-size: 14.5px; text-anchor: middle; opacity: 0.85; }
+.lw-sb-share { fill: var(--ep-ink); font-size: 19px; font-weight: 700; text-anchor: middle; }
+.lw-sb-big { fill: var(--ep-ink); font-size: 46px; font-weight: 800; text-anchor: middle; }
+.lw-sb-mid { fill: var(--ep-ink); font-size: 28px; text-anchor: middle; }
+.lw-sb-token { stroke: #fff; stroke-width: 2.5; }
+.lw-sb-initial { fill: #fff; font-size: 15px; font-weight: 800; text-anchor: middle; }
+.lw-sb-mortgage { fill: var(--terra); font-size: 20px; font-weight: 800; }
+.lw-sb-flat { fill: var(--emerald); }
+
+/* Buttons that wrap on a phone; a player's button takes their colour when pressed. */
+.lw-seg.lw-sb-seg { width: min(100%, 32rem); }
+.lw-seg.lw-sb-seg button { flex: 1 1 0; min-width: 0; height: auto; min-height: 2.1rem; padding: 0.2rem 0.3rem; font-size: 0.85rem; }
+
+/* Charts: the auction's values and the trade's gains. */
+.lw-sb-chart { width: 100%; max-width: 40rem; height: auto; }
+.lw-sb-grid { stroke: color-mix(in srgb, var(--ep-ink) 14%, transparent); stroke-width: 1; }
+.lw-sb-axis { fill: var(--ep-muted); font-size: 15px; }
+.lw-sb-line { fill: none; stroke-width: 3.5; stroke-linejoin: round; }
+.lw-sb-faint { fill: none; stroke-width: 1.5; opacity: 0.35; }
+.lw-sb-faint.lw-sb-hide { display: none; }
+.lw-sb-lose { stroke-width: 2.5; stroke-dasharray: 8 6; }
+.lw-sb-margin { stroke: var(--ep-muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.lw-sb-cursor { stroke: var(--marigold); stroke-width: 3; }
+.lw-sb-dot { stroke: #fff; stroke-width: 2.5; }
+.lw-sb-ok { fill: var(--emerald); stroke: #fff; stroke-width: 1.5; }
+.lw-sb-no { fill: var(--terra); stroke: #fff; stroke-width: 1.5; }
+
+/* Every player's chance as one bar split by colour, and a row per player beneath it. */
+.lw-sb-split { display: flex; width: min(100%, 36rem); height: 1.6rem; border-radius: 8px; overflow: hidden; }
+.lw-sb-split span { display: grid; place-items: center; min-width: 0; color: #fff; font-size: 0.75rem; font-weight: 700; transition: flex-grow 0.35s ease; }
+.lw-sb-rows { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1rem; font-size: 0.85rem; }
+.lw-sb-row { display: inline-flex; align-items: baseline; gap: 0.3rem; font-variant-numeric: tabular-nums; }
+.lw-sb-row i, .lw-sb-judges i { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; }
+.lw-sb-row small, .lw-sb-judges small { color: var(--ep-muted); }
+
+/* The judge: the board beside a table of every player's chance by each judge. */
+.lw-sb-judge { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: center; width: 100%; }
+.lw-sb-side { display: grid; gap: 0.6rem; min-width: 0; }
+.lw-sb-judges { display: grid; grid-template-columns: auto repeat(3, 1fr); gap: 0.25rem 0.6rem; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.lw-sb-judges > span { display: flex; flex-direction: column; align-items: flex-end; }
+.lw-sb-judges > span:nth-child(4n + 1) { flex-direction: row; align-items: center; gap: 0.3rem; justify-content: flex-start; }
+.lw-sb-judges > b { text-align: right; font-size: 0.78rem; color: var(--ep-muted); }
+
+/* The reliability diagram. */
+.lw-sb-rel { width: min(100%, 24rem); height: auto; }
+.lw-sb-frame { fill: none; stroke: color-mix(in srgb, var(--ep-ink) 30%, transparent); }
+.lw-sb-diagonal { stroke: var(--ep-muted); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.lw-sb-network polyline, .lw-sb-medium polyline { fill: none; stroke-width: 2.5; }
+.lw-sb-network polyline { stroke: var(--terra); }
+.lw-sb-network circle { fill: var(--terra); stroke: #fff; stroke-width: 1.2; transition: cx 0.3s, cy 0.3s; }
+.lw-sb-medium polyline { stroke: var(--emerald); opacity: 0.7; }
+.lw-sb-medium circle { fill: var(--emerald); opacity: 0.7; }
+.lw-sb-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1.2rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 52rem) {
+  .lw-sb-judge { grid-template-columns: minmax(0, 1fr); }
+}

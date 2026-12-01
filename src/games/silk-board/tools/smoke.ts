@@ -48,14 +48,24 @@ const rulesets: Rules[] = [
   { end: { kind: 'last' }, park: 'pot', bank: { flats: null, towers: null }, shortage: 'first', bankruptToPlayer: 'simple', bankruptToBank: 'return' },
   // A scarce bank, so building auctions happen often.
   { end: { kind: 'time', minutes: 30 }, park: 'bonus', bank: { flats: 6, towers: 1 }, shortage: 'auction', bankruptToPlayer: 'classic', bankruptToBank: 'auction' },
+  // A game of so many rounds: it must stop exactly when its last round is over.
+  { end: { kind: 'rounds', rounds: 25 }, park: 'none', bank: CLASSIC_BANK, shortage: 'auction', bankruptToPlayer: 'classic', bankruptToBank: 'auction' },
 ];
 
 // 1. Invariants after every action, across player counts and rule sets.
 const games = 300;
 let finished = 0;
 for (let g = 0; g < games; g++) {
-  const { s } = play(2 + (g % 5), rulesets[g % 3], g + 1, 20_000, true, null);
+  const rules = rulesets[g % rulesets.length];
+  const { s } = play(2 + (g % 5), rules, g + 1, 20_000, true, null);
   if (s.phase === 'over') finished++;
+  if (rules.end.kind === 'rounds') {
+    // Over after its last round, with several players still in, or earlier by bankruptcies alone.
+    const alive = s.out.filter((o) => !o).length;
+    if (s.phase !== 'over') fail(`game ${g + 1}: a ${rules.end.rounds}-round game was still going after ${s.round} rounds`);
+    if (alive > 1 && s.round !== rules.end.rounds) fail(`game ${g + 1}: stopped after ${s.round} of ${rules.end.rounds} rounds`);
+    if (s.round > rules.end.rounds) fail(`game ${g + 1}: played ${s.round} of ${rules.end.rounds} rounds`);
+  }
 }
 // Random players rarely build, so rents stay low and some last-player games run on past the cap;
 // every timed game ends. A game stuck in a loop would also stop here.

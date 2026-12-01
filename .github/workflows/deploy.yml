@@ -22,6 +22,22 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      # The companions (src/engines) are built by the Typst CLI, at the version they are written for.
+      - name: Install Typst
+        run: |
+          curl -sSfL https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz | tar -xJ
+          sudo mv typst-x86_64-unknown-linux-musl/typst /usr/local/bin/
+          typst --version
+      # The companions import @preview/epiphany:0.1.0. Typst uses a package in its local package
+      # directory before downloading one, so this links epiphany's repository, at the commit named
+      # here, in its place: the site builds with exactly that code, published on Typst Universe or not.
+      - name: Link epiphany
+        run: |
+          git init -q "$RUNNER_TEMP/epiphany"
+          cd "$RUNNER_TEMP/epiphany"
+          git fetch -q --depth 1 https://github.com/Prajwal-Prathiksh/epiphany.git 7fd69726fddd5b6960600050db6b98d2e9ca8c22
+          git checkout -q FETCH_HEAD
+          scripts/install.sh
       - run: npm ci
       - run: npm run check
       - run: npm run signal:check

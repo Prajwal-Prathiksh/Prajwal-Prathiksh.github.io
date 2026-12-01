@@ -1,4 +1,5 @@
-// Rules, exact solution and computer player for Chopsticks, used by the Chopsticks page.
+// Rules, exact solution and computer player for Chopsticks, used by the Chopsticks page and its
+// companion (src/engines/chopsticks).
 // A hand shows 0-4 fingers, 0 being out; sums wrap mod 5, so a hand reaching exactly 5 is out.
 // A position is [mover's hands, opponent's hands]. Hand order does not matter to the rules, so
 // the solution table is keyed on sorted hands; moves still name hands by their index.
@@ -60,9 +61,10 @@ export function apply(me: Hands, op: Hands, move: Move): [Hands, Hands] {
  * Retrograde analysis over all 196 positions where both players have a live hand (14 sorted
  * hand pairs each). Each sweep labels the positions decided by the previous sweep's table, so W
  * gets the fewest plies to a forced win and L the most plies before the loss. Positions never
- * decided are draws: with best play the game cycles.
+ * decided are draws: with best play the game cycles. Pure: every call recomputes the same table
+ * (the module solves once, on load; the companion calls it again to time it).
  */
-function solve(): Map<string, Outcome> {
+export function solve(): Map<string, Outcome> {
   const live: Hands[] = [];
   for (let a = 0; a <= 4; a++) for (let b = a; b <= 4; b++) if (a || b) live.push([a, b]);
   const positions = live.flatMap((me) => live.map((op) => [me, op] as [Hands, Hands]));
@@ -96,6 +98,23 @@ function solve(): Map<string, Outcome> {
 
 const table = solve();
 
+/** The value of a position where both players have a live hand, for the player to move. */
+export const outcome = (me: Hands, op: Hands): Outcome => table.get(key(me, op))!;
+
+/**
+ * What `move` leads to for the player who makes it: a win in 1 when it knocks out the opponent's
+ * last hand, otherwise the opponent's value afterwards turned round, one move longer.
+ */
+export function moveValue(me: Hands, op: Hands, move: Move): Outcome {
+  const [mine, theirs] = apply(me, op, move);
+  if (isDead(theirs)) return { result: 'W', plies: 1 };
+  const reply = outcome(theirs, mine);
+  return reply.result === 'D' ? reply : { result: reply.result === 'L' ? 'W' : 'L', plies: reply.plies + 1 };
+}
+
+/** A move's value as one number, larger is better: faster wins first, then draws, then slower losses. */
+export const rank = (o: Outcome) => (o.result === 'W' ? 1000 - o.plies : o.result === 'D' ? 0 : -1000 + o.plies);
+
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 
 /**
@@ -105,15 +124,7 @@ const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 export function bestMove(me: Hands, op: Hands, randomness = 0): Move {
   const moves = legalMoves(me, op);
   if (Math.random() < randomness) return pick(moves);
-
-  // Score each move from the opponent's side: their loss is our gain.
-  const scored = moves.map((move) => {
-    const [mine, theirs] = apply(me, op, move);
-    const reply = isDead(theirs) ? { result: 'L', plies: 0 } : table.get(key(theirs, mine))!;
-    const score =
-      reply.result === 'L' ? 1000 - reply.plies : reply.result === 'D' ? 0 : -1000 + reply.plies;
-    return { move, score };
-  });
+  const scored = moves.map((move) => ({ move, score: rank(moveValue(me, op, move)) }));
   const top = Math.max(...scored.map((s) => s.score));
   return pick(scored.filter((s) => s.score === top)).move;
 }

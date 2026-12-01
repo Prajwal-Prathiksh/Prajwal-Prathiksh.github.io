@@ -1,0 +1,4 @@
+NewCMMath-Regular.woff2 is New Computer Modern Math (Regular), by Antonis Tsolomitis, from
+https://ctan.org/pkg/newcomputermodern, converted to WOFF2 unchanged otherwise. It is distributed
+under the GUST Font License (https://www.gust.org.pl/projects/e-foundry/licenses), the LaTeX Project
+Public License with GUST's font-specific additions.

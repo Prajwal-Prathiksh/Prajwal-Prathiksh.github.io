@@ -65,9 +65,10 @@ const path = Astro.url.pathname;
   </head>
   <body>
     <header class:list={['wrap', 'site-header', { wide }]}>
-      <a href="/" class="brand" aria-current={path === '/' ? 'page' : undefined}><img src="/favicon.svg" alt="" width="28" height="28" />Pocket Arcade</a>
+      <a href="/" class="brand" aria-current={path === '/' ? 'page' : undefined} aria-label="Pocket Arcade"><img src="/favicon.svg" alt="" width="28" height="28" /><span class="brand-name">Pocket Arcade</span></a>
       <div class="header-actions">
         <nav aria-label="Main">
+          <a href="/engines/" aria-current={path.startsWith('/engines') ? 'page' : undefined}>The Engines</a>
           <a href="/tools/" aria-current={path.startsWith('/tools') ? 'page' : undefined}>Tools</a>
           <a href="/about/" aria-current={path.startsWith('/about') ? 'page' : undefined}>About</a>
         </nav>
@@ -189,6 +190,13 @@ const path = Astro.url.pathname;
     nav {
       flex-wrap: nowrap;
       gap: 0.9rem;
+    }
+  }
+
+  /* Phones: the logo alone stands for the brand, leaving the row to the links and the theme menu. */
+  @media (max-width: 30rem) {
+    .brand-name {
+      display: none;
     }
   }
 

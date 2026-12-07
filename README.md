@@ -28,6 +28,7 @@ Push to `main` and the [Deploy workflow](.github/workflows/deploy.yml) builds an
 | --- | --- |
 | Bio, links, experience, publications | `src/data/site.ts`, `src/pages/index.astro` |
 | CV and resume PDFs | `public/documents/` (replace the files, keep the names) |
+| Viewport's page (`/viewport/`) | `public/viewport/`: a static page outside Astro and the site's offline cache, with its screenshots, paintings, shaders and font copied from the [viewport](https://github.com/Prajwal-Prathiksh/viewport) repository |
 | Photo | `src/assets/prajwal.jpg` (Astro makes resized AVIF/WebP copies) |
 | Colors, fonts, spacing | `src/styles/global.css` |
 | Games | one folder each in `src/games/<game>/` (the page component, logic, data, tools), listed in `src/games/catalog.ts`; `src/pages/<game>/` only maps URLs to them |

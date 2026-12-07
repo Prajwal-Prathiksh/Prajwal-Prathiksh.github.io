@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viewport · a calm, private Home for Google TV</title>
+<meta name="description" content="Viewport is a calm, private Home screen for Google TV: liquid-glass dock, a moving art gallery, a full-screen Now playing scene. The launcher has no internet access.">
+<meta name="theme-color" content="#03013d">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="#"><img class="brand-mark" src="assets/viewport-mark-96.png" alt="">Viewport</a>
+  <nav>
+    <a href="#demo">Try it</a>
+    <a href="#screens">Screens</a>
+    <a href="#install">Install</a>
+    <a href="#developers">Developers</a>
+    <a href="#privacy">Privacy</a>
+    <a class="gh" href="https://github.com/Prajwal-Prathiksh/viewport">GitHub</a>
+  </nav>
+</header>
+
+<!-- Hero: the 30-second walkthrough plays muted in a TV frame. -->
+<section class="hero">
+  <!-- The icon's sky: stars, and Leo as on the banner. -->
+  <div class="sky" aria-hidden="true">
+    <svg class="leo" viewBox="0 0 500 260">
+      <g class="leo-lines"><path d="M24 181L165 99L160 177L24 181M165 99L358 114L368 60L450 16L477 47M358 114L404 159L404 232L160 177"/></g>
+      <g class="leo-stars">
+        <circle cx="24" cy="181" r="5"/><circle cx="165" cy="99" r="4.5"/><circle cx="160" cy="177" r="4"/>
+        <circle cx="368" cy="60" r="4"/><circle cx="450" cy="16" r="3.5"/><circle cx="477" cy="47" r="4"/>
+        <circle cx="404" cy="159" r="3.5"/><circle cx="404" cy="232" r="5"/><circle class="regulus" cx="358" cy="114" r="5"/>
+      </g>
+    </svg>
+  </div>
+  <div class="hero-center">
+    <img class="hero-mark" src="assets/viewport-mark.webp" alt="The Viewport icon: a glass porthole looking at the Earth at sunrise">
+    <h1>Viewport</h1>
+    <p class="tagline"><span class="tag-line"></span><span class="tag-dot"></span>A calm, private Home for Google TV<span class="tag-dot"></span><span class="tag-line r"></span></p>
+    <p class="lede">A liquid-glass dock that takes its light from the picture behind it, a moving art gallery for a
+      screensaver, and a full-screen Now playing scene that follows the music. The launcher itself has no internet
+      access.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/Prajwal-Prathiksh/viewport/releases/latest">Download v1.5</a>
+      <a class="btn" href="#demo">Try it in the browser</a>
+    </div>
+  </div>
+  <figure class="tv">
+    <div class="tv-screen">
+      <video src="screenshots/walkthrough.mp4" poster="screenshots/walkthrough-poster.jpg"
+             autoplay muted loop playsinline></video>
+    </div>
+    <div class="tv-foot"></div>
+    <figcaption>The 30-second walkthrough, recorded on the TV: Home, the gallery and Now playing, by day and by night.</figcaption>
+  </figure>
+  <ul class="facts">
+    <li><b>0</b>network permissions in the launcher</li>
+    <li><b>5</b>public-domain paintings to start</li>
+    <li><b>2</b>signed APKs, with checksums</li>
+  </ul>
+</section>
+
+<!-- The waveform loop, full width, as a mood break. -->
+<section class="wave">
+  <img src="screenshots/now-playing-waveform.webp" alt="The Now playing scene: the equalizer mesh moving with the song" loading="lazy">
+  <div class="wave-copy">
+    <h2>Music you can see</h2>
+    <p>Press OK on the Now playing card and the scene grows out of its glass. Sixty-four bands of the song's
+      spectrum become a tilted sheet of light: bass in the middle, treble at the edges, every line a moment ago.</p>
+  </div>
+</section>
+
+<!-- The interactive demo: a 1920×1080 stage scaled to fit, driven by the arrow keys like the TV remote. -->
+<section id="demo" class="demo-section">
+  <div class="section-head">
+    <p class="eyebrow">Interactive demo</p>
+    <h2>Pick up the remote</h2>
+    <p>Click the screen, then use the arrow keys, <kbd>Enter</kbd> for OK and <kbd>Esc</kbd> or <kbd>Backspace</kbd> for
+      Back. Everything here runs in your browser; the music is generated on the fly, nothing is streamed.</p>
+  </div>
+
+  <div class="demo-wrap">
+    <div id="demo-frame" class="demo-frame" tabindex="0" aria-label="Viewport demo. Use the arrow keys, Enter and Escape.">
+      <div id="stage" class="stage night">
+        <!-- Home -->
+        <div class="layer home" id="home">
+          <div class="wall" id="home-wall"></div>
+          <div class="veil"></div>
+
+          <div class="clockline">
+            <div class="clock" id="home-clock">19:15</div>
+            <div class="rule"></div>
+            <div class="dateblock">
+              <div class="date" id="home-date">SUNDAY 6 DECEMBER</div>
+              <div class="weather"><svg viewBox="0 0 24 24" class="cloud"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z"/></svg>
+                <span>8°&nbsp; CLOUDY &nbsp;·&nbsp; H 9° &nbsp;L 4° &nbsp;·&nbsp; GREENWICH</span></div>
+            </div>
+          </div>
+
+          <div class="card glass" id="np-card" data-focus="card">
+            <canvas class="cover" width="160" height="160"></canvas>
+            <div class="card-text">
+              <div class="card-progress"><i id="card-prog"></i></div>
+              <div class="card-title" id="card-title">Slow Tide</div>
+              <div class="card-artist" id="card-artist">Press OK to play</div>
+            </div>
+          </div>
+
+          <div class="appname" id="appname">Netflix</div>
+          <div class="appsub" id="appsub">Last opened <b>today, 16:53</b></div>
+          <div class="uphint" id="uphint"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><span>NOW PLAYING</span></div>
+
+          <div class="dock glass" id="dock">
+            <div class="tile" data-app="Netflix" data-sub="Last opened <b>today, 16:53</b>" style="--bg:#000;--fg:#e50914"><span class="w-netflix">NETFLIX</span></div>
+            <div class="tile" data-app="Prime Video" data-sub="Last opened <b>yesterday, 21:40</b>" style="--bg:#0f79e6;--fg:#fff"><span class="w-prime">prime video</span></div>
+            <div class="tile" data-app="YouTube" data-sub="Last opened <b>today, 12:05</b>" style="--bg:#f4f4f4;--fg:#111"><span class="w-yt"><i></i>YouTube</span></div>
+            <div class="tile" data-app="Spotify" data-sub="Also on the remote's <b>tv+</b> button" style="--bg:#000;--fg:#1ed760"><span class="w-spot"><i></i>Spotify</span></div>
+            <div class="tile" data-app="Apple TV" data-sub="Last opened <b>Friday, 22:10</b>" style="--bg:#141416;--fg:#eee"><span class="w-atv">tv</span></div>
+            <div class="sep"></div>
+            <div class="round" data-app="Inputs" data-sub="HDMI ports, AirPlay and more inputs"><svg viewBox="0 0 24 24"><path d="M8 3h8v6l-2 2v4h-4v-4L8 9z"/><path d="M11 15v6h2v-6"/></svg></div>
+            <div class="round" data-app="Settings" data-sub="The TV's own settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5l1.6 2.4 2.8-.7.7 2.8 2.4 1.6-1.2 2.6 1.2 2.6-2.4 1.6-.7 2.8-2.8-.7L12 21.5l-1.6-2.4-2.8.7-.7-2.8L4.5 15.4l1.2-2.6-1.2-2.6L6.9 8.6l.7-2.8 2.8.7z"/></svg></div>
+            <div class="round" data-app="Viewport" data-sub="Press OK to switch <b>Day</b> and <b>Night</b>"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M4 12h4M12 12h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/><circle cx="10" cy="12" r="2"/></svg></div>
+          </div>
+
+          <div class="toast" id="toast"></div>
+        </div>
+
+        <!-- Gallery and screensaver -->
+        <div class="layer gallery" id="gallery">
+          <div class="art" id="art-a"></div>
+          <div class="art" id="art-b"></div>
+          <div class="band" id="band"></div>
+          <div class="gveil"></div>
+          <div class="gclock" id="gclock">19:21</div>
+          <div class="ghair"></div>
+          <div class="gcap">
+            <div class="gtitle" id="gtitle"></div>
+            <div class="gline" id="gline"></div>
+          </div>
+          <div class="gnp">
+            <div class="gnp-prog"><i id="gnp-prog"></i></div>
+            <canvas class="cover" width="160" height="160"></canvas>
+            <div><div class="gnp-title">Slow Tide</div><div class="gnp-artist" id="gnp-artist">Viewport demo loop</div></div>
+          </div>
+        </div>
+
+        <!-- Now playing scene: WebGL2 backdrop and strings, HTML text on top -->
+        <div class="layer np" id="np">
+          <canvas id="np-gl"></canvas>
+          <div class="np-ui">
+            <canvas class="np-cover cover" width="470" height="470"></canvas>
+            <div class="np-text">
+              <div class="np-title">Slow Tide</div>
+              <div class="np-artist">Viewport demo loop</div>
+              <div class="np-album">Generated in your browser · 96 BPM</div>
+            </div>
+            <div class="np-prog"><div class="np-bar"><i id="np-bar"></i></div><span id="np-t0">0:00</span><span id="np-t1">0:40</span></div>
+            <div class="np-pills"><span class="pill" id="np-state">Playing</span><span class="pill">Volume 10</span></div>
+          </div>
+          <div class="np-nogl" id="np-nogl">This browser has no WebGL2, so the equalizer can't be drawn.</div>
+        </div>
+
+        <div class="glassfade" id="glassfade"></div>
+      </div>
+      <div class="demo-start" id="demo-start"><button>Click to take the remote</button></div>
+    </div>
+  </div>
+
+  <div class="remote">
+    <div class="pad">
+      <button data-key="ArrowUp" class="k-up" aria-label="Up">▲</button>
+      <button data-key="ArrowLeft" class="k-left" aria-label="Left">◀</button>
+      <button data-key="Enter" class="k-ok">OK</button>
+      <button data-key="ArrowRight" class="k-right" aria-label="Right">▶</button>
+      <button data-key="ArrowDown" class="k-down" aria-label="Down">▼</button>
+    </div>
+    <div class="remote-side">
+      <button data-key="Escape">Back</button>
+      <button data-key="Home">Home</button>
+      <button data-act="gallery">Gallery</button>
+      <button data-act="np">Now playing</button>
+      <button data-act="look" id="look-btn">Night</button>
+      <button data-act="mute" id="mute-btn">Sound on</button>
+    </div>
+    <ul class="howto">
+      <li><b>Home:</b> Left and Right move along the dock; Up reaches the card, Up again opens the gallery.</li>
+      <li><b>Card:</b> OK opens Now playing; the scene grows out of the card's glass.</li>
+      <li><b>Now playing:</b> OK pauses (the scene turns grey, a glint crosses the mesh), Back returns.</li>
+      <li><b>Gallery:</b> Left and Right change the picture through a glass lens; a slow band of light passes now and then.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- Screens: a horizontal scroll-snap strip of the README's screenshots. -->
+<section id="screens" class="screens">
+  <div class="section-head">
+    <p class="eyebrow">On the TV</p>
+    <h2>Screens</h2>
+    <p>Captured on a TCL 55QM6K. Scroll sideways, or click one to see it larger.</p>
+  </div>
+  <div class="strip" id="strip">
+    <figure><img src="screenshots/home-day.jpg" alt="Home, Day" loading="lazy"><figcaption><b>Home, Day.</b> The glass dock and Now playing card, lit by the picture behind them.</figcaption></figure>
+    <figure><img src="screenshots/home-night.jpg" alt="Home, Night" loading="lazy"><figcaption><b>Home, Night.</b> The warm Ember palette after sunset.</figcaption></figure>
+    <figure><img src="screenshots/gallery-day.jpg" alt="Gallery, Day" loading="lazy"><figcaption><b>Gallery.</b> Glass digits tinted from the picture, the song beside the caption.</figcaption></figure>
+    <figure><img src="screenshots/gallery-night.jpg" alt="Gallery, Night" loading="lazy"><figcaption><b>Gallery at night.</b> The night filter prefers dark pictures.</figcaption></figure>
+    <figure><img src="screenshots/now-playing.jpg" alt="Now playing" loading="lazy"><figcaption><b>Now playing.</b> The mesh follows the song's bass, mids and treble.</figcaption></figure>
+    <figure><img src="screenshots/now-playing-paused.jpg" alt="Now playing, paused" loading="lazy"><figcaption><b>Paused.</b> The scene turns grey and a glint crosses the frozen mesh.</figcaption></figure>
+    <figure><img src="screenshots/settings-panel.jpg" alt="Settings panel" loading="lazy"><figcaption><b>Settings panel.</b> Appearance, clock, units, city, and the version.</figcaption></figure>
+    <figure><img src="screenshots/inputs.jpg" alt="Inputs" loading="lazy"><figcaption><b>Inputs.</b> Connected HDMI ports with their devices, AirPlay, more inputs.</figcaption></figure>
+  </div>
+  <div class="strip-nav"><button data-dir="-1" aria-label="Previous">←</button><button data-dir="1" aria-label="Next">→</button></div>
+</section>
+
+<!-- Install: the README's five steps, with copy buttons. -->
+<section id="install" class="install">
+  <div class="section-head">
+    <p class="eyebrow">Install</p>
+    <h2>Five steps, nothing to build</h2>
+    <p>For a Google TV or Android TV on Android 8 or later. Made for the TCL 55QM6K; on other TVs it runs, but some
+      remote buttons and the TCL-only steps don't apply. You need <code>adb</code> on your computer.</p>
+  </div>
+  <ol class="steps">
+    <li>
+      <h3>Turn on debugging</h3>
+      <p>On the TV: Settings → System → Developer options → Network debugging (or USB debugging). Note the TV's address.</p>
+    </li>
+    <li>
+      <h3>Download and check the APKs</h3>
+      <p>From the <a href="https://github.com/Prajwal-Prathiksh/viewport/releases/latest">latest release</a>, by hand or with <code>gh</code>:</p>
+      <pre><code>gh release download --repo Prajwal-Prathiksh/viewport --pattern '*.apk' --pattern SHA256SUMS
+sha256sum -c SHA256SUMS
+adb connect &lt;tv ip&gt;:5555          # accept the prompt on the TV</code></pre>
+    </li>
+    <li>
+      <h3>Install the weather helper, then the launcher</h3>
+      <p>The helper first, so Android grants the launcher its weather permission. The helper is optional; without it Home has no weather line.</p>
+      <pre><code>adb -s &lt;tv ip&gt;:5555 install -r viewport-weather-*.apk
+adb -s &lt;tv ip&gt;:5555 shell 'appops set com.viewport.weather AUTO_START allow; appops write-settings'   # TCL only
+adb -s &lt;tv ip&gt;:5555 install -r viewport-[0-9]*.apk</code></pre>
+    </li>
+    <li>
+      <h3>Make Viewport the Home screen</h3>
+      <p>Google TV has no setting to choose a launcher, so its own Home is disabled, never uninstalled. Then turn on the card's listener, the remote's helper and the equalizer.</p>
+      <pre><code>adb -s &lt;tv ip&gt;:5555 shell cmd package set-home-activity --user 0 com.viewport.tv/.MainActivity
+adb -s &lt;tv ip&gt;:5555 shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
+adb -s &lt;tv ip&gt;:5555 shell cmd notification allow_listener com.viewport.tv/com.viewport.tv.MediaListenerService
+adb -s &lt;tv ip&gt;:5555 shell 'settings put secure enabled_accessibility_services com.viewport.tv/.HomeKeyService; settings put secure accessibility_enabled 1'
+adb -s &lt;tv ip&gt;:5555 shell 'pm grant com.viewport.tv android.permission.RECORD_AUDIO; appops set com.viewport.tv RECORD_AUDIO ignore'</code></pre>
+    </li>
+    <li>
+      <h3>Add pictures</h3>
+      <p>The APKs carry none. From a checkout of the repository, push the public paintings and settings (needs ImageMagick 7 with AVIF):</p>
+      <pre><code>TV_HOST=&lt;tv ip&gt; scripts/push_theme.sh</code></pre>
+    </li>
+  </ol>
+  <p class="undo"><b>Changed your mind?</b> <code>adb -s &lt;tv ip&gt;:5555 shell pm enable com.google.android.apps.tv.launcherx</code> brings the TV's own Home back.</p>
+</section>
+
+<!-- Developers: build, theme and the parts. -->
+<section id="developers" class="dev">
+  <div class="section-head">
+    <p class="eyebrow">Developers</p>
+    <h2>Build it, theme it, change it</h2>
+    <p>Plain Java with AndroidX RecyclerView and DynamicAnimation, <code>minSdk</code> 26. The glass is AGSL on
+      Android 13 and later; the Now playing scene is OpenGL ES 3.0.</p>
+  </div>
+  <div class="dev-grid">
+    <div class="dev-card">
+      <h3>Build and install</h3>
+      <pre><code>export JAVA_HOME=$(mise where java@temurin-17) ANDROID_HOME=$HOME/Android/Sdk
+(cd launcher &amp;&amp; ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease)
+(cd launcher &amp;&amp; HOME_KEY_SERVICE=1 ./build-and-install.sh)</code></pre>
+      <p><code>HOME_KEY_SERVICE=1</code> keeps the remote's button helper on. Without the release key, both apps are
+        signed with your laptop's debug key, which works as long as both come from the same laptop.</p>
+    </div>
+    <div class="dev-card">
+      <h3>Your own pictures</h3>
+      <pre><code>theme/gallery/&lt;collection&gt;/      # AVIF, JPEG, PNG or WebP, any size
+theme/gallery/&lt;collection&gt;/captions.json
+scripts/push_theme.sh               # build, sync what changed, restart Home</code></pre>
+      <p>Pictures are cover-cropped to 1920×1080 with even sides (the TV's AVIF decoder refuses odd ones). Every
+        launcher setting lives in <code>theme/config.json</code>.</p>
+    </div>
+    <div class="dev-card wide">
+      <h3>What goes on the TV</h3>
+      <table>
+        <tr><th>Part</th><th>What it does</th><th>Network</th></tr>
+        <tr><td><code>launcher/</code><br><small>com.viewport.tv</small></td><td>Home, the dock, gallery and screensaver, Now playing, Inputs, settings, the remote's button remaps</td><td><b>none</b>: no <code>INTERNET</code> permission</td></tr>
+        <tr><td><code>apps/weather/</code><br><small>com.viewport.weather</small></td><td>A hidden helper that fetches the weather and hands it over through a signature-protected provider</td><td><code>api.open-meteo.com</code> only</td></tr>
+        <tr><td><code>theme/</code></td><td>Settings, gallery collections and wallpapers; five public-domain paintings by default</td><td>n/a</td></tr>
+        <tr><td><code>debloat.txt</code></td><td>Packages disabled on the TV, never uninstalled; <code>tools/restore.sh</code> brings them back</td><td>n/a</td></tr>
+      </table>
+    </div>
+    <div class="dev-card">
+      <h3>Releases</h3>
+      <p>A tag <code>v&lt;versionName&gt;</code> builds and signs both APKs in GitHub Actions and publishes them with
+        their SHA-256 sums and notes from the merged pull requests.</p>
+    </div>
+    <div class="dev-card">
+      <h3>Built on cleanyourtv</h3>
+      <p>Viewport starts from <a href="https://github.com/Gathin23/cleanyourtv">cleanyourtv</a> (MIT, by Gathin23):
+        its launcher, its debloat method and the tools that drive the TV over ADB.</p>
+    </div>
+  </div>
+</section>
+
+<section id="privacy" class="privacy">
+  <div class="privacy-inner">
+    <div class="shield"><img src="assets/viewport-mark.webp" alt=""></div>
+    <div>
+      <h2>Private by construction</h2>
+      <ul>
+        <li><b>The launcher can't reach the internet.</b> It has no <code>INTERNET</code> permission and no network library. No analytics, no telemetry.</li>
+        <li><b>Each online feature is its own helper app</b> with one named host. The weather helper talks only to Open-Meteo and sends nothing that identifies the TV, you or your network.</li>
+        <li><b>The equalizer hears only the TV's own output.</b> It reads Android's Visualizer on the output mix; the microphone app-op is set to ignore, and CI checks that no code opens a microphone.</li>
+        <li><b>Nothing is uninstalled.</b> Stock apps are disabled, and one command restores them.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <img class="foot-banner" src="assets/banner.webp" alt="Viewport: a calm, private Home for Google TV">
+  <p>Viewport · MIT licence · <a href="https://github.com/Prajwal-Prathiksh/viewport">Source on GitHub</a></p>
+  <p class="small">Paintings: Hokusai, Monet, Bierstadt, Friedrich and Cole, all in the public domain. Font: Outfit (SIL Open Font License). App names in the
+    demo belong to their owners and are drawn as plain text, not their logos. The demo's music is synthesised in your
+    browser.</p>
+</footer>
+
+<div class="lightbox" id="lightbox"><img alt=""><button aria-label="Close">×</button></div>
+
+<script src="demo.js"></script>
+<script src="nowplaying.js"></script>
+</body>
+</html>

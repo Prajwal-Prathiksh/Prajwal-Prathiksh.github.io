@@ -34,26 +34,26 @@
     "sharp": true
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.6",
+    "@astrojs/sitemap": "^3.7.7",
     "@fontsource-variable/cinzel": "^5.3.0",
     "@fontsource-variable/fraunces": "^5.3.0",
     "@fontsource-variable/manrope": "^5.3.0",
     "@fontsource/dejavu-mono": "^5.3.0",
     "@fontsource/libertinus-serif": "^5.3.0",
-    "astro": "^7.4.13",
+    "astro": "^7.4.14",
     "jsqr": "^1.4.0",
     "lean-qr": "^2.7.4",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@cloudflare/workers-types": "^5.20261129.1",
+    "@cloudflare/workers-types": "^5.20261202.1",
     "@types/three": "^0.187.0",
     "esbuild": "^0.28.2",
-    "playwright-core": "^1.65.1",
+    "playwright-core": "^1.65.2",
     "typescript": "^6.0.3",
     "workbox-build": "^7.4.1",
-    "wrangler": "^4.169.1"
+    "wrangler": "^4.171.0"
   },
   "overrides": {
     "workbox-build": {

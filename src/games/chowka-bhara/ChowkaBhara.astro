@@ -1,185 +1,95 @@
 ---
 /**
- * Chowka Bhara on one device: the setup form, the chalk board, the cowrie tray, the deals
- * layer and the race replay, for people sharing a screen with up to three computer players.
- * Play with friends rooms reuse this page: the room (`src/multiplayer/room.ts`) loads it in an
- * iframe with `?room=1`, and the script then sets up and runs the match as the room's host, or
- * mirrors the host as a guest (protocol in `src/multiplayer/room-frame.ts`). Rules, computers and deals live in `src/games/chowka-bhara/`;
- * the page owns the match flow and its presentation. The frontmatter only renders static
- * markup: the pawn sprites, the initial 5×5 board and the setup's board previews.
+ * Chowka Bhara on one device: the chalk board on a red-oxide floor in window light, the players'
+ * chances, the cowrie tray, the throw picker and the New game dialog, with the deals layer, the
+ * board history and the race replay, for people sharing a screen with up to three computer
+ * players. Play with friends rooms reuse this page: the room (`src/multiplayer/room.ts`) loads it
+ * in an iframe with `?room=1`, and the script then sets up and runs the match as the room's host,
+ * or mirrors the host as a guest (protocol in `src/multiplayer/room-frame.ts`). Rules, computers
+ * and deals live in `src/games/chowka-bhara/`; the page owns the match flow and its presentation.
+ * The frontmatter renders static markup only: both boards' chalk (Floor.astro), the stones
+ * (Stones.astro) and the dialog's board pictures.
  */
 import Base from '../../layouts/Base.astro';
-import ZenToggle from '../../components/ZenToggle.astro';
-import CowrieSprite from '../../components/CowrieSprite.astro';
-import './setup.css';
-import { chalkBoard, miniBoard } from './draw';
-import { boardFor, type BoardSize } from './rules';
+import Floor from './Floor.astro';
+import Stones from './Stones.astro';
+import './floor.css';
 
-
-/**
- * Pebble shading for the `#pawn-<id>` sprite symbols. The client script has its own COLOURS
- * table, with the same ids, for the chalk and rangoli tints it draws at run time.
- */
-const COLOURS = [
-  { id: 'blue', name: 'Blue', light: '#b4d5ff', mid: '#3277cf', dark: '#123d80' },
-  { id: 'red', name: 'Red', light: '#ffb098', mid: '#e54e38', dark: '#8e2518' },
-  { id: 'yellow', name: 'Yellow', light: '#fff3a5', mid: '#f0b51e', dark: '#986206' },
-  { id: 'green', name: 'Green', light: '#c4f3b3', mid: '#38a65a', dark: '#196235' },
+/** The New game dialog's rows, one per colour, in the script's COLOURS order. */
+const SEATS = [
+  { id: 'blue', name: 'Blue' },
+  { id: 'red', name: 'Red' },
+  { id: 'yellow', name: 'Yellow' },
+  { id: 'green', name: 'Green' },
 ];
-
+/** The Speed menu: a multiplier on every animation and pause. */
+const SPEEDS = [
+  { label: 'Slow', value: 1.8 },
+  { label: 'Normal', value: 1 },
+  { label: 'Fast', value: 0.4 },
+  { label: 'Very fast', value: 0.2 },
+  { label: 'Ultra fast', value: 0.1 },
+];
 ---
 
-<Base title="Chowka Bhara" description="Chowka Bhara, the cowrie-shell race game, chalked on a red-oxide floor. Play against up to three computer players.">
-  <p class="back"><a href="/">← Pocket Arcade</a></p>
-  <h1>Chowka Bhara</h1>
-  <p class="muted intro">ಚೌಕ ಬಾರ · the cowrie race game, chalked on the floor.</p>
+<Base wide title="Chowka Bhara" description="Chowka Bhara, the cowrie-shell race game, chalked on a red-oxide floor. Play against up to three computer players, or with friends.">
+  <div class="cb" id="cb" data-size="5">
+    <Stones />
+    <canvas class="daylight" aria-hidden="true"></canvas>
+    <canvas class="motes" aria-hidden="true"></canvas>
 
-  <CowrieSprite />
-  <svg class="sprite" aria-hidden="true" focusable="false">
-    <defs>
-      {
-        COLOURS.map((c) => (
-          <radialGradient id={`pebble-${c.id}`} cx="36%" cy="30%" r="75%">
-            <stop offset="0" stop-color={c.light} />
-            <stop offset="0.45" stop-color={c.mid} />
-            <stop offset="1" stop-color={c.dark} />
-          </radialGradient>
-        ))
-      }
-      {
-        COLOURS.map((c) => (
-          <symbol id={`pawn-${c.id}`} viewBox="0 0 40 40">
-            <ellipse cx="20" cy="23" rx="17" ry="14.5" fill="rgb(20 5 0 / 0.35)" />
-            <ellipse cx="20" cy="20" rx="16.5" ry="14.5" fill={`url(#pebble-${c.id})`} />
-            <ellipse cx="14" cy="13" rx="6" ry="3.6" fill="#fff" opacity="0.5" transform="rotate(-18 14 13)" />
-            <ellipse cx="20" cy="20" rx="16.5" ry="14.5" fill="none" stroke="rgb(0 0 0 / 0.25)" stroke-width="1" />
-          </symbol>
-        ))
-      }
-    </defs>
-  </svg>
-
-  <div class="game-area" data-zen>
-    <form id="setup" class="setup chowka-setup">
-      <nav class="play-modes" aria-label="How are you playing?">
-        <span class="play-mode current" aria-current="page">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
-          <span><strong>This device</strong><small>Share one phone, or play the computer</small></span>
-        </span>
-        <a class="play-mode" href="/friends/#game=chowka-bhara&online">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3z"/></svg>
-          <span><strong>Online</strong><small>Friends on their own phones, anywhere</small></span>
-        </a>
-        <a class="play-mode" href="/friends/#game=chowka-bhara&nearby">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.2" r="1.3" class="dot"/></svg>
-          <span><strong>Nearby</strong><small>Same Wi-Fi or hotspot, no internet</small></span>
-        </a>
-      </nav>
-      <section class="setup-block" aria-labelledby="players-title">
-        <div class="block-head">
-          <h2 id="players-title">Players</h2>
-          <span id="player-count" class="count-pill" aria-live="polite"></span>
+    <header class="cb-head">
+      <h1>
+        <a class="back" href="/" aria-label="Back to Pocket Arcade" title="Pocket Arcade"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></a>
+        Chowka Bhara
+      </h1>
+      <div class="actions" id="setup-actions">
+        <div class="sizes" role="group" aria-label="New game on a board size">
+          {[5, 7].map((n) => <button type="button" data-board={n} aria-pressed={n === 5 ? 'true' : 'false'}>{n}×{n}</button>)}
         </div>
-        <div id="seat-grid" class="seat-grid"></div>
-        <details id="style-guide" class="style-guide">
-          <summary>What do the computer personalities do?</summary>
-          <ul>
-            <li><strong>Balanced</strong> weighs a useful hit against a safer route home.</li>
-            <li><strong>Aggressive</strong> may take a hit instead of the shorter route to the centre.</li>
-            <li><strong>Cautious</strong> often stops on a crossed safe square to avoid being hit.</li>
-            <li><strong>Builder</strong> looks for pairs that can slow pawns coming behind.</li>
-            <li><strong>Racer</strong> pushes toward the centre, even when a hit is available.</li>
-          </ul>
-          <p class="hint muted">Computers also learn how everyone plays as the game goes on.</p>
-        </details>
-      </section>
-      <div class="setup-split">
-        <section class="setup-block" aria-labelledby="board-title">
-          <div class="block-head"><h2 id="board-title">Board</h2></div>
-          <div class="board-pick">
-            <label class="board-card"><input type="radio" name="board" value="5" checked /><span class="mini-board" aria-hidden="true"><Fragment set:html={miniBoard(5)} /></span><span class="board-text"><strong>5×5</strong><small>4 pawns</small></span></label>
-            <label class="board-card"><input type="radio" name="board" value="7" /><span class="mini-board" aria-hidden="true"><Fragment set:html={miniBoard(7)} /></span><span class="board-text"><strong>7×7</strong><small>6 pawns</small></span></label>
-          </div>
-        </section>
-        <section class="setup-block" aria-labelledby="entry-title">
-          <div class="block-head"><h2 id="entry-title">Entering the board</h2></div>
-          <div class="segmented" role="radiogroup" aria-labelledby="entry-title">
-            <label><input type="radio" name="entry" value="home" checked /><span>On home</span></label>
-            <label><input type="radio" name="entry" value="all" /><span>All on <b class="bonus-pair">4 or 8</b></span></label>
-            <label><input type="radio" name="entry" value="each" /><span>Each on <b class="bonus-pair">4 or 8</b></span></label>
-          </div>
-          <p id="entry-hint" class="hint muted">All four pawns begin on your home square.</p>
-        </section>
+        <button type="button" class="setup" id="newgame">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h5m6 0h7M3 17h10m6 0h2" /><circle cx="11" cy="7" r="3" /><circle cx="16" cy="17" r="3" /></svg>Setup
+        </button>
       </div>
-      <fieldset id="debug-row" hidden>
-        <legend>Testing</legend>
-        <label class="check"><input type="checkbox" name="pickThrows" /> Choose my own throws instead of throwing the cowries</label>
-        <label class="check">
-          Also choose throws for
-          <select name="pickFor" id="pick-for"><option value="">no computer</option></select>
-        </label>
-        <label class="check">
-          Jump to the end, where
-          <select name="endgame">
-            <option value="">off (play from the start)</option>
-            <option value="1">your last move wins 1st</option>
-            <option value="2">your last move takes 2nd</option>
-            <option value="3">your last move takes 3rd</option>
-            <option value="4">a computer's last move leaves you last</option>
-          </select>
-        </label>
-        <p class="hint muted">The jump plays a quick game behind the scenes, then resumes one finishing move before the end; "you" is the first seat, which must be a person.</p>
-      </fieldset>
-      <div class="setup-actions">
-        <button type="submit" class="btn primary start-button" id="start-button">Start game</button>
-        <ZenToggle />
-      </div>
-    </form>
+    </header>
 
-    <div id="matchbar" class="matchbar" hidden>
-      <label>
-        Speed
-        <select id="speed">
-          <option value="1.8">Slow</option>
-          <option value="1" selected>Normal</option>
-          <option value="0.4">Fast</option>
-          <option value="0.2">Very fast</option>
-          <option value="0.1">Ultra fast</option>
-        </select>
-      </label>
-      <button type="button" class="btn" id="newgame">New game</button>
-      <button type="button" class="btn guide-toggle" id="entry-toggle" aria-pressed="false" aria-controls="entry-guides" title="Show where each colour turns into the next ring in, once it has hit someone">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7a6 6 0 0 1 6 6v6m-4-4 4 4 4-4" /></svg>
-        Inner-ring entries
+    <div class="guides" role="group" aria-label="Chalk guides and speed">
+      <button type="button" id="home-toggle" data-guide="homes" aria-pressed="false" title="Mark each player's home square">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="1 4" /><path d="M8 8l8 8M16 8l-8 8" /></svg>
+        Homes
       </button>
-      <button type="button" class="btn guide-toggle" id="home-toggle" aria-pressed="false" aria-controls="home-guides" title="Highlight each player's home square">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M8 8h8v8H8z" /></svg>
-        Home squares
+      <button type="button" id="entry-toggle" data-guide="routes" aria-pressed="false" title="Show where each colour turns into the next ring in, once it has hit someone">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21l-8 -8V3m-6 6 6-6 6 6" /></svg>
+        Ring entries
       </button>
-      <ZenToggle />
+      <div class="speed" id="speed-menu">
+        <button type="button" class="speed-trigger" aria-expanded="false" aria-controls="rates">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18a10 10 0 1 1 18 0M12 15l5-6" /><circle cx="12" cy="15" r="1.5" /></svg>
+          <span>Normal</span>
+          <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" /></svg>
+        </button>
+        <div id="rates" hidden role="group" aria-label="Animation speed">
+          {SPEEDS.map(({ label, value }) => (
+            <button type="button" value={value} aria-pressed={value === 1 ? 'true' : 'false'}>
+              {label}
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10l4 4 8-9" /></svg>
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
 
-    <div class="play">
+    <div class="table">
       <div class="floor" id="floor">
-        <div class="board-square">
-        <svg class="board" viewBox="0 0 700 700" aria-hidden="true">
-          <defs>
-            <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
-              <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="5" result="noise"></feTurbulence>
-              <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.5" xChannelSelector="R" yChannelSelector="G" result="rough"></feDisplacementMap>
-              <feColorMatrix in="noise" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 1.25" result="holes"></feColorMatrix>
-              <feComposite in="rough" in2="holes" operator="in"></feComposite>
-            </filter>
-          </defs>
-
-          <g id="home-guides" class="home-guides" visibility="hidden"></g>
-          <g id="board-chalk" class="chalk" filter="url(#chalk)"><Fragment set:html={chalkBoard(5)} /></g>
-          <g id="yards" class="chalk yards" filter="url(#chalk)"></g>
-          <g id="entry-guides" class="entry-guides" visibility="hidden"></g>
-          <g id="pairs" class="chalk pairmarks" filter="url(#chalk)"></g>
-          <g id="marks"></g>
-        </svg>
-        <div id="pawns" class="pawns"></div>
+        <div class="lean">
+          <Floor size={5} />
+          <Floor size={7} />
+          <svg class="overlay" viewBox="0 0 724 724" aria-hidden="true">
+            <g id="pairs" class="pairmarks" filter="url(#dust)"></g>
+            <g id="marks"></g>
+          </svg>
+          <div id="pawns" class="pawns"></div>
+        </div>
         <!-- Deals happen over the board, where the player is already looking. -->
         <div id="diplomacy" class="diplomacy" aria-live="polite">
           <div class="dip-top">
@@ -193,36 +103,35 @@ const COLOURS = [
           </div>
           <div id="toasts" class="toasts"></div>
         </div>
-        <div id="move-picker" class="move-picker" role="dialog" aria-label="Choose a throw for this pawn" hidden>
-          <div class="move-picker-heading"><span>Use a throw</span><button type="button" id="move-picker-close" aria-label="Cancel move">×</button></div>
-          <div id="choices" class="choices"></div>
-        </div>
-        </div>
-
-        <div class="thrower" id="thrower" hidden>
-          <div id="throw-player" class="throw-player">
-            <svg viewBox="0 0 40 40" aria-hidden="true"><use id="throw-player-pawn" /></svg>
-            <span id="throw-player-name"></span>
-          </div>
-          <div id="shells" class="shells" aria-hidden="true">
-            {[0, 1, 2, 3].map(() => <svg class="cowrie" viewBox="0 0 24 32"><use href="#cowrie-back" /></svg>)}
-            <!-- The script redraws the shells for the chosen board: four on 5x5, six on 7x7. -->
-          </div>
-          <p id="thrown" class="thrown" aria-live="polite"></p>
-          <div class="throw-actions">
-            <button type="button" class="btn primary" id="throw" hidden>Throw cowries</button>
-            <button type="button" class="btn skip" id="watch" hidden>Watch the rest</button>
-            <div id="pick" class="pick" hidden>
-              <span>or choose:</span>
-              <span id="pick-values">{[1, 2, 3, 4, 8].map((v) => <button type="button" class="value" data-throw={v}>{v}</button>)}</span>
-            </div>
-            <div id="bank" class="bank"></div>
-          </div>
-        </div>
       </div>
 
-      <div class="side">
+      <section class="players" aria-label="Players">
+        <div id="win-outlook" class="outlook" hidden>
+          <strong id="win-heading">1st place outlook</strong>
+          <span id="win-note" class="win-note"></span>
+          <button type="button" id="win-help-toggle" class="win-help-toggle" aria-label="How are the chances estimated?" aria-controls="win-help" aria-expanded="false">?</button>
+        </div>
+        <p id="win-help" class="win-help" hidden>Live estimate of each player's chance of the next place still open, from the same trained network the computers play with. It updates after each throw and move; finished players show their place.</p>
+        <ol id="players" class="player-list"></ol>
+      </section>
+
+      <section class="tray" id="thrower" aria-label="Cowries">
         <p id="status" class="status" aria-live="polite"></p>
+        <canvas class="shells" aria-hidden="true"></canvas>
+        <div class="tray-actions">
+          <p id="thrown" class="thrown" aria-live="polite"></p>
+          <div id="bank" class="bank" aria-label="Held throws"></div>
+          <button type="button" class="primary throw" id="throw" hidden>Throw cowries</button>
+          <button type="button" class="primary" id="setup-open" hidden>New game</button>
+          <button type="button" class="quiet" id="watch" hidden>Watch the rest</button>
+          <div id="pick" class="pick" hidden>
+            <span>or choose:</span>
+            <span id="pick-values"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="notes" aria-label="Notes">
         <p id="social-notice" class="social-notice" aria-live="polite"></p>
         <div id="history-controls" class="history-controls" hidden>
           <button type="button" id="history-back" class="icon-btn" aria-label="Previous board position" title="Previous position">
@@ -238,106 +147,193 @@ const COLOURS = [
         </div>
         <p id="history-description" class="history-description" aria-live="polite" hidden></p>
         <button type="button" id="hint-button" class="btn hint-button" hidden>Hint</button>
-        <p id="hint-text" class="hint-text muted" aria-live="polite"></p>
-        <p id="last" class="muted last"></p>
-        <section id="win-outlook" class="win-outlook" aria-label="Estimated chances of taking the next place" hidden>
-          <header>
-            <strong id="win-heading">1st place outlook</strong>
-            <span id="win-note" class="win-note"></span>
-            <button type="button" id="win-help-toggle" class="win-help-toggle" aria-label="How are win chances estimated?" aria-controls="win-help" aria-expanded="false">?</button>
-          </header>
-          <div id="win-bar" class="win-bar"></div>
-          <p id="win-help" class="win-help" hidden>Live estimate for the next place still open, from the same trained network the computers play with. Finished players leave the bar, and it updates after each roll and move.</p>
-        </section>
+        <p id="hint-text" class="hint-text" aria-live="polite"></p>
+        <p id="last" class="last"></p>
         <button type="button" id="trajectory-open" class="btn trajectory-open" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M4 15l4.5-5 4 3 7.5-8" /></svg>
           Race replay
         </button>
-        <ol id="players" class="players"></ol>
+      </section>
+    </div>
+
+    <section id="throw-picker" popover="manual" role="dialog" aria-labelledby="throw-title">
+      <div class="heading">
+        <h2 id="throw-title">Choose a throw</h2>
+        <button type="button" class="close" id="move-picker-close" aria-label="Cancel move">×</button>
       </div>
+      <div class="moves" id="choices"></div>
+    </section>
+
+    <dialog id="setup-dialog" class="new-game" aria-labelledby="setup-title">
+      <form id="setup">
+        <div class="heading">
+          <h2 id="setup-title">New game</h2>
+          <button type="button" class="close" id="setup-close" aria-label="Close">×</button>
+        </div>
+        <nav class="play-modes" aria-label="How are you playing?">
+          <span aria-current="page" title="Share one phone, or play the computer">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></svg>This device
+          </span>
+          <a href="/friends/#game=chowka-bhara&online" title="Friends on their own phones, anywhere">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3z" /></svg>Online
+          </a>
+          <a href="/friends/#game=chowka-bhara&nearby" title="Same Wi-Fi or hotspot, no internet">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0" /><circle cx="12" cy="19.2" r="1.3" /></svg>Nearby
+          </a>
+        </nav>
+        <div class="settings">
+          <fieldset>
+            <legend>Board</legend>
+            <div class="choices">
+              {[5, 7].map((size) => (
+                <label>
+                  <input type="radio" name="board" value={size} checked={size === 5} />
+                  <svg viewBox="0 0 70 70" width="48" aria-hidden="true">
+                    <rect x="1" y="1" width="68" height="68" rx="3" stroke="currentColor" fill="none" stroke-width="2" />
+                    {Array.from({ length: size - 1 }, (_, i) => <path d={`M${70 * (i + 1) / size} 0v70 M0 ${70 * (i + 1) / size}h70`} stroke="currentColor" />)}
+                  </svg>
+                  <span>{size} × {size}<small>{size - 1} pawns</small></span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Players</legend>
+            <div class="choices">{[2, 4].map((n) => <label><input type="radio" name="count" value={n} checked={n === 4} />{n}</label>)}</div>
+          </fieldset>
+          <div class="seats" id="seat-grid">
+            {SEATS.map((seat, i) => (
+              <div class="seat-row" data-colour={seat.id}>
+                <svg class="piece" viewBox="-50 -50 100 100" aria-hidden="true"><use href={`#pebble${i}-0`} x="-50" y="-50" width="100" height="100" /></svg>
+                <span class="seat-who"></span>
+                <select name={`role-${seat.id}`} aria-label={`${seat.name}: who plays`}>
+                  <option value="human">Person</option>
+                  <option value="easy">Easy</option>
+                  <option value="hard">Hard</option>
+                </select>
+              </div>
+            ))}
+          </div>
+          <p id="player-count" class="setup-note" aria-live="polite"></p>
+          <details id="style-guide" class="style-guide">
+            <summary>What do the computer personalities do?</summary>
+            <ul>
+              <li><strong>Balanced</strong> weighs a useful hit against a safer route home.</li>
+              <li><strong>Aggressive</strong> may take a hit instead of the shorter route to the centre.</li>
+              <li><strong>Cautious</strong> often stops on a crossed safe square to avoid being hit.</li>
+              <li><strong>Builder</strong> looks for pairs that can slow pawns coming behind.</li>
+              <li><strong>Racer</strong> pushes toward the centre, even when a hit is available.</li>
+            </ul>
+            Computers also learn how everyone plays as the game goes on.
+          </details>
+          <label class="entry">Entry
+            <select name="entry">
+              <option value="home">Start on home</option>
+              <option value="all">All on 4 or 8</option>
+              <option value="each">Each on 4 or 8</option>
+            </select>
+          </label>
+          <p id="entry-hint" class="setup-note">All four pawns begin on your home square.</p>
+          <fieldset id="debug-row" hidden>
+            <legend>Testing</legend>
+            <label class="check"><input type="checkbox" name="pickThrows" /> Choose my own throws</label>
+            <label class="check">Also for <select name="pickFor" id="pick-for"><option value="">no computer</option></select></label>
+            <label class="check">
+              Jump to the end:
+              <select name="endgame">
+                <option value="">off</option>
+                <option value="1">your last move wins 1st</option>
+                <option value="2">your last move takes 2nd</option>
+                <option value="3">your last move takes 3rd</option>
+                <option value="4">a computer leaves you last</option>
+              </select>
+            </label>
+          </fieldset>
+        </div>
+        <button type="submit" class="primary" id="start-button">Start game</button>
+      </form>
+    </dialog>
+
+    <dialog id="trajectory" class="trajectory" aria-labelledby="trajectory-title">
+      <div class="trajectory-card">
+        <header class="trajectory-head">
+          <div>
+            <p class="trajectory-kicker">Race replay</p>
+            <h2 id="trajectory-title">Game over</h2>
+            <p id="trajectory-sub" class="trajectory-sub"></p>
+          </div>
+          <button type="button" class="trajectory-close" data-trajectory-close aria-label="Close race replay">×</button>
+        </header>
+        <ol id="trajectory-standings" class="trajectory-standings"></ol>
+        <div class="trajectory-chart" data-tj="chart" tabindex="0" aria-label="Outlook chart. Use the arrow keys to step through the game."></div>
+        <div class="trajectory-readout" data-tj="readout" aria-live="polite"></div>
+        <ul class="trajectory-moments" data-tj="moments"></ul>
+        <footer class="trajectory-actions">
+          <button type="button" id="trajectory-watch" class="btn primary" hidden>Watch the rest</button>
+          <button type="button" id="trajectory-new" class="btn">New game</button>
+        </footer>
+      </div>
+    </dialog>
+    <div class="below">
+      <dl id="stats" class="stats"></dl>
+    
+      <details>
+        <summary>How to play</summary>
+        <p>
+          Each player has four pawns waiting beside their edge of the board. Throw the four cowries:
+          the number that land mouth up is your move. All four up is <em>chowka</em> (4), all four down
+          is <em>bhara</em> (8). A 4 or 8 earns another throw, and so does every hit. You can take an
+          earned throw straight away or move first, whichever you like.
+        </p>
+        <p>
+          Spend each throw on a pawn or pair, in any order. You can start all your pawns on your home
+          square (the crossed square on your edge), or spend a chowka or bhara to enter all your waiting pawns
+          together or one at a time, depending on the setup choice. Once in, a pawn stays in.
+          If none of your remaining throws can move a pawn, your moves from that turn are undone.
+        </p>
+        <p>
+          Pawns race anticlockwise round the outer ring. Landing on an opponent's pawn sends it back
+          to its home square, where it starts its lap again, and earns you another throw. The crossed
+          squares and the centre are safe. Until you've hit someone, your pawns can go no further than
+          the square before your home square. After your first hit, they turn into the inner ring
+          there, go round it clockwise, and finish in the centre by exact count.
+        </p>
+        <p>
+          On the outer ring your own pawns can share only the safe squares. In the inner ring, two of
+          your pawns may sit together on a square, and an opponent landing there sends both home.
+          Two pawns meeting on your first inner square, the one just inside your last outer square,
+          can become a pair. Their dotted chalk circle means they are still vulnerable singles.
+          Move one alone to split them, or move them together to commit the pair and make the circle
+          solid. A committed pair always moves together at half the throw (2, 4 and 8 move it 1, 2
+          and 4 squares). An opponent's single must land exactly on the committed pair's square
+          before moving past it. Your own singles can land there or move past freely, and your pair
+          can land on your own singles. Only a pair can hit a pair; a pair landing on lone pawns
+          just shares the square with them. First to bring all their pawns
+          to the centre wins. In the rare case that nobody can move at all, the game is a draw.
+        </p>
+        <p>
+          The 7×7 board plays the same way with six pawns, six cowries and one more ring. A throw is
+          the number of cowries mouth up, 1 to 5; all six up is chowka (6) and all six down is bhara
+          (12), and those two earn another throw and bring pawns in. After the outer ring, a pawn steps
+          diagonally onto the crossed corner of the middle ring, goes clockwise round it, then steps
+          straight in and goes clockwise round the innermost ring to the centre. Pairs form on that
+          first middle-ring square and may sit anywhere inside the outer ring. The four corners of the
+          outer ring and of the middle ring are crossed safe squares too.
+        </p>
+        <p>
+          In games with three or four players you can make deals, from the Deals button over the
+          board. A truce teams up against a clear leader: invite someone into yours or ask to join
+          theirs, so it can be three against one. The leader can fight back by offering one member
+          peace: leave the truce, and the two of you won't hit each other for a while. Partners try to
+          avoid hitting each other but may break their word, and a betrayal is remembered: trust
+          drops, and the victim tends to come after the betrayer. A hit on an ally can be a relay
+          when its bonus throw has a real chance to hit the leader.
+        </p>
+      </details>
+    
+      <p class="muted note">Results are saved on this device only.</p>
     </div>
   </div>
-
-  <dialog id="trajectory" class="trajectory" aria-labelledby="trajectory-title">
-    <div class="trajectory-card">
-      <header class="trajectory-head">
-        <div>
-          <p class="trajectory-kicker">Race replay</p>
-          <h2 id="trajectory-title">Game over</h2>
-          <p id="trajectory-sub" class="trajectory-sub"></p>
-        </div>
-        <button type="button" class="trajectory-close" data-trajectory-close aria-label="Close race replay">×</button>
-      </header>
-      <ol id="trajectory-standings" class="trajectory-standings"></ol>
-      <div class="trajectory-chart" data-tj="chart" tabindex="0" aria-label="Outlook chart. Use the arrow keys to step through the game."></div>
-      <div class="trajectory-readout" data-tj="readout" aria-live="polite"></div>
-      <ul class="trajectory-moments" data-tj="moments"></ul>
-      <p class="trajectory-hint">Hover, drag, or use the arrow keys to step through the game. Each band is the race for one place; a line ends when its player finishes or the place is taken.</p>
-      <footer class="trajectory-actions">
-        <button type="button" id="trajectory-watch" class="btn primary" hidden>Watch the rest</button>
-        <button type="button" id="trajectory-new" class="btn">New game</button>
-        <button type="button" class="btn" data-trajectory-close>Close</button>
-      </footer>
-    </div>
-  </dialog>
-
-  <dl id="stats" class="stats"></dl>
-
-  <details>
-    <summary>How to play</summary>
-    <p>
-      Each player has four pawns waiting beside their edge of the board. Throw the four cowries:
-      the number that land mouth up is your move. All four up is <em>chowka</em> (4), all four down
-      is <em>bhara</em> (8). A 4 or 8 earns another throw, and so does every hit. You can take an
-      earned throw straight away or move first, whichever you like.
-    </p>
-    <p>
-      Spend each throw on a pawn or pair, in any order. You can start all your pawns on your home
-      square (the crossed square on your edge), or spend a chowka or bhara to enter all your waiting pawns
-      together or one at a time, depending on the setup choice. Once in, a pawn stays in.
-      If none of your remaining throws can move a pawn, your moves from that turn are undone.
-    </p>
-    <p>
-      Pawns race anticlockwise round the outer ring. Landing on an opponent's pawn sends it back
-      to its home square, where it starts its lap again, and earns you another throw. The crossed
-      squares and the centre are safe. Until you've hit someone, your pawns can go no further than
-      the square before your home square. After your first hit, they turn into the inner ring
-      there, go round it clockwise, and finish in the centre by exact count.
-    </p>
-    <p>
-      On the outer ring your own pawns can share only the safe squares. In the inner ring, two of
-      your pawns may sit together on a square, and an opponent landing there sends both home.
-      Two pawns meeting on your first inner square, the one just inside your last outer square,
-      can become a pair. Their dotted chalk circle means they are still vulnerable singles.
-      Move one alone to split them, or move them together to commit the pair and make the circle
-      solid. A committed pair always moves together at half the throw (2, 4 and 8 move it 1, 2
-      and 4 squares). An opponent's single must land exactly on the committed pair's square
-      before moving past it. Your own singles can land there or move past freely, and your pair
-      can land on your own singles. Only a pair can hit a pair; a pair landing on lone pawns
-      just shares the square with them. First to bring all their pawns
-      to the centre wins. In the rare case that nobody can move at all, the game is a draw.
-    </p>
-    <p>
-      The 7×7 board plays the same way with six pawns, six cowries and one more ring. A throw is
-      the number of cowries mouth up, 1 to 5; all six up is chowka (6) and all six down is bhara
-      (12), and those two earn another throw and bring pawns in. After the outer ring, a pawn steps
-      diagonally onto the crossed corner of the middle ring, goes clockwise round it, then steps
-      straight in and goes clockwise round the innermost ring to the centre. Pairs form on that
-      first middle-ring square and may sit anywhere inside the outer ring. The four corners of the
-      outer ring and of the middle ring are crossed safe squares too.
-    </p>
-    <p>
-      In games with three or four players you can make deals, from the Deals button over the
-      board. A truce teams up against a clear leader: invite someone into yours or ask to join
-      theirs, so it can be three against one. The leader can fight back by offering one member
-      peace: leave the truce, and the two of you won't hit each other for a while. Partners try to
-      avoid hitting each other but may break their word, and a betrayal is remembered: trust
-      drops, and the victim tends to come after the betrayer. A hit on an ally can be a relay
-      when its bonus throw has a real chance to hit the leader.
-    </p>
-  </details>
-
-  <p class="muted note">Results are saved on this device only.</p>
 </Base>
 
 <script>
@@ -410,7 +406,8 @@ const COLOURS = [
   } from './social';
   import { chooseProposal, wantsDeal } from './diplomacy';
   import { outlook, outlookStrength } from './outlook';
-  import { chalkBoard, unitsOf } from './draw';
+  import { cowrieTray } from './cowrie-tray';
+  import { motion } from './daylight';
   import { copyTurn, resolveTurn } from './match';
   import { rehearseEndgame } from './endgame';
   import { mountTrajectory, type OutlookSample } from './trajectory';
@@ -421,7 +418,7 @@ const COLOURS = [
   interface Seated {
     /** The person's chosen name, or the colour name for a computer. */
     name: string;
-    /** A COLOURS id, used for the `#pawn-<id>` sprite. */
+    /** A COLOURS id; the stones are `#pebble<index in COLOURS>-<pawn>`. */
     colour: string;
     colourName: string;
     /** The computer's difficulty; null for a person. */
@@ -461,8 +458,12 @@ const COLOURS = [
     socialNotice: string;
     /** Which cowries show their mouth, one per shell. */
     shellsUp: boolean[];
+    /** Throws shown so far; a guest plays the throw when this differs from its own count. */
+    tosses: number;
     /** Pawns caught mid-hop: `"player-pawn"` key and board point, as in `hopping`. */
     hopping: [string, [number, number]][];
+    /** Host delay multiplier for guest animations. */
+    pace: number;
     /** Index in the full history of `historyStates[0]`; 0 means the receiver starts its history over. */
     historyOffset: number;
     /** Board positions added since the previous snapshot. */
@@ -473,16 +474,18 @@ const COLOURS = [
   }
 
   /**
-   * Player colours in seating order. `chalk` tints the thrower's label, the outlook bar and the
-   * race replay's lines; `rangoli` is the powder colour for the home-square borders and
-   * ring-entry guides. Red sits close to the red-oxide floor, so its dots get a cream `ring`.
+   * Player colours, in the stones' order (Stones.astro). `chalk` is a pale tint for the race
+   * replay's lines; `rangoli` is the powder colour of the player's home-square border, ring-entry
+   * arrows, yard line and turn marker on the floor.
    */
   const COLOURS = [
-    { id: 'blue', name: 'Blue', chalk: '#b4d5ff', rangoli: '#2f7dff', ring: '' },
-    { id: 'red', name: 'Red', chalk: '#ffb098', rangoli: '#ff2a3d', ring: '#ffe9d4' },
-    { id: 'yellow', name: 'Yellow', chalk: '#fff3a5', rangoli: '#ffc400', ring: '' },
-    { id: 'green', name: 'Green', chalk: '#c4f3b3', rangoli: '#1fbf4f', ring: '' },
+    { id: 'blue', name: 'Blue', chalk: '#b4d5ff', rangoli: '#479aff' },
+    { id: 'red', name: 'Red', chalk: '#ffb098', rangoli: '#ff493d' },
+    { id: 'yellow', name: 'Yellow', chalk: '#fff3a5', rangoli: '#ffd129' },
+    { id: 'green', name: 'Green', chalk: '#c4f3b3', rangoli: '#42ec9c' },
   ];
+  /** A pawn's stone: each colour has one stone per pawn, so a pawn keeps its look all game. */
+  const stoneOf = (colour: string, pawn: number) => `#pebble${COLOURS.findIndex((c) => c.id === colour)}-${pawn}`;
   const STYLES: { id: Style; name: string }[] = [
     { id: 'balanced', name: 'Balanced' },
     { id: 'aggressive', name: 'Aggressive' },
@@ -494,11 +497,11 @@ const COLOURS = [
   const SEATS_FOR: Record<number, Seat[]> = { 2: [0, 2], 4: [0, 1, 2, 3] };
   /**
    * Animation pauses in milliseconds at Normal speed; `wait` scales them by the Speed menu.
-   * `shake` is the cowrie tumble, `step` one hop on the 5×5 board, `think` a computer's pause
+   * `shake` is the cowrie throw (pickup, flight and rebounds), `step` one hop on the 5×5 board, `think` a computer's pause
    * before acting, `between` (halved) the gap after each action, `read` the pause before
    * the next player's turn.
    */
-  const DELAY = { shake: 650, step: 170, think: 650, between: 550, read: 900 };
+  const DELAY = { shake: 1140, step: 170, think: 650, between: 550, read: 900 };
   /** Expected value of one throw on a board. */
   const meanThrow = (size: BoardSize) =>
     throwOdds(boardFor(size)).reduce((sum, [value, odds]) => sum + value * odds, 0);
@@ -512,11 +515,17 @@ const COLOURS = [
   const recordKey = () => boardOf(state).size === 5 ? 'chowka-bhara' : 'chowka-bhara-7x7';
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const rootEl = $('cb');
   const setupEl = $<HTMLFormElement>('setup');
-  const matchbarEl = $('matchbar');
-  const speedEl = $<HTMLSelectElement>('speed');
+  const setupDialogEl = $<HTMLDialogElement>('setup-dialog');
+  /** The header's board-size buttons and Setup: hidden on a room guest, who cannot start games. */
+  const setupActionsEl = $('setup-actions');
+  const setupOpenEl = $<HTMLButtonElement>('setup-open');
+  const sizesEl = setupActionsEl.querySelector<HTMLElement>('.sizes')!;
+  /** Pause multiplier. Motion uses a gentler curve at the faster settings. */
+  let pace = 1;
   const pawnsEl = $('pawns');
-  const shellsEl = $('shells');
+  const tray = cowrieTray(document.querySelector<HTMLCanvasElement>('.shells')!);
   const thrownEl = $('thrown');
   const throwEl = $<HTMLButtonElement>('throw');
   const watchEl = $<HTMLButtonElement>('watch');
@@ -532,7 +541,6 @@ const COLOURS = [
   let pickFor: number | null = null;
   const bankEl = $('bank');
   const choicesEl = $('choices');
-  const movePickerEl = $('move-picker');
   const statusEl = $('status');
   const dealStripEl = $('deal-strip');
   const dealsButtonEl = $<HTMLButtonElement>('deals-button');
@@ -545,7 +553,6 @@ const COLOURS = [
   const hintTextEl = $('hint-text');
   const winOutlookEl = $('win-outlook');
   const winHeadingEl = $('win-heading');
-  const winBarEl = $('win-bar');
   const winNoteEl = $('win-note');
   const winHelpEl = $('win-help');
   const winHelpToggleEl = $<HTMLButtonElement>('win-help-toggle');
@@ -558,12 +565,9 @@ const COLOURS = [
   const lastEl = $('last');
   const playersEl = $('players');
   const statsEl = $('stats');
-  const yardsEl = document.getElementById('yards')!;
   const marksEl = document.getElementById('marks')!;
   const pairsEl = document.getElementById('pairs')!;
-  const entryGuidesEl = document.getElementById('entry-guides')!;
   const entryToggleEl = $<HTMLButtonElement>('entry-toggle');
-  const homeGuidesEl = document.getElementById('home-guides')!;
   const homeToggleEl = $<HTMLButtonElement>('home-toggle');
   const trajectoryEl = $<HTMLDialogElement>('trajectory');
   const trajectoryOpenEl = $<HTMLButtonElement>('trajectory-open');
@@ -659,11 +663,7 @@ const COLOURS = [
   /** How many history positions the host has already sent; the next snapshot starts there. */
   let onlineHistorySent = 0;
   /** Which cowries last landed mouth up, one per shell. */
-  let shellsUp = [false, false, false, false];
-  const boardEl = document.querySelector<SVGElement>('.board')!;
-  const boardChalkEl = document.getElementById('board-chalk')!;
-  const boardSquareEl = document.querySelector<HTMLElement>('.board-square')!;
-  const floorEl = $('floor');
+  let shellsUp: boolean[] = [];
   /** The current seating, as sent to the room and its guests. */
   const roomSeating = (): RoomSeat[] => seated.map((p, i) => ({ id: onlineOwners[i] ?? '', name: p.name, colour: p.colour, level: p.level, style: p.style }));
 
@@ -677,7 +677,7 @@ const COLOURS = [
     const snapshot: OnlineSnapshot = {
       seating: roomSeating(), state, current, turn, turnStartState, phase, placings, social, pendingOffers, watching, turnStartSocial,
       status: statusEl.textContent ?? '', last: lastEl.textContent ?? '', thrown: thrownEl.textContent ?? '',
-      socialNotice: socialNoticeEl.textContent ?? '', shellsUp, hopping: [...hopping],
+      socialNotice: socialNoticeEl.textContent ?? '', shellsUp, tosses, pace, hopping: [...hopping],
       historyOffset: onlineHistorySent,
       historyStates: positions.slice(onlineHistorySent),
       historyLabels: historyDescriptions.slice(onlineHistorySent),
@@ -690,7 +690,11 @@ const COLOURS = [
   const gameOver = () => phase === 'over';
   /** Sleeps `ms` scaled by the Speed menu, then stays blocked while an online room is paused. */
   const wait = async (ms: number) => {
-    await new Promise<void>((r) => setTimeout(r, ms * Number(speedEl.value)));
+    await waitRealTime(ms * pace);
+  };
+  /** Wait for a visual transition whose duration already includes the speed setting. */
+  const waitRealTime = async (ms: number) => {
+    await new Promise<void>((r) => setTimeout(r, ms));
     if (pausePromise) await pausePromise;
   };
 
@@ -746,7 +750,7 @@ const COLOURS = [
     el.textContent = text;
     toastsEl.append(el);
     while (toastsEl.children.length > 3) toastsEl.firstElementChild!.remove();
-    const ms = Math.max(2600, 4200 * Number(speedEl.value));
+    const ms = Math.max(2600, 4200 * pace);
     window.setTimeout(() => { el.classList.add('leaving'); window.setTimeout(() => el.remove(), 400); }, ms);
   }
 
@@ -877,9 +881,10 @@ const COLOURS = [
 
   // ---- Setup ----
   //
-  // One tile per colour. Each seat is a person, a computer, or empty, and the
-  // table needs two or four players with at least one person. Players sit in
-  // the order people first, then computers, each group in colour order.
+  // The New game dialog has one row per colour. A table of two uses blue and yellow, which sit
+  // opposite each other; a table of four uses every colour. Each colour in play is a person or a
+  // computer, and the table needs at least one person. Players sit in the order people first,
+  // then computers, each group in colour order.
 
   type SeatKind = 'human' | 'computer' | 'off';
   // The setup choices, by colour id. They live in memory only, so New game reopens the form
@@ -919,81 +924,66 @@ const COLOURS = [
   const setupValid = () => humanColourIds().length >= 1 && evenTable(humanColourIds().length + computerColourIds().length)
     && (!onlineMode || roomSeatsValid());
 
+  /** The colours a table of two plays with; the other two sit out. */
+  const PAIR_COLOURS = ['blue', 'yellow'];
+
   /**
-   * Room mode: seats the room's people on the first colours, in room order, and fills the table
-   * to two or four: a computer for the fourth seat when three people play, empty seats otherwise.
+   * Room mode: seats the room's people in room order, two people on blue and yellow and three or
+   * four on the first colours, with a computer for the fourth seat when three play.
    */
   function seatRoomPeople() {
-    COLOURS.forEach((c, i) => {
-      if (i < roomPeople.length) { seatKinds[c.id] = 'human'; seatPeople[c.id] = roomPeople[i].id; }
-      else seatKinds[c.id] = roomPeople.length === 3 ? 'computer' : 'off';
+    const order = roomPeople.length === 2 ? PAIR_COLOURS : COLOURS.map((c) => c.id);
+    COLOURS.forEach((c) => { seatKinds[c.id] = roomPeople.length === 2 ? 'off' : 'computer'; });
+    roomPeople.forEach((person, i) => {
+      if (!order[i]) return;
+      seatKinds[order[i]] = 'human';
+      seatPeople[order[i]] = person.id;
     });
   }
 
-  const pawnIcon = (id: string) => `<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#pawn-${id}"/></svg>`;
-  const KIND_ICONS: Record<SeatKind, string> = {
-    human: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.8-3.9 3.6-6 7.2-6s6.4 2.1 7.2 6"/></svg>',
-    computer: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="3.5"/><path d="M12 3v3M9 11v1.5M15 11v1.5M9.5 15.2h5"/></svg>',
-    off: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 17.5 17.5 6.5"/></svg>',
-  };
-  /** Each seat tile's fill and the text colour readable on it, by colour id. */
-  const SEAT_PAINT: Record<string, [string, string]> = {
-    blue: ['#3277cf', '#fff'], red: ['#e54e38', '#fff'], yellow: ['#f0b51e', '#2a1d00'], green: ['#38a65a', '#fff'],
-  };
-  const KIND_NAMES: Record<SeatKind, string> = { human: 'Person', computer: 'Computer', off: 'Empty' };
-
-  /** A seat tile's controls for its kind: a name field, difficulty and personality, or an empty label. */
-  function seatBody(c: (typeof COLOURS)[number]) {
-    const kind = seatKinds[c.id];
-    if (kind === 'human' && onlineMode) {
-      return `<select class="seat-style" name="person-${c.id}" aria-label="${c.name}: who sits here">${roomPeople.map((p) =>
+  /**
+   * A colour row's middle control for its kind: a person's name, or in a room which of the room's
+   * people sits there; a computer's personality (computers go by their colour's name).
+   */
+  function seatWho(c: (typeof COLOURS)[number]) {
+    if (seatKinds[c.id] === 'human' && onlineMode) {
+      return `<select name="person-${c.id}" aria-label="${c.name}: who sits here">${roomPeople.map((p) =>
         `<option value="${escapeHtml(p.id)}"${p.id === seatPeople[c.id] ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>`;
     }
-    if (kind === 'human') {
-      return `<input class="seat-name" type="text" name="human-name-${c.id}" aria-label="${c.name} player's name" autocomplete="off" maxlength="24" value="${escapeHtml(humanName(c.id))}" />`;
+    if (seatKinds[c.id] === 'human') {
+      return `<input type="text" name="human-name-${c.id}" aria-label="${c.name} player's name" autocomplete="off" maxlength="24" value="${escapeHtml(humanName(c.id))}" />`;
     }
-    if (kind === 'computer') {
-      const level = seatLevels[c.id];
-      return `<div class="mini-seg" role="radiogroup" aria-label="${c.name} computer difficulty">${(['easy', 'hard'] as Level[]).map((l) =>
-        `<label><input type="radio" name="level-${c.id}" value="${l}" ${l === level ? 'checked' : ''}/><span>${l === 'easy' ? 'Easy' : 'Hard'}</span></label>`).join('')}</div>
-        <select class="seat-style" name="style-${c.id}" aria-label="${c.name} computer personality">${STYLES.map((style) =>
-          `<option value="${style.id}"${style.id === seatStyles[c.id] ? ' selected' : ''}>${style.name}</option>`).join('')}</select>`;
-    }
-    return `<span class="seat-empty">Empty seat</span>`;
+    return `<select name="style-${c.id}" aria-label="${c.name} computer's personality">${STYLES.map((style) =>
+      `<option value="${style.id}"${style.id === seatStyles[c.id] ? ' selected' : ''}>${style.name}</option>`).join('')}</select>`;
   }
 
   /**
-   * Rebuilds the seat tiles from the setup choices. Needed only when a seat changes kind; other
-   * edits leave the tiles in place, since rebuilding loses keyboard focus.
+   * Shows the setup choices in the dialog's colour rows: colours out of play hidden, who plays each
+   * one, and its name, room person or personality. Rebuilds a row's middle control, so it runs
+   * when a seat changes kind, not on every edit.
    */
   function renderSeatGrid() {
-    seatGridEl.innerHTML = COLOURS.map((c) => {
-      const kind = seatKinds[c.id];
-      const [paint, ink] = SEAT_PAINT[c.id];
-      return `<div class="seat-tile ${kind}" style="--seat: ${paint}; --seat-ink: ${ink}">
-        <div class="seat-top">
-          <span class="seat-pawn">${pawnIcon(c.id)}</span>
-          <div class="kind-switch" role="radiogroup" aria-label="${c.name} seat">${(['human', 'computer', 'off'] as SeatKind[]).map((k) =>
-            `<label title="${KIND_NAMES[k]}"><input type="radio" name="kind-${c.id}" value="${k}" ${k === kind ? 'checked' : ''} aria-label="${c.name}: ${KIND_NAMES[k]}"/>${KIND_ICONS[k]}</label>`).join('')}</div>
-        </div>
-        <div class="seat-body">${seatBody(c)}</div>
-      </div>`;
-    }).join('');
+    const four = COLOURS.every((c) => seatKinds[c.id] !== 'off');
+    setupEl.querySelector<HTMLInputElement>(`input[name="count"][value="${four ? 4 : 2}"]`)!.checked = true;
+    for (const c of COLOURS) {
+      const row = seatGridEl.querySelector<HTMLElement>(`.seat-row[data-colour="${c.id}"]`)!;
+      row.hidden = seatKinds[c.id] === 'off';
+      row.querySelector<HTMLSelectElement>('select[name^="role-"]')!.value = seatKinds[c.id] === 'human' ? 'human' : seatLevels[c.id];
+      row.querySelector('.seat-who')!.innerHTML = seatWho(c);
+    }
   }
 
   /**
-   * Updates the player-count badge, enables Start only for a valid table, and refills the
-   * testing list of computers whose throws you can choose. Its option values are player
-   * indices, which follow `buildSeated`'s order: people first, then computers.
+   * Explains what blocks Start, enables it only for a valid table, and refills the testing list of
+   * computers whose throws you can choose. That list's values are player indices, which follow
+   * `buildSeated`'s order: people first, then computers.
    */
   function refreshSetupStatus() {
     const people = humanColourIds().length;
-    const total = people + computerColourIds().length;
-    const pill = $('player-count');
     const valid = setupValid();
-    pill.textContent = !people ? 'Add a person' : valid ? `${total} players`
-      : onlineMode && evenTable(total) ? 'Seat everyone in the room once' : `${total} player${total === 1 ? '' : 's'} · need 2 or 4`;
-    pill.classList.toggle('warn', !valid);
+    const note = $('player-count');
+    note.textContent = valid ? '' : !people ? 'Make at least one colour a person.' : 'Seat everyone in the room once.';
+    note.classList.toggle('warn', !valid);
     startButtonEl.disabled = !valid;
     $('style-guide').hidden = computerColourIds().length === 0;
     const pickForEl = document.getElementById('pick-for') as HTMLSelectElement;
@@ -1022,12 +1012,20 @@ const COLOURS = [
   const isYou = (i: number) => soloHuman() && seated[i].level === null;
 
   // ---- Board geometry, in board units ----
-  // The grid sits inside a one-unit margin for the waiting pawns, so a 5x5
-  // board is 7 units across and a 7x7 board is 9. Points are [x, y] with y
-  // pointing down, as in the SVG (whose viewBox is 100 per unit), and seat 0's
-  // side is the bottom edge.
+  // A board unit is one grid square. The grid sits inside a one-unit margin, so a 5x5 board is
+  // 7 units across and a 7x7 board is 9. Points are [x, y] with y pointing down, and seat 0's
+  // side is the bottom edge. `onFloor` turns them into the floor drawing's coordinates.
 
-  const units = () => unitsOf(boardOf(state).size);
+  const units = () => boardOf(state).size + 2;
+  /** Grid squares across the floor drawing's 600-unit grid, which Floor.astro insets 62 units in a 724-unit box. */
+  const FLOOR = { box: 724, inset: 62, grid: 600 };
+  /** A board point in the floor drawing's 724-unit coordinates. */
+  const onFloor = ([x, y]: [number, number]): [number, number] => {
+    const cell = FLOOR.grid / boardOf(state).size;
+    return [FLOOR.inset + (x - 1) * cell, FLOOR.inset + (y - 1) * cell];
+  };
+  /** One grid square in the floor drawing's units. */
+  const floorCell = () => FLOOR.grid / boardOf(state).size;
   const middle = () => units() / 2;
   /** The board point at the centre of grid square [row, column]. */
   const centreOf = ([r, c]: readonly [number, number]): [number, number] => [c + 1.5, r + 1.5];
@@ -1057,11 +1055,15 @@ const COLOURS = [
     return [m + dx, m + dy];
   };
 
-  /** Spacing, in board units, between waiting pawns in a yard. */
-  const YARD_GAP = 0.73;
-  /** Where a waiting pawn sits: in a row in the margin beside its player's edge. */
-  const yardSpot = (seat: Seat, pawn: number) =>
-    forSeat(seat, [middle() + (pawn - (boardOf(state).pawns - 1) / 2) * YARD_GAP, units() - 0.5]);
+  /**
+   * Where a waiting pawn sits: in a row on the dotted line in the margin beside its player's
+   * edge, 29 floor units below the grid (Floor.astro draws the line there).
+   */
+  const yardSpot = (seat: Seat, pawn: number) => {
+    const cell = floorCell();
+    const gap = (boardOf(state).size === 5 ? 72 : 52) / cell;
+    return forSeat(seat, [middle() + (pawn - (boardOf(state).pawns - 1) / 2) * gap, units() - 1 + 29 / cell]);
+  };
 
   /**
    * Finished pawns gather in their player's quarter of the centre square, turned towards
@@ -1132,49 +1134,35 @@ const COLOURS = [
 
   // ---- Rendering ----
 
-  /** The size of the chalk grid in the SVG; the server renders the 5×5 one. */
-  let drawnBoard: BoardSize = 5;
   /**
-   * Fits the page to the current board's size: the board's unit count for CSS, one cowrie per
-   * shell the board throws, the testing throw picker's values, and the chalk grid, which is
-   * redrawn only when the size changes.
+   * Fits the page to the current board's size: which chalk drawing shows, one cowrie per shell
+   * the board throws, and the testing throw picker's values.
    */
   function drawBoard() {
-    const { size } = boardOf(state);
-    const extent = unitsOf(size) * 100;
-    boardSquareEl.style.setProperty('--units', String(unitsOf(size)));
-    boardSquareEl.dataset.board = String(size);
-    floorEl.dataset.board = String(size);
     const board = boardOf(state);
-    // Clone the server-rendered shell and button so they keep the page's scoped styles.
-    if (shellsEl.children.length !== board.cowries) {
-      const shell = shellsEl.firstElementChild!;
-      shellsEl.replaceChildren(...Array.from({ length: board.cowries }, () => {
-        const copy = shell.cloneNode(true) as SVGElement;
-        copy.classList.remove('tumble', 'landed');
-        copy.querySelector('use')!.setAttribute('href', '#cowrie-back');
-        return copy;
-      }));
-      shellsUp = Array(board.cowries).fill(false);
-      const picks = $('pick-values');
-      const button = picks.firstElementChild!;
-      picks.replaceChildren(...throwValues(board).map((v) => {
-        const copy = button.cloneNode(true) as HTMLButtonElement;
-        copy.dataset.throw = String(v);
-        copy.textContent = String(v);
-        return copy;
+    rootEl.dataset.size = String(board.size);
+    document.querySelectorAll<HTMLButtonElement>('.sizes [data-board]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b.dataset.board === String(board.size))));
+    if (shellsUp.length !== board.cowries) {
+      // At rest before the first throw: alternate shells mouth up, so the tray reads as cowries.
+      shellsUp = Array.from({ length: board.cowries }, (_, i) => i % 2 === 0);
+      tray.show(shellsUp);
+      $('pick-values').replaceChildren(...throwValues(board).map((v) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'value';
+        button.dataset.throw = String(v);
+        button.textContent = String(v);
+        return button;
       }));
     }
-    if (drawnBoard === size) return;
-    drawnBoard = size;
-    boardEl.setAttribute('viewBox', `0 0 ${extent} ${extent}`);
-    boardChalkEl.innerHTML = chalkBoard(size);
   }
 
   /**
-   * Builds everything that depends on who sits where: the pawn buttons, the home-square
-   * borders, the yard outlines and the ring-entry arrows. Run once per game or setup preview,
-   * after `seated` and `state` are set; `render()` only moves what this creates.
+   * Builds everything that depends on who sits where: the pawn buttons, and each seat's chalk
+   * (home border, ring-entry arrows, yard line) in the colour of the player sitting there, with
+   * empty seats' chalk hidden. Run once per game or setup preview, after `seated` and `state`
+   * are set; `render()` only moves what this creates.
    */
   const buildPawns = () => {
     drawBoard();
@@ -1188,101 +1176,23 @@ const COLOURS = [
         el.className = 'pawn';
         el.dataset.player = String(i);
         el.dataset.pawn = String(j);
-        el.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#pawn-${p.colour}"/></svg>`;
+        // Each stone lies at its own fixed angle, like a stone put down by hand.
+        el.style.setProperty('--turn', `${Math.round(Math.sin((i * 7 + j + 1) * 18) * 65)}deg`);
+        el.innerHTML = `<svg viewBox="-50 -50 100 100" aria-hidden="true"><use href="${stoneOf(p.colour, j)}" x="-50" y="-50" width="100" height="100"/></svg>`;
         el.addEventListener('click', () => onPawn(i, j));
         pawnsEl.append(el);
         return el;
       });
     });
-    // Each home square gets a rangoli border in the player's colour: a ring of
-    // powder dots with a four-petal flower in each corner, inset from the cell
-    // so the chalk cell borders and the safe-square cross stay legible.
-    homeGuidesEl.innerHTML = state.players.map((p, i) => {
-      const [r, c] = board.square(p.seat, 0);
-      const colour = COLOURS.find((entry) => entry.id === seated[i].colour)!;
-      const x = 100 + c * 100;
-      const y = 100 + r * 100;
-      const spots: [number, number][] = [];
-      for (let k = 0; k <= 8; k++) {
-        const t = 12 + k * 9.5;
-        spots.push([t, 12], [t, 88], [12, t], [88, t]);
-      }
-      const corners = [[12, 12], [88, 12], [12, 88], [88, 88]];
-      const dots = (radius: number) => spots.map(([dx, dy]) => `<circle cx="${x + dx}" cy="${y + dy}" r="${radius}"/>`).join('');
-      const petals = (grow: number) => corners.map(([dx, dy]) => [45, 135].map((turn) =>
-        `<ellipse cx="${x + dx}" cy="${y + dy}" rx="${3.4 + grow}" ry="${8.5 + grow}" transform="rotate(${turn} ${x + dx} ${y + dy})"/>`).join('')).join('');
-      const ring = colour.ring ? `<g fill="${colour.ring}">${dots(4.9)}${petals(1.3)}</g>` : '';
-      return `<g class="rangoli" filter="url(#chalk)">${ring}<g fill="${colour.rangoli}">${dots(3.6)}${petals(0)}</g></g>`;
-    }).join('');
-    // A chalk outline for each seat's waiting area.
-    yardsEl.innerHTML = state.players
-      .map((p) => {
-        const [x, y] = forSeat(p.seat, [middle(), units() - 0.5]);
-        const vertical = p.seat % 2 === 1;
-        const long = (board.pawns - 1) * YARD_GAP * 100 + 111;
-        const w = vertical ? 58 : long;
-        const h = vertical ? long : 58;
-        return `<rect x="${x * 100 - w / 2}" y="${y * 100 - h / 2}" width="${w}" height="${h}" rx="29" stroke-dasharray="3 9"/>`;
-      })
-      .join('');
-    // Cross the boundary where each route turns into the next ring in: once on
-    // a 5x5 board, twice on a 7x7. Derive arrows from the routes so they follow
-    // the chosen seats and colours.
-    entryGuidesEl.innerHTML = state.players.flatMap((p, i) => board.ringStarts.slice(1).map((start) => {
-      const [ox, oy] = centreOf(board.square(p.seat, start - 1)).map((n) => n * 100);
-      const [ix, iy] = centreOf(board.square(p.seat, start)).map((n) => n * 100);
-      const [nx, ny] = centreOf(board.square(p.seat, start + 1)).map((n) => n * 100);
-      const dx = (ix - ox) / 100;
-      const dy = (iy - oy) / 100;
-      // Which way the pawn turns once it is inside the new ring.
-      const tx = (nx - ix) / 100;
-      const ty = (ny - iy) / 100;
-      // The head is a solid chevron drawn apart from the dotted shaft: dots
-      // packed into a short head clump into a blob.
-      const head = (x: number, y: number, ux: number, uy: number) =>
-        `M${x - ux * 13 + uy * 10} ${y - uy * 13 - ux * 10}L${x} ${y}L${x - ux * 13 - uy * 10} ${y - uy * 13 + ux * 10}`;
-      let path: string;
-      let tipHead: string;
-      let kind = '';
-      if (dx !== 0 && dy !== 0) {
-        // A diagonal step onto the 7x7 middle ring's crossed corner: cross the
-        // shared corner point, then bend the way the ring runs.
-        const ux = dx / Math.SQRT2;
-        const uy = dy / Math.SQRT2;
-        const px = (ox + ix) / 2;
-        const py = (oy + iy) / 2;
-        const corner = [px + ux * 20, py + uy * 20];
-        const tip = [corner[0] + tx * 28, corner[1] + ty * 28];
-        path = `M${px - ux * 26} ${py - uy * 26}L${corner[0]} ${corner[1]}L${tip[0] - tx * 8} ${tip[1] - ty * 8}`;
-        tipHead = head(tip[0], tip[1], tx, ty);
-        kind = ' kink';
-      } else if (tx === dx && ty === dy) {
-        // The route carries straight on (the 5x5 board): one short arrow across the boundary.
-        const mx = (ox + ix) / 2;
-        const my = (oy + iy) / 2;
-        path = `M${mx - dx * 22} ${my - dy * 22}L${mx + dx * 14} ${my + dy * 14}`;
-        tipHead = head(mx + dx * 22, my + dy * 22, dx, dy);
-      } else {
-        // A small kinked arrow tucked into the corner where the route turns:
-        // it crosses the ring boundary beside the grid line on the side the
-        // pawn turns towards, then bends over that line into the next square.
-        // That leaves the middle of each square clear for pawns.
-        const bx = (ox + ix) / 2 + tx * 36;
-        const by = (oy + iy) / 2 + ty * 36;
-        const corner = [bx + dx * 22, by + dy * 22];
-        const tip = [corner[0] + tx * 32, corner[1] + ty * 32];
-        path = `M${bx - dx * 22} ${by - dy * 22}L${corner[0]} ${corner[1]}L${tip[0] - tx * 8} ${tip[1] - ty * 8}`;
-        tipHead = head(tip[0], tip[1], tx, ty);
-        kind = ' kink';
-      }
-      // Drawn as a dotted powder line, like the rangoli borders on the home squares.
-      const shade = COLOURS.find((c) => c.id === seated[i].colour)!;
-      // The cream ring lifts Red's dots off the floor; on the solid head it
-      // would read as a second chevron, so the head goes without.
-      const ring = shade.ring ? `<path class="ring" d="${path}" stroke="${shade.ring}"/>` : '';
-      return `<g class="entry${kind}" filter="url(#chalk)">${ring}<path d="${path}" stroke="${shade.rangoli}"/>`
-        + `<path class="head" d="${tipHead}" stroke="${shade.rangoli}"/></g>`;
-    })).join('');
+    rootEl.querySelectorAll<SVGElement>('.board .seat, .board .yard').forEach((el) => {
+      const player = state.players.findIndex((pl) => pl.seat === Number(el.dataset.seat));
+      el.classList.toggle('empty', player < 0);
+      if (player < 0) return;
+      const colour = COLOURS.find((c) => c.id === seated[player].colour)!;
+      el.dataset.colour = colour.id;
+      el.style.setProperty('--chalk', colour.rangoli);
+    });
+    rootEl.classList.toggle('delayed', state.entry !== 'home');
   };
 
   /**
@@ -1294,23 +1204,88 @@ const COLOURS = [
       state.players[player].pawns[pawn] === WAITING ? m.from === WAITING : m.pawns.includes(pawn),
     );
 
+  const pickerEl = $('throw-picker');
+  const pickerOpen = () => pickerEl.matches(':popover-open');
+
   /**
-   * Places the move picker at a board point (before `viewPoint`), kept inside the board's
-   * width, and flips it below the pawn when there is no room above.
+   * Pins the throw picker beside the selected pawn, on whichever side of it has more room, with
+   * its point at the pawn. Only the moves scroll when the screen is short.
    */
-  function positionMovePicker(x: number, y: number) {
-    [x, y] = viewPoint([x, y]);
-    const boardWidth = pawnsEl.clientWidth;
-    const halfWidth = movePickerEl.offsetWidth / 2 + 8;
-    const u = units();
-    movePickerEl.style.left = `${Math.max(halfWidth, Math.min(boardWidth - halfWidth, x / u * boardWidth))}px`;
-    movePickerEl.style.top = `${y / u * 100}%`;
-    movePickerEl.classList.toggle('below', y / u * boardWidth < movePickerEl.offsetHeight + 32);
+  function positionMovePicker() {
+    if (selectedPawn === null || !pickerOpen()) return;
+    const rect = pawnEls[current][selectedPawn].getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const above = rect.top > innerHeight - rect.bottom;
+    const room = above ? rect.top : innerHeight - rect.bottom;
+    pickerEl.style.maxHeight = `${Math.max(110, room - 24)}px`;
+    const left = Math.max(10, Math.min(x - pickerEl.offsetWidth / 2, innerWidth - pickerEl.offsetWidth - 10));
+    pickerEl.style.left = `${left}px`;
+    pickerEl.style.top = `${above ? rect.top - pickerEl.offsetHeight - 12 : rect.bottom + 12}px`;
+    pickerEl.style.setProperty('--point', `${Math.max(19, Math.min(x - left, pickerEl.offsetWidth - 19))}px`);
+    pickerEl.classList.toggle('above', above);
+  }
+  window.addEventListener('resize', positionMovePicker);
+  document.addEventListener('scroll', positionMovePicker, { passive: true, capture: true });
+
+  /**
+   * Fills the throw picker with the legal moves for the selected pawn's held throws: one button
+   * per throw value and kind of move, marked with how many of that value are held. Single and
+   * pair moves get their own headed rows when the pawn could do either.
+   */
+  function fillMovePicker(options: Move[]) {
+    const counts = new Map<number, number>();
+    for (const value of turn.bank) counts.set(value, (counts.get(value) ?? 0) + 1);
+    const kindOf = (m: Move) => m.from === WAITING ? 'enter' : m.pawns.length === 2 ? 'pair' : 'single';
+    const both = options.some((m) => kindOf(m) === 'single') && options.some((m) => kindOf(m) === 'pair');
+    const rows = (['single', 'pair', 'enter'] as const).map((kind) => {
+      const moves = options.filter((m) => kindOf(m) === kind).sort((a, b) => a.value - b.value);
+      if (!moves.length) return null;
+      const row = document.createElement('div');
+      row.className = 'move-row';
+      if (both) {
+        const title = document.createElement('h3');
+        title.textContent = kind === 'single' ? 'One stone' : 'Move pair';
+        row.append(title);
+      }
+      const grid = document.createElement('div');
+      grid.className = 'move-grid';
+      grid.style.setProperty('--cols', String(Math.min(moves.length, moves.length === 4 ? 4 : 3)));
+      for (const move of moves) {
+        const held = counts.get(move.value) ?? 1;
+        const detail = kind === 'pair' ? `${move.steps} ${move.steps === 1 ? 'step' : 'steps'}`
+          : kind === 'enter' ? (move.pawns.length > 1 ? 'Enter all' : 'Enter one') : '';
+        const button = choiceButton(String(move.value), move);
+        if (held > 1) {
+          const copies = document.createElement('sup');
+          copies.textContent = `×${held}`;
+          button.append(copies);
+        }
+        if (detail) {
+          const label = document.createElement('small');
+          label.textContent = detail;
+          button.append(label);
+        }
+        button.setAttribute('aria-label', `${kind === 'pair' ? 'Pair' : kind === 'enter' ? detail : 'Single'}, use ${move.value}, ${held} held`
+          + (kind === 'pair' ? `, ${detail}` : ''));
+        grid.append(button);
+      }
+      row.append(grid);
+      return row;
+    });
+    choicesEl.replaceChildren(...rows.filter((r): r is HTMLDivElement => r !== null));
   }
 
-  window.addEventListener('resize', () => {
-    if (!movePickerEl.hidden && selectedPawn !== null) positionMovePicker(...layout(state).get(`${current}-${selectedPawn}`)!);
-  });
+  /** Pawns sharing a grid square with another, drawn smaller so the cluster stays readable: `"player-pawn"` keys. */
+  function crowded(s: State): Set<string> {
+    const board = boardOf(s);
+    const bySquare = new Map<string, string[]>();
+    s.players.forEach((p, i) => p.pawns.forEach((pos, j) => {
+      if (pos === WAITING || pos === board.home) return;
+      const sq = board.square(p.seat, pos).join();
+      bySquare.set(sq, [...(bySquare.get(sq) ?? []), `${i}-${j}`]);
+    }));
+    return new Set([...bySquare.values()].filter((keys) => keys.length > 1).flat());
+  }
 
   /**
    * Redraws everything visible from the current variables: pawns, pair loops, the move picker,
@@ -1325,26 +1300,23 @@ const COLOURS = [
     const spots = layout(viewState);
     const human = phase === 'act' && seated[current]?.level === null && !reviewing && !onlineEnded
       && (!onlineMode || current === onlineSeat);
-    const thrower = seated[current];
-    if (thrower) {
-      document.getElementById('throw-player-pawn')!.setAttribute('href', `#pawn-${thrower.colour}`);
-      $('throw-player-name').textContent = thrower.name === thrower.colourName
-        ? thrower.colourName : `${thrower.name} · ${thrower.colourName}`;
-      $('throw-player').style.setProperty('--player-colour', COLOURS.find((c) => c.id === thrower.colour)!.chalk);
-    }
     const movable = new Set<number>();
     if (human) {
       viewState.players[current].pawns.forEach((_, j) => {
         if (turn.bank.some((value) => movesFor(current, j, value).length)) movable.add(j);
       });
     }
+    const crowd = crowded(viewState);
     seated.forEach((p, i) =>
       pawnEls[i].forEach((el, j) => {
-        const [x, y] = viewPoint(hopping.get(`${i}-${j}`) ?? spots.get(`${i}-${j}`)!);
-        el.style.left = `${(x / units()) * 100}%`;
-        el.style.top = `${(y / units()) * 100}%`;
+        const key = `${i}-${j}`;
+        const [x, y] = onFloor(viewPoint(hopping.get(key) ?? spots.get(key)!));
+        el.style.left = `${(x / FLOOR.box) * 100}%`;
+        el.style.top = `${(y / FLOOR.box) * 100}%`;
         const pos = viewState.players[i].pawns[j];
-        el.classList.toggle('home', pos === boardOf(viewState).home);
+        el.classList.toggle('waiting', pos === WAITING && !hopping.has(key));
+        el.classList.toggle('crowd', crowd.has(key) && !hopping.has(key));
+        el.classList.toggle('home', pos === boardOf(viewState).home && !hopping.has(key));
         el.classList.toggle('movable', i === current && movable.has(j));
         el.classList.toggle('picked', i === current && selectedPawn === j && human);
         el.disabled = !(i === current && movable.has(j));
@@ -1361,42 +1333,27 @@ const COLOURS = [
             if (b <= a || hopping.size) return '';
             const pt = spots.get(`${i}-${a}`);
             if (!pt) return '';
-            const [x, y] = pt;
-            return `<ellipse class="${isPotentialPair(viewState, i, a) ? 'potential' : ''}" cx="${(x + 0.12) * 100}" cy="${y * 100}" rx="44" ry="29"/>`;
+            const [x, y] = onFloor([pt[0] + 0.12, pt[1]]);
+            const cell = floorCell();
+            return `<ellipse class="${isPotentialPair(viewState, i, a) ? 'potential' : ''}" cx="${x}" cy="${y}" rx="${cell * 0.46}" ry="${cell * 0.29}"/>`;
           }),
       )
       .join('');
 
     // Pick a pawn first, then offer the legal moves for its held throws.
     marksEl.innerHTML = '';
-    choicesEl.innerHTML = '';
-    movePickerEl.hidden = !(human && selectedPawn !== null);
-    if (human && selectedPawn !== null) {
-      const options = [...new Set(turn.bank)].flatMap((value) => movesFor(current, selectedPawn!, value));
-      movePickerEl.hidden = !options.length;
-      const [x, y] = spots.get(`${current}-${selectedPawn}`)!;
-      for (const move of options) {
-        const pair = move.pawns.length === 2;
-        const alternative = options.some((m) => m.value === move.value && m.pawns.length !== move.pawns.length);
-        const detail = move.from === WAITING ? move.pawns.length > 1 ? 'Enter all' : 'Enter pawn'
-          : pair ? `Pair · ${move.steps} ${move.steps === 1 ? 'square' : 'squares'}`
-          : alternative ? `Single · ${move.steps} squares` : '';
-        const button = choiceButton(String(move.value), move);
-        button.setAttribute('aria-label', `Use ${move.value}${detail ? `: ${detail}` : ''}`);
-        if (detail) {
-          const label = document.createElement('small');
-          label.textContent = detail;
-          button.append(label);
-        }
-        choicesEl.append(button);
-      }
-      positionMovePicker(x, y);
+    const options = human && selectedPawn !== null
+      ? [...new Set(turn.bank)].flatMap((value) => movesFor(current, selectedPawn!, value)) : [];
+    if (options.length) {
+      fillMovePicker(options);
+      if (!pickerOpen()) pickerEl.showPopover();
+      positionMovePicker();
       if (hintedMove && options.some((m) => sameMove(m, hintedMove!))) {
         const board = boardOf(state);
-        const [tx, ty] = centreOf(hintedMove.to === board.home ? board.centre : board.square(state.players[current].seat, hintedMove.to));
-        marksEl.innerHTML = `<circle class="target" cx="${tx * 100}" cy="${ty * 100}" r="40"/>`;
+        const [tx, ty] = onFloor(centreOf(hintedMove.to === board.home ? board.centre : board.square(state.players[current].seat, hintedMove.to)));
+        marksEl.innerHTML = `<circle class="target" cx="${tx}" cy="${ty}" r="${floorCell() * 0.4}"/>`;
       }
-    }
+    } else if (pickerOpen()) pickerEl.hidePopover();
 
     // Throw and skip buttons, then the banked throws.
     const picking = phase === 'pick';
@@ -1407,6 +1364,10 @@ const COLOURS = [
         ? `Throw again${turn.owed > 1 ? ` (${turn.owed})` : ''}`
         : 'Throw cowries';
     pickEl.hidden = !((human && turn.owed > 0 && pickThrows) || picking);
+    setupOpenEl.hidden = !(phase === 'setup' && (!onlineMode || onlineHosting));
+    // The board size is a setup choice: offered beside Setup only until a game starts.
+    sizesEl.hidden = phase !== 'setup';
+    statusEl.classList.toggle('long', (statusEl.textContent ?? '').length > 28);
     const bank = turn.bank;
     bankEl.innerHTML = '';
     bankEl.setAttribute('aria-label', 'Held throws');
@@ -1445,37 +1406,35 @@ const COLOURS = [
     winOutlookEl.hidden = !showOutlook;
     if (showOutlook) {
       winHeadingEl.textContent = `${target} place outlook`;
-      winOutlookEl.setAttribute('aria-label', `Estimated chances of finishing ${target}`);
       const strength = outlookStrength(winChances);
       winNoteEl.textContent = strength < 0.04 ? 'Wide open'
         : strength < 0.12 ? 'Taking shape' : strength < 0.28 ? 'Clear edge' : 'Strong edge';
-      winBarEl.setAttribute('role', 'img');
-      winBarEl.setAttribute('aria-label', seated.map((player, i) => placed.has(i)
-        ? '' : `${player.name} ${winPercents[i]}%`).filter(Boolean).join(', '));
-      winBarEl.innerHTML = seated.map((player, i) => {
-        const colour = COLOURS.find((entry) => entry.id === player.colour)!.chalk;
-        return !placed.has(i)
-          ? `<span style="width:${winChances[i] * 100}%;--chance-colour:${colour}" title="${escapeHtml(player.name)}: ${winPercents[i]}%"></span>`
-          : '';
-      }).join('');
     }
 
     renderDiplomacy(human, reviewing);
     playersEl.innerHTML = seated
       .map((p, i) => {
         const pl = viewState.players[i];
+        const colour = COLOURS.find((c) => c.id === p.colour)!;
         const tag = p.level ? `${p.level === 'easy' ? 'Easy' : 'Hard'} · ${STYLES.find((x) => x.id === p.style)!.name}` : '';
         const place = reviewing ? -1 : placings.indexOf(i);
         const truce = truceOf(social, i);
         const peace = social.deals.filter((d) => d.kind === 'peace' && d.members.includes(i));
         const wary = !reviewing && seated[current]?.level === null && i !== current && social.trust[current]?.[i] < 0.36;
-        return `<li class="${!reviewing && i === current && phase !== 'over' && phase !== 'setup' ? 'now' : ''}">
-          <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#pawn-${p.colour}"/></svg>
-          <span class="pname">${escapeHtml(p.name)}${tag ? ` <small>${tag}</small>` : ''}${place >= 0 ? ` <em class="place">${ordinal(place + 1)}</em>` : ''}</span>
-          <span class="pinfo">${showOutlook && !placed.has(i) ? `<span class="win-chance" title="Estimated chance to finish ${target}">${winPercents[i]}%</span>` : ''}${pl.hasHit ? '<b title="Has hit someone, so the inner ring is open">hit ✓</b>' : ''}
-          ${truce && !reviewing ? `<span class="truce-tag" title="Truce with ${escapeHtml(listNames(truce.members.filter((m) => m !== i)))} against ${escapeHtml(nameOf(truce.target!))}">🤝 vs ${escapeHtml(nameOf(truce.target!))}</span>` : ''}
-          ${peace.length && !reviewing ? `<span class="truce-tag peace" title="Peace with ${escapeHtml(listNames(peace.flatMap((d) => d.members).filter((m) => m !== i)))}">☮ ${escapeHtml(listNames(peace.flatMap((d) => d.members).filter((m) => m !== i)))}</span>` : ''}
-          ${wary ? '<span class="wary-tag" title="Recent betrayal makes a deal unlikely">wary</span>' : ''}</span>
+        const chance = showOutlook && !placed.has(i);
+        const tags = [
+          tag ? `<span>${tag}</span>` : '',
+          pl.hasHit ? '<span title="Has hit someone, so the inner ring is open">hit ✓</span>' : '',
+          truce && !reviewing ? `<span class="truce-tag" title="Truce with ${escapeHtml(listNames(truce.members.filter((m) => m !== i)))} against ${escapeHtml(nameOf(truce.target!))}">🤝 vs ${escapeHtml(nameOf(truce.target!))}</span>` : '',
+          peace.length && !reviewing ? `<span class="truce-tag peace" title="Peace with ${escapeHtml(listNames(peace.flatMap((d) => d.members).filter((m) => m !== i)))}">☮ ${escapeHtml(listNames(peace.flatMap((d) => d.members).filter((m) => m !== i)))}</span>` : '',
+          wary ? '<span class="wary-tag" title="Recent betrayal makes a deal unlikely">wary</span>' : '',
+        ].filter(Boolean).join('<span class="sep" aria-hidden="true">·</span>');
+        return `<li class="${!reviewing && i === current && phase !== 'over' && phase !== 'setup' ? 'now' : ''}" style="--chalk: ${colour.rangoli}">
+          <svg class="piece" viewBox="-50 -50 100 100" aria-hidden="true"><use href="${stoneOf(p.colour, 0)}" x="-50" y="-50" width="100" height="100"/></svg>
+          <span class="pname">${escapeHtml(p.name)}</span>
+          ${place >= 0 ? `<b class="place">${ordinal(place + 1)}</b>` : chance ? `<b>${winPercents[i]}%</b>` : '<b></b>'}
+          ${chance ? `<meter min="0" max="100" value="${winPercents[i]}" aria-label="${escapeHtml(p.name)}: ${winPercents[i]}% chance of ${target} place"></meter>` : ''}
+          <span class="tags">${tags}</span>
         </li>`;
       })
       .join('');
@@ -1630,7 +1589,7 @@ const COLOURS = [
       players: seated.map((p, i) => ({
         name: p.name,
         colour: p.colour,
-        ink: COLOURS.find((c) => c.id === p.colour)!.chalk,
+        ink: COLOURS.find((c) => c.id === p.colour)!.rangoli,
         you: onlineMode ? onlineSeat === i : isYou(i),
       })),
     });
@@ -1669,7 +1628,7 @@ const COLOURS = [
     const id = gameId;
     setTimeout(() => {
       if (id === gameId && trajectoryShown === key && (phase === 'over') === ended) openTrajectory();
-    }, 900 * Math.min(1, Number(speedEl.value)));
+    }, 900 * Math.min(1, pace));
   }
 
   function resetTrajectory() {
@@ -1694,26 +1653,56 @@ const COLOURS = [
 
   // ---- Cowries ----
 
+  /** Throws shown so far in this page's tray; snapshots carry the host's count so guests play each throw once. */
+  let tosses = 0;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
   /**
-   * Tumbles the cowries, then lands them showing `up` (one per shell, true for mouth up), each
-   * at a random angle and offset. Only presentation: the throw is decided before this runs.
+   * Runs `draw` with progress from 0 to 1 over `ms` scaled by the Speed menu, one call per frame;
+   * at once under reduced motion. Progress builds from scaled frame times, so changing speed
+   * mid-throw never jumps backwards. Keeps the stones' light updating every frame meanwhile.
+   */
+  function animate(ms: number, draw: (t: number) => void) {
+    return new Promise<void>((done) => {
+      let last = performance.now();
+      let elapsed = 0;
+      motion.busy = true;
+      const frame = (now: number) => {
+        // Compress flight less than thinking time so shell faces remain readable.
+        elapsed += Math.max(0, now - last) / (pace < 1 ? Math.sqrt(pace) : pace);
+        last = now;
+        const t = reducedMotion.matches ? 1 : Math.min(1, elapsed / ms);
+        draw(t);
+        if (t < 1) requestAnimationFrame(frame);
+        else {
+          motion.busy = false;
+          done();
+        }
+      };
+      requestAnimationFrame(frame);
+    });
+  }
+
+  /**
+   * Throws the cowries in the tray and lands them showing `up` (one per shell, true for mouth up).
+   * Only presentation: the throw is decided before this runs. Renders first, so a host's guests
+   * start the same throw at once.
    */
   async function throwAnimation(up: boolean[]) {
-    const shells = [...shellsEl.querySelectorAll<SVGElement>('.cowrie')];
-    shells.forEach((s) => {
-      s.classList.remove('landed');
-      s.classList.add('tumble');
-    });
-    await wait(DELAY.shake);
-    shells.forEach((s, i) => {
-      s.classList.remove('tumble');
-      s.querySelector('use')!.setAttribute('href', up[i] ? '#cowrie-mouth' : '#cowrie-back');
-      s.style.setProperty('--r', `${Math.floor(Math.random() * 360)}deg`);
-      s.style.setProperty('--dx', `${(Math.random() - 0.5) * 12}px`);
-      s.style.setProperty('--dy', `${(Math.random() - 0.5) * 10}px`);
-      s.classList.add('landed');
-    });
     shellsUp = [...up];
+    tosses++;
+    render();
+    await animate(DELAY.shake, tray.toss(up, tosses, pace < 1));
+  }
+
+  /** On a guest or a reloaded host: shows the host's latest throw, playing it if it is new here. */
+  function showShells(up: boolean[], hostTosses: number) {
+    if (!Array.isArray(up) || up.length !== boardOf(state).cowries) return;
+    const fresh = hostTosses !== tosses;
+    shellsUp = [...up];
+    tosses = hostTosses;
+    if (fresh) animate(DELAY.shake, tray.toss(up, tosses, pace < 1));
+    else if (!motion.busy) tray.show(up, tosses);
   }
 
   /** The name of a bonus throw: chowka (`bonus[0]`) is every cowrie mouth up, bhara every one mouth down. */
@@ -1876,7 +1865,6 @@ const COLOURS = [
     if (action.kind === 'throw') {
       const board = boardOf(state);
       const t = action.value ? { up: shellsFor(board, action.value), value: action.value } : throwShells(board);
-      render();
       await throwAnimation(t.up);
       if (id !== gameId) return;
       const bonus = recordThrow(board, turn, t.value) === 'bonus';
@@ -2044,20 +2032,20 @@ const COLOURS = [
     const pawn = selectedPawn;
     selectedPawn = null;
     hintedMove = null;
-    movePickerEl.hidden = true;
+    if (pickerOpen()) pickerEl.hidePopover();
     marksEl.innerHTML = '';
     pawnEls[current].forEach((el) => el.classList.remove('picked'));
     if (restoreFocus && pawn !== null) pawnEls[current][pawn].focus({ preventScroll: true });
   }
   $('move-picker-close').addEventListener('click', () => closeMovePicker(true));
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !movePickerEl.hidden) {
+    if (event.key === 'Escape' && pickerOpen()) {
       event.preventDefault();
       closeMovePicker(true);
     }
   });
   document.addEventListener('pointerdown', (event) => {
-    if (!movePickerEl.hidden && !(event.target as HTMLElement).closest('#move-picker, .pawn')) closeMovePicker();
+    if (pickerOpen() && !(event.target as HTMLElement).closest('#throw-picker, .pawn')) closeMovePicker();
   });
 
   /** A move chosen by a person on this screen. @param tapped - the pawn tapped, when the move was played without the picker. */
@@ -2199,9 +2187,6 @@ const COLOURS = [
     hintTextEl.textContent = '';
     thrownEl.textContent = '';
     resetTrajectory();
-    setupEl.hidden = true;
-    matchbarEl.hidden = false;
-    $('thrower').hidden = false;
     buildPawns();
     const endgame = debugAllowed && seated[0].level === null ? Number(f.get('endgame')) : 0;
     rehearsed = false;
@@ -2309,13 +2294,12 @@ const COLOURS = [
     onlineReady = true;
     onlineEnded = false;
     resumeOnline();
-    setupEl.hidden = true;
-    matchbarEl.hidden = false;
-    $('newgame').hidden = true;
-    speedEl.closest('label')!.hidden = !onlineHosting;
-    $('thrower').hidden = false;
+    if (setupDialogEl.open) setupDialogEl.close();
+    setupActionsEl.hidden = true;
+    $('speed-menu').hidden = !onlineHosting;
     statsEl.hidden = true;
-    boardEl.style.transform = `rotate(${state.players[onlineSeat].seat * 90}deg)`;
+    // Turn the chalk so this phone's home is at the bottom; pawns follow through `viewPoint`.
+    rootEl.style.setProperty('--seat-turn', `${state.players[onlineSeat].seat * 90}deg`);
     buildPawns();
     if (onlineHosting && restore && restoreOnlineGame(restore)) return;
     if (onlineHosting) startTurn();
@@ -2348,9 +2332,8 @@ const COLOURS = [
     lastEl.textContent = saved.last;
     thrownEl.textContent = saved.thrown;
     socialNoticeEl.textContent = saved.socialNotice;
-    shellsUp = saved.shellsUp;
-    [...shellsEl.querySelectorAll<SVGElement>('.cowrie')].forEach((shell, i) =>
-      shell.querySelector('use')?.setAttribute('href', shellsUp[i] ? '#cowrie-mouth' : '#cowrie-back'));
+    tosses = saved.tosses;
+    showShells(saved.shellsUp, saved.tosses);
     if (saved.phase === 'over') {
       phase = 'over';
       statusEl.textContent = saved.status;
@@ -2398,9 +2381,8 @@ const COLOURS = [
     lastEl.textContent = snapshot.last;
     thrownEl.textContent = snapshot.thrown;
     socialNoticeEl.textContent = snapshot.socialNotice;
-    shellsUp = snapshot.shellsUp;
-    [...shellsEl.querySelectorAll<SVGElement>('.cowrie')].forEach((shell, i) =>
-      shell.querySelector('use')?.setAttribute('href', shellsUp[i] ? '#cowrie-mouth' : '#cowrie-back'));
+    pace = snapshot.pace;
+    showShells(snapshot.shellsUp, snapshot.tosses);
     hopping.clear();
     for (const [key, point] of snapshot.hopping) hopping.set(key, point);
     if (historyIndex !== null && historyIndex >= positions.length) historyIndex = null;
@@ -2459,14 +2441,10 @@ const COLOURS = [
 
   // ---- Setup screen and page wiring ----
 
-  /** Returns to the setup form, abandoning any game: the new `gameId` stops its pending turns and animations. */
+  /** Abandons any game (the new `gameId` stops its pending turns and animations) and opens the New game dialog over a preview board. */
   function showSetup() {
     gameId++;
     phase = 'setup';
-    setupEl.hidden = false;
-    matchbarEl.hidden = true;
-    $('thrower').hidden = true;
-    throwEl.hidden = true;
     statusEl.textContent = '';
     lastEl.textContent = '';
     hintTextEl.textContent = '';
@@ -2476,14 +2454,23 @@ const COLOURS = [
     watching = false;
     watchEl.hidden = true;
     resetTrajectory();
-    renderSeatGrid();
-    previewSetup();
+    openSetup();
   }
 
   /**
-   * Refreshes the setup form's status and wording, and resets the board behind it to a fresh
-   * game with the chosen seats, board and entry rule. Overwrites the match state, so it runs
-   * only while no game is in progress.
+   * Opens the New game dialog with the last setup choices, optionally on board `size`. A game in
+   * progress carries on underneath until Start; with no game, the board behind previews the table.
+   */
+  function openSetup(size?: BoardSize) {
+    if (size) setupEl.querySelector<HTMLInputElement>(`input[name="board"][value="${size}"]`)!.checked = true;
+    renderSeatGrid();
+    previewSetup();
+    if (!setupDialogEl.open) setupDialogEl.showModal();
+  }
+
+  /**
+   * Refreshes the dialog's status and wording for the chosen board and entry rule, and while no
+   * game is in progress resets the board behind it to a fresh game with the chosen table.
    */
   function previewSetup() {
     refreshSetupStatus();
@@ -2492,14 +2479,15 @@ const COLOURS = [
     const all = pawnWord(size - 1);
     const [chowka, bhara] = boardFor(size).bonus;
     const bonusPair = `${chowka} or ${bhara}`;
-    setupEl.querySelectorAll('.bonus-pair').forEach((el) => { el.textContent = bonusPair; });
+    const entryEl = setupEl.querySelector<HTMLSelectElement>('select[name="entry"]')!;
+    entryEl.options[1].textContent = `All on ${bonusPair}`;
+    entryEl.options[2].textContent = `Each on ${bonusPair}`;
     $('entry-hint').textContent = f.get('entry') === 'all'
       ? `Spend one ${bonusPair} to bring all ${all} pawns in.`
       : f.get('entry') === 'each'
         ? `Spend a ${bonusPair} for each pawn you bring in.`
         : `All ${all} pawns begin on your home square.`;
-    // One or three players have no board layout; keep the last preview until the table is fixed.
-    if (!evenTable(humanColourIds().length + computerColourIds().length)) return;
+    if (phase !== 'setup') return;
     seated = buildSeated();
     social = newSocial(seated.length);
     pendingOffers = [];
@@ -2517,18 +2505,25 @@ const COLOURS = [
     const input = e.target as HTMLInputElement;
     const name = input.name;
     const colour = name.slice(name.lastIndexOf('-') + 1);
-    if (name.startsWith('kind-')) {
-      seatKinds[colour] = input.value as SeatKind;
-      if (onlineMode && input.value === 'human') {
+    if (name === 'count') {
+      // Colours joining a table of four start as computers; a table of two keeps blue and yellow.
+      for (const c of COLOURS) {
+        if (input.value === '2' && !PAIR_COLOURS.includes(c.id)) seatKinds[c.id] = 'off';
+        else if (seatKinds[c.id] === 'off') seatKinds[c.id] = 'computer';
+      }
+      renderSeatGrid();
+      previewSetup();
+    } else if (name.startsWith('role-')) {
+      const wasHuman = seatKinds[colour] === 'human';
+      seatKinds[colour] = input.value === 'human' ? 'human' : 'computer';
+      if (input.value !== 'human') seatLevels[colour] = input.value as Level;
+      if (onlineMode && input.value === 'human' && !wasHuman) {
         const seatedIds = humanColourIds().filter((c) => c !== colour).map((c) => seatPeople[c]);
         seatPeople[colour] = (roomPeople.find((p) => !seatedIds.includes(p.id)) ?? roomPeople[0]).id;
       }
-      renderSeatGrid();
-      // Keep keyboard focus on the switch that was just used.
-      seatGridEl.querySelector<HTMLInputElement>(`input[name="${name}"][value="${input.value}"]`)?.focus();
+      if (wasHuman !== (input.value === 'human')) renderSeatGrid();
       previewSetup();
-    } else if (name.startsWith('level-')) { seatLevels[colour] = input.value as Level; previewSetup(); }
-    else if (name.startsWith('style-')) { seatStyles[colour] = input.value as Style; previewSetup(); }
+    } else if (name.startsWith('style-')) { seatStyles[colour] = input.value as Style; previewSetup(); }
     else if (name.startsWith('person-')) { seatPeople[colour] = input.value; previewSetup(); }
     else if (name === 'entry' || name === 'board') previewSetup();
     else if (name.startsWith('human-name-')) {
@@ -2543,6 +2538,7 @@ const COLOURS = [
   setupEl.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!setupValid()) return;
+    setupDialogEl.close();
     if (!onlineMode) { startGame(); return; }
     // A room's match: the same players as `buildSeated`, each person tagged with who controls it.
     const f = new FormData(setupEl);
@@ -2550,7 +2546,11 @@ const COLOURS = [
     const seats: RoomSeat[] = buildSeated().map((p, i) => ({ ...p, id: i < people.length ? people[i].id : '' }));
     startOnlineGame(seats, chosenBoard(f), null, f.get('entry') as EntryMode);
   });
-  $('newgame').addEventListener('click', showSetup);
+  $('setup-close').addEventListener('click', () => setupDialogEl.close());
+  $('newgame').addEventListener('click', () => openSetup());
+  setupOpenEl.addEventListener('click', () => openSetup());
+  document.querySelectorAll<HTMLButtonElement>('.sizes [data-board]').forEach((b) =>
+    b.addEventListener('click', () => openSetup(b.dataset.board === '7' ? 7 : 5)));
   trajectoryOpenEl.addEventListener('click', openTrajectory);
   trajectoryEl.querySelectorAll('[data-trajectory-close]').forEach((button) =>
     button.addEventListener('click', closeTrajectory));
@@ -2564,18 +2564,45 @@ const COLOURS = [
   trajectoryWatchEl.addEventListener('click', () => watchEl.click());
   $('trajectory-new').addEventListener('click', () => {
     closeTrajectory();
-    showSetup();
+    openSetup();
   });
-  entryToggleEl.addEventListener('click', () => {
-    const show = entryToggleEl.getAttribute('aria-pressed') !== 'true';
-    entryToggleEl.setAttribute('aria-pressed', String(show));
-    entryGuidesEl.setAttribute('visibility', show ? 'visible' : 'hidden');
+  // The chalk guides: each player's home square, and where each colour turns into the next ring.
+  for (const [button, guide] of [[homeToggleEl, 'show-homes'], [entryToggleEl, 'show-routes']] as const) {
+    button.addEventListener('click', () => button.setAttribute('aria-pressed', String(rootEl.classList.toggle(guide))));
+  }
+
+  // The Speed menu: a list under its button that closes on a choice, Escape or a tap elsewhere.
+  const speedTriggerEl = document.querySelector<HTMLButtonElement>('.speed-trigger')!;
+  const ratesEl = $('rates');
+  const rateButtons = [...ratesEl.querySelectorAll('button')];
+  function showRates(open: boolean) {
+    ratesEl.hidden = !open;
+    speedTriggerEl.setAttribute('aria-expanded', String(open));
+    if (open) rateButtons.find((b) => Number(b.value) === pace)?.focus({ preventScroll: true });
+  }
+  speedTriggerEl.addEventListener('click', () => showRates(Boolean(ratesEl.hidden)));
+  rateButtons.forEach((option) => option.addEventListener('click', () => {
+    pace = Number(option.value);
+    speedTriggerEl.querySelector('span')!.textContent = option.textContent!.trim();
+    rateButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === option)));
+    showRates(false);
+    speedTriggerEl.focus({ preventScroll: true });
+  }));
+  ratesEl.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      showRates(false);
+      speedTriggerEl.focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const i = rateButtons.indexOf(document.activeElement as HTMLButtonElement);
+      rateButtons[(i + rateButtons.length + (event.key === 'ArrowDown' ? 1 : -1)) % rateButtons.length].focus();
+    }
   });
-  homeToggleEl.addEventListener('click', () => {
-    const show = homeToggleEl.getAttribute('aria-pressed') !== 'true';
-    homeToggleEl.setAttribute('aria-pressed', String(show));
-    homeGuidesEl.setAttribute('visibility', show ? 'visible' : 'hidden');
-  });
+  for (const type of ['pointerdown', 'focusin']) {
+    document.addEventListener(type, (event) => {
+      if (!ratesEl.hidden && !(event.target as Element).closest('.speed')) showRates(false);
+    });
+  }
 
   $('debug-row').hidden = !debugAllowed;
   // Testing only: `chowkaDemo(name)` in the console puts a running
@@ -2628,7 +2655,28 @@ const COLOURS = [
     if (!onlinePaused && phase === 'act' && seated[current].level !== null) next();
   }
 
-  showSetup();
+  // In a room the setup waits for the room's `init`: the host then seats its people, a guest waits.
+  if (onlineMode) previewSetup();
+  else showSetup();
+
+  /**
+   * In a room: sizes the game to the room's window below the frame's top and scrolls inside it.
+   * A height taken from the page's own content would feed back into the frame's height, which
+   * the room sets from the page's.
+   */
+  function fitFrame() {
+    try {
+      const frame = window.frameElement as HTMLElement | null;
+      const top = frame ? frame.getBoundingClientRect().top + window.parent.scrollY : 0;
+      rootEl.style.height = `${Math.max(420, Math.floor(window.parent.innerHeight - top - 12))}px`;
+    } catch {
+      rootEl.style.height = '';
+    }
+  }
+  if (onlineMode) {
+    fitFrame();
+    try { window.parent.addEventListener('resize', fitFrame); } catch { /* not the room's page */ }
+  }
   // Room mode: the room sends `init` once. The host's page then shows the setup form with the
   // room's people to seat (or resumes a saved match); a guest's page waits for the host's first
   // snapshot, which carries the seating. Then: 'snapshot' (guests), 'command' from a guest
@@ -2646,8 +2694,10 @@ const COLOURS = [
         seatRoomPeople();
         showSetup();
       } else {
-        setupEl.hidden = true;
+        setupActionsEl.hidden = true;
+        if (setupDialogEl.open) setupDialogEl.close();
         statusEl.textContent = `Waiting for ${roomPeople[0]?.name ?? 'the host'} to set up the game…`;
+        render();
       }
     },
     snapshot(message) { applyOnlineSnapshot(message.snapshot as OnlineSnapshot); },
@@ -2667,715 +2717,8 @@ const COLOURS = [
 </script>
 
 <style>
-  .back {
-    margin-top: 1.5rem;
-    font-size: 0.9rem;
-  }
-
-  h1 {
-    margin-bottom: 0.25rem;
-  }
-
-  .intro {
-    margin-top: 0;
-  }
-
-  .sprite {
-    position: absolute;
-    width: 0;
-    height: 0;
-    overflow: hidden;
-  }
-
-  /* ---- Setup ---- */
-
-  .setup {
-    display: grid;
-    gap: 0.9rem;
-    margin: 1.5rem 0 1rem;
-    padding: 1rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-  }
-
-  .play-modes {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
-    gap: 0.6rem;
-    margin-bottom: 0.3rem;
-  }
-
-  .play-mode {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    padding: 0.75rem 0.85rem;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    color: var(--fg);
-    text-decoration: none;
-    background: var(--surface);
-    transition: border-color 0.15s, transform 0.15s;
-  }
-
-  .play-mode > span {
-    display: grid;
-    gap: 0.1rem;
-    line-height: 1.25;
-  }
-
-  .play-mode small {
-    color: var(--muted);
-    font-size: 0.8rem;
-  }
-
-  .play-mode svg {
-    flex: none;
-    width: 1.6rem;
-    height: 1.6rem;
-    fill: none;
-    stroke: var(--accent);
-    stroke-width: 1.8;
-    stroke-linecap: round;
-  }
-
-  .play-mode svg .dot {
-    fill: var(--accent);
-    stroke: none;
-  }
-
-  .play-mode.current {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-
-  a.play-mode:hover {
-    border-color: var(--accent);
-    transform: translateY(-1px);
-  }
-
-  a.play-mode strong::after {
-    content: ' →';
-    color: var(--accent);
-  }
-
-  /* On phones the three ways to play shrink to one compact row. */
-  @media (max-width: 40rem) {
-    .play-modes {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0.4rem;
-    }
-
-    .play-mode {
-      flex-direction: column;
-      gap: 0.3rem;
-      padding: 0.6rem 0.3rem;
-      text-align: center;
-    }
-
-    .play-mode small {
-      display: none;
-    }
-
-    .play-mode strong {
-      font-size: 0.82rem;
-      font-weight: 650;
-    }
-
-    a.play-mode strong::after {
-      content: none;
-    }
-  }
-
-  .setup[hidden],
-  .matchbar[hidden] {
-    display: none;
-  }
-
-  fieldset {
-    border: 0;
-    margin: 0;
-    padding: 0;
-  }
-
-  legend {
-    font-size: 0.85rem;
-    color: var(--muted);
-    margin-bottom: 0.4rem;
-  }
-
-  /* ---- Setup: seats, board and entry ---- */
-
-  .setup {
-    gap: 1.15rem;
-    padding: clamp(0.9rem, 3vw, 1.3rem);
-    background: var(--surface);
-    border-radius: 22px;
-    box-shadow: 0 10px 30px rgb(0 0 0 / 0.05);
-  }
-
-  .start-button {
-    min-height: 2.9rem;
-    padding-inline: 1.5rem;
-    font-size: 1rem;
-  }
-
-  .start-button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .hint {
-    margin: 0.4rem 0 0;
-    font-size: 0.85rem;
-  }
-
-  .setup-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  .btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--bg);
-    font-weight: 600;
-  }
-
-  .matchbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem 1rem;
-    margin: 1.25rem 0 0.75rem;
-    font-size: 0.9rem;
-  }
-
-  .guide-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .guide-toggle svg {
-    width: 1rem;
-    height: 1rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .guide-toggle[aria-pressed='true'] {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 15%, var(--surface));
-    color: var(--accent);
-  }
-
-  .entry-guides { pointer-events: none; }
-  /* Ring-entry guides: dotted rangoli powder in each player's colour. */
-  .entry-guides :global(path) {
-    fill: none;
-    stroke-width: 6.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-dasharray: 0.1 9;
-  }
-
-  .entry-guides :global(path.ring) {
-    stroke-width: 9;
-  }
-
-  /* A solid chalk chevron reads as an arrowhead; dots there blur into a blob. */
-  .entry-guides :global(path.head) {
-    stroke-width: 4.5;
-    stroke-dasharray: none;
-  }
-
-  .home-guides { pointer-events: none; }
-
-  select {
-    font: inherit;
-    margin-left: 0.3rem;
-    padding: 0.25rem 0.4rem;
-    border-radius: 6px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--fg);
-  }
-
-  /* ---- Floor and board ---- */
-
-  .play {
-    display: grid;
-    gap: 1rem;
-  }
-
-  /* Red-oxide floor: one surface under the board and the throwing circle. */
-  .floor {
-    --oxide: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012' numOctaves='3' seed='8' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.2 0 0 0 0 0.04 0 0 0 0 0.02 0 0 0 0.55 0'/%3E%3C/filter%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' seed='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 0.85 0 0 0 0 0.75 0 0 0 0.12 -0.02'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3Crect width='100%25' height='100%25' filter='url(%23s)'/%3E%3C/svg%3E");
-    display: grid;
-    width: min(100%, 36rem);
-    margin-inline: auto;
-    border-radius: 14px;
-    overflow: hidden;
-    background:
-      radial-gradient(ellipse at 42% 28%, rgb(255 255 255 / 0.08), transparent 55%),
-      radial-gradient(ellipse at 50% 50%, transparent 55%, rgb(0 0 0 / 0.28)),
-      var(--oxide),
-      #a74630;
-    background-size: auto, auto, 600px 600px, auto;
-    box-shadow:
-      0 12px 28px rgb(0 0 0 / 0.35),
-      inset 0 0 40px rgb(0 0 0 / 0.3);
-    touch-action: manipulation;
-  }
-
-  .board-square {
-    --units: 7; /* board units across: the grid plus a one-unit margin each side */
-    position: relative;
-    aspect-ratio: 1;
-  }
-
-  /* The 7x7 board has more squares, so it gets more room on wide screens. */
-  .floor[data-board='7'] {
-    width: min(100%, 42rem);
-  }
-
-  .board {
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-
-  .chalk :global(rect),
-  .chalk :global(path),
-  .chalk :global(ellipse),
-  .chalk :global(circle) {
-    fill: none;
-    stroke: #f4eee3;
-    stroke-width: 3.2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    opacity: 0.9;
-  }
-
-  .chalk :global(.dot) {
-    fill: #f4eee3;
-    stroke: none;
-  }
-
-  .pairmarks :global(ellipse) {
-    stroke-width: 3.4;
-    opacity: 0.95;
-  }
-
-  .pairmarks :global(ellipse.potential) {
-    stroke-dasharray: 1 8;
-    opacity: 0.8;
-  }
-
-  .yards :global(rect) {
-    stroke-width: 2.5;
-    opacity: 0.55;
-  }
-
-  #marks :global(.target) {
-    fill: rgb(255 240 200 / 0.18);
-    stroke: #fff4d6;
-    stroke-width: 3;
-    stroke-dasharray: 6 7;
-    animation: spin 6s linear infinite;
-    transform-box: fill-box;
-    transform-origin: center;
-  }
-
-  @keyframes spin {
-    to {
-      rotate: 360deg;
-    }
-  }
-
-  .pawns {
-    position: absolute;
-    inset: 0;
-  }
-
-  .pawns :global(.pawn) {
-    position: absolute;
-    width: calc(44.8% / var(--units));
-    aspect-ratio: 1;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    translate: -50% -50%;
-    transition:
-      left 0.16s ease,
-      top 0.16s ease,
-      scale 0.15s ease;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .pawns :global(.pawn svg) {
-    display: block;
-    width: 100%;
-    height: 100%;
-    filter: drop-shadow(0 2px 2px rgb(30 5 0 / 0.5));
-  }
-
-  .pawns :global(.pawn:disabled) {
-    cursor: default;
-  }
-
-  /* A 7x7 square is 7/9 the width of a 5x5 one, so its pawns take more of
-     their square to look about as big as the classic board's. */
-  .board-square[data-board='7'] .pawns :global(.pawn) {
-    width: calc(54% / var(--units));
-  }
-
-  .pawns :global(.pawn.home) {
-    width: calc(23.1% / var(--units));
-  }
-
-  /* Six finished pawns share a quarter of the centre square. */
-  .board-square[data-board='7'] .pawns :global(.pawn.home) {
-    width: calc(15% / var(--units));
-  }
-
-  .pawns :global(.pawn.movable) {
-    z-index: 2;
-    cursor: pointer;
-    animation: bob 1.4s ease-in-out infinite;
-  }
-
-  .pawns :global(.pawn.movable)::after {
-    content: '';
-    position: absolute;
-    inset: -18%;
-    border: 2px dashed rgb(255 244 214 / 0.85);
-    border-radius: 50%;
-  }
-
-  .pawns :global(.pawn.picked) {
-    z-index: 3;
-    scale: 1.2;
-    animation: none;
-  }
-
-  .pawns :global(.pawn.picked)::after {
-    border-style: solid;
-    border-color: #fff4d6;
-  }
-
-  .pawns :global(.pawn.knocked) {
-    animation: knocked 0.6s ease;
-  }
-
-  @keyframes bob {
-    50% {
-      translate: -50% -62%;
-    }
-  }
-
-  @keyframes knocked {
-    30% {
-      scale: 1.4;
-      rotate: 25deg;
-    }
-  }
-
-  /* ---- Cowries, throws, players ---- */
-
-  .side {
-    display: grid;
-    gap: 0.5rem;
-    align-content: start;
-    width: min(100%, 36rem);
-    margin-inline: auto;
-  }
-
-  .thrower[hidden] {
-    display: none;
-  }
-
-  /* The throwing circle, chalked on the same floor. */
-  .thrower {
-    display: grid;
-    min-width: 0;
-    gap: 0.5rem;
-    align-content: center;
-    margin: 0 1rem 1rem;
-    padding: 0.75rem;
-    border: 2px dashed rgb(244 238 227 / 0.4);
-    border-radius: 18px;
-    color: #f7ecd9;
-    text-shadow: 0 1px 2px rgb(40 8 0 / 0.5);
-  }
-
-  /* Six cowries on 7x7 must fit the narrow tray beside the board, so the
-     gap and the shells shrink together rather than spill past the edge. */
-  .shells {
-    display: flex;
-    justify-content: center;
-    gap: clamp(0.3rem, 4%, 0.9rem);
-    min-width: 0;
-    height: 3.4rem;
-    align-items: center;
-  }
-
-  /* Six cowries sit in two offset rows of three, like a handful dropped on
-     the floor, so they keep the classic board's size in a narrow tray. */
-  .floor[data-board='7'] .shells {
-    display: grid;
-    grid-template-columns: repeat(7, 1.45rem);
-    justify-content: center;
-    row-gap: 0.2rem;
-    column-gap: 0;
-    height: auto;
-    min-height: 3.4rem;
-  }
-
-  .floor[data-board='7'] .cowrie {
-    width: 1.9rem;
-    justify-self: center;
-    grid-row: 1;
-  }
-
-  .floor[data-board='7'] .cowrie:nth-child(1) { grid-column: 1 / 3; }
-  .floor[data-board='7'] .cowrie:nth-child(2) { grid-column: 3 / 5; }
-  .floor[data-board='7'] .cowrie:nth-child(3) { grid-column: 5 / 7; }
-  .floor[data-board='7'] .cowrie:nth-child(4) { grid-area: 2 / 2 / 3 / 4; }
-  .floor[data-board='7'] .cowrie:nth-child(5) { grid-area: 2 / 4 / 3 / 6; }
-  .floor[data-board='7'] .cowrie:nth-child(6) { grid-area: 2 / 6 / 3 / 8; }
-
-  .throw-player {
-    display: inline-flex;
-    align-items: center;
-    justify-self: center;
-    gap: 0.35rem;
-    padding: 0.2rem 0.6rem 0.2rem 0.35rem;
-    border: 1px solid color-mix(in srgb, var(--player-colour) 65%, transparent);
-    border-radius: 999px;
-    background: rgb(40 8 0 / 0.2);
-    color: #f7ecd9;
-    font-size: 0.8rem;
-    line-height: 1.2;
-  }
-
-  .throw-player svg {
-    width: 1.25rem;
-    height: 1.25rem;
-    filter: drop-shadow(0 1px 1px rgb(20 5 0 / 0.4));
-  }
-
-  .cowrie {
-    flex: 0 1 1.9rem;
-    min-width: 0;
-    width: 1.9rem;
-    aspect-ratio: 24 / 32;
-    rotate: var(--r, 0deg);
-    translate: var(--dx, 0) var(--dy, 0);
-    filter: drop-shadow(0 2px 2px rgb(20 5 0 / 0.6));
-    transition:
-      rotate 0.35s ease-out,
-      translate 0.35s ease-out;
-  }
-
-  .cowrie:global(.tumble) {
-    animation: tumble 0.25s linear infinite;
-  }
-
-  @keyframes tumble {
-    0% {
-      rotate: 0deg;
-      translate: 0 -6px;
-    }
-    50% {
-      rotate: 180deg;
-      translate: 3px 2px;
-    }
-    100% {
-      rotate: 360deg;
-      translate: 0 -6px;
-    }
-  }
-
-  .thrown {
-    min-height: 1.5em;
-    margin: 0;
-    text-align: center;
-    font-weight: 600;
-  }
-
-  .throw-actions {
-    display: flex;
-    flex-wrap: wrap;
-    min-width: 0;
-    justify-content: center;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.4rem;
-  }
-
-  .throw-actions .btn.primary {
-    background: #f1d9a8;
-    border-color: #f1d9a8;
-    color: #4a1f14;
-    font-size: 1rem;
-    padding: 0.45rem 1.2rem;
-  }
-
-  .throw-actions .btn.skip {
-    background: rgb(0 0 0 / 0.25);
-    border-color: rgb(247 236 217 / 0.5);
-    color: #f7ecd9;
-  }
-
-  .pick {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-    font-size: 0.85rem;
-  }
-
-  .pick[hidden] {
-    display: none;
-  }
-
-  .pick .value {
-    min-width: 2.1rem;
-    height: 2.1rem;
-    border: 2px dashed rgb(247 236 217 / 0.55);
-    border-radius: 50%;
-    background: rgb(0 0 0 / 0.2);
-    color: #f7ecd9;
-    font-weight: 700;
-  }
-
-  .pick .value:hover {
-    border-style: solid;
-  }
-
-  .check select {
-    font: inherit;
-    padding: 0.2rem 0.4rem;
-    border-radius: 6px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--fg);
-  }
-
-  #debug-row {
-    display: grid;
-    gap: 0.5rem;
-  }
-
-  .check {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 0.95rem;
-  }
-
-  #debug-row[hidden] {
-    display: none;
-  }
-
-  .bank {
-    display: flex;
-    flex: 1 0 100%;
-    flex-wrap: wrap;
-    justify-content: center;
-    width: 100%;
-    min-width: 0;
-    max-height: 6.8rem;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    gap: 0.4rem;
-  }
-
-  .bank :global(.value) {
-    display: grid;
-    place-items: center;
-    line-height: 1;
-    text-align: center;
-    min-width: 2.4rem;
-    height: 2.4rem;
-    border: 2px solid rgb(247 236 217 / 0.5);
-    border-radius: 50%;
-    background: rgb(0 0 0 / 0.2);
-    color: #f7ecd9;
-    font-size: 1.05rem;
-    font-weight: 700;
-  }
-
-  .move-picker {
-    position: absolute;
-    z-index: 10;
-    width: max-content;
-    max-width: min(22rem, calc(100% - 1rem));
-    padding: 0.6rem;
-    border: 1px solid #e2c48f;
-    border-radius: 12px;
-    background: #35251f;
-    color: #f7ecd9;
-    box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
-    transform: translate(-50%, calc(-100% - 1.2rem));
-  }
-
-  .move-picker[hidden] { display: none; }
-  .move-picker.below { transform: translate(-50%, 1.2rem); }
-  .move-picker-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    margin-bottom: 0.4rem;
-    font-size: 0.8rem;
-  }
-
-  .move-picker-heading button {
-    border: 0;
-    padding: 0 0.3rem;
-    background: none;
-    color: inherit;
-    font: inherit;
-    font-size: 1.2rem;
-    cursor: pointer;
-  }
-
-  .choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-  .choices :global(.btn) {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.2rem;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    padding: 0.4rem 0.65rem;
-    background: #f1d9a8;
-    border-color: #f1d9a8;
-    color: #4a1f14;
-    font-weight: 700;
-    line-height: 1;
-    text-align: center;
-  }
-  .choices :global(.btn:not(:has(small))) { width: 2.75rem; height: 2.75rem; padding: 0; }
-  .choices :global(.throw-value) { display: block; line-height: 1; }
-  .choices :global(.btn small) { font-size: 0.7rem; font-weight: 400; }
-  .choices :global(.btn.hinted) { outline: 2px solid #fff4d6; outline-offset: 2px; }
-
-  .status {
-    min-height: 1.6em;
-    margin: 0.4rem 0 0;
-    font-weight: 600;
-  }
+  /* The deals layer, board history, hints and notices keep the site's styles; floor.css retints
+     the site's colour tokens under .cb so they read on the floor. */
 
   /* ---- Deals over the board ----
      A layer pinned to the top of the board: the deals in force, the Deals
@@ -3589,10 +2932,6 @@ const COLOURS = [
     }
   }
 
-  .players :global(.truce-tag.peace) {
-    background: color-mix(in srgb, #3f9d6d 18%, var(--surface));
-  }
-
   .social-notice {
     margin: 0;
     color: var(--muted);
@@ -3675,79 +3014,6 @@ const COLOURS = [
     font-size: 0.9rem;
   }
 
-  .win-outlook {
-    margin-top: 0.2rem;
-    padding: 0.65rem 0.7rem 0.7rem;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--surface) 82%, transparent);
-  }
-
-  .win-outlook header {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    margin-bottom: 0.5rem;
-    font-size: 0.82rem;
-  }
-
-  .win-outlook header strong {
-    font-size: 0.88rem;
-  }
-
-  .win-note {
-    margin-left: auto;
-    color: var(--muted);
-    font-size: 0.75rem;
-  }
-
-  .win-help-toggle {
-    display: grid;
-    place-items: center;
-    width: 1.3rem;
-    height: 1.3rem;
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: 50%;
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .win-help-toggle[aria-expanded='true'] {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-
-  .win-bar {
-    display: flex;
-    height: 0.72rem;
-    overflow: hidden;
-    border: 1px solid rgb(255 255 255 / 0.12);
-    border-radius: 999px;
-    background: var(--bg);
-  }
-
-  .win-bar :global(span) {
-    min-width: 1px;
-    background: var(--chance-colour);
-    box-shadow: inset -1px 0 rgb(0 0 0 / 0.28);
-    transition: width 240ms ease;
-  }
-
-  .win-help {
-    margin: 0.55rem 0 0;
-    color: var(--muted);
-    font-size: 0.76rem;
-    line-height: 1.4;
-  }
-
-  .win-help[hidden] {
-    display: none;
-  }
-
   .trajectory-open {
     display: inline-flex;
     justify-self: start;
@@ -3768,156 +3034,6 @@ const COLOURS = [
     stroke-linejoin: round;
   }
 
-  .players {
-    display: grid;
-    gap: 0.3rem;
-    margin: 0.25rem 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .players :global(li) {
-    display: grid;
-    grid-template-columns: 1.4rem 1fr auto;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.4rem 0.6rem;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    font-size: 0.9rem;
-  }
-
-  .players :global(li.now) {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  }
-
-  .players :global(svg) {
-    width: 1.4rem;
-    height: 1.4rem;
-  }
-
-  .players :global(.place) {
-    margin-left: 0.3rem;
-    padding: 0 0.4rem;
-    border-radius: 999px;
-    background: #f1d9a8;
-    color: #4a1f14;
-    font-style: normal;
-    font-size: 0.75rem;
-    font-weight: 700;
-  }
-
-  .players :global(small) {
-    color: var(--muted);
-  }
-
-  .players :global(.pinfo) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: end;
-    gap: 0.3rem;
-    color: var(--muted);
-    font-size: 0.82rem;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .players :global(.pinfo b) {
-    color: var(--fg);
-    font-weight: 600;
-  }
-
-  .players :global(.win-chance) {
-    min-width: 2.3rem;
-    color: var(--fg);
-    font-weight: 700;
-    text-align: right;
-  }
-
-  .players :global(.truce-tag),
-  .players :global(.wary-tag) {
-    padding: 0.12rem 0.4rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--accent) 13%, var(--surface));
-    color: var(--fg);
-    white-space: nowrap;
-  }
-
-  .players :global(.wary-tag) { background: var(--surface); color: var(--muted); }
-
-  .players :global(.social-action) {
-    padding: 0.16rem 0.48rem;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--fg);
-    font: inherit;
-    cursor: pointer;
-  }
-
-  .players :global(.social-action:hover) { border-color: var(--accent); }
-
-  /* ---- Full screen ---- */
-
-  .game-area:global(.zen-on) > * {
-    width: min(100%, 64rem);
-  }
-
-  .game-area:global(.zen-on) .setup,
-  .game-area:global(.zen-on) .matchbar {
-    margin-block: 0;
-  }
-
-  /* Narrow full screen stacks the tray under the board. The floor keeps a
-     usable minimum so a short screen scrolls rather than squeezing it. */
-  .game-area:global(.zen-on) .floor {
-    width: min(100%, max(18rem, calc(100dvh - 22rem)));
-  }
-
-  /* A phone or small tablet held sideways: there is no height to stack in,
-     so the tray sits beside the board, as on a wide screen. */
-  @media (orientation: landscape) and (max-width: 55.99rem) {
-    .game-area:global(.zen-on) .floor {
-      --square: max(14rem, min(calc(100vw - 16rem), calc(100dvh - 8.5rem)));
-      grid-template-columns: var(--square) 13rem;
-      width: auto;
-      max-width: 100%;
-    }
-
-    .game-area:global(.zen-on) .thrower {
-      margin: 0.6rem 0.6rem 0.6rem 0;
-      padding: 0.5rem;
-      gap: 0.3rem;
-    }
-
-    .game-area:global(.zen-on) .bank :global(.value) {
-      min-width: 1.9rem;
-      height: 1.9rem;
-      font-size: 0.9rem;
-    }
-  }
-
-  /* Wide full screen: the throwing circle moves to the board's right, on the same floor. */
-  @media (min-width: 56rem) {
-    .game-area:global(.zen-on) .play {
-      grid-template-columns: auto 17rem;
-      align-items: start;
-      justify-content: center;
-      width: auto;
-      max-width: 100%;
-    }
-
-    .game-area:global(.zen-on) .floor {
-      --square: min(calc(100vw - 36rem), calc(100dvh - 10rem));
-      grid-template-columns: var(--square) 14rem;
-      width: auto;
-    }
-
-    .game-area:global(.zen-on) .thrower {
-      margin: 1rem 1rem 1rem 0;
-    }
-  }
 
   details {
     margin-top: 2rem;
@@ -3934,52 +3050,38 @@ const COLOURS = [
 </style>
 
 <style is:global>
-  html[data-room] .play-modes,
-  html[data-room] .site-header,
-  html[data-room] .site-footer,
-  html[data-room] main > .back,
-  html[data-room] main > h1,
-  html[data-room] main > .intro,
-  html[data-room] main > details,
-  html[data-room] main > .note,
-  html[data-room] main > .stats { display: none !important; }
-  html[data-room] main.wrap { max-width: 90rem; padding-top: 1rem; }
-  html[data-room] .board { transform-origin: 50% 50%; }
-</style>
-
-<style is:global>
-  /* ---- Race replay: chalk on a darker patch of the same red-oxide floor ---- */
+  /* ---- Race replay: a sheet of the same paper as the game's dialogs, with the race chalked on a
+     sunken patch of the floor. Global because trajectory.ts builds the chart at run time. ---- */
   .trajectory {
-    --cream: #f7ecd9;
-    --tj-blue: #b4d5ff;
-    --tj-red: #ffb098;
-    --tj-yellow: #fff3a5;
-    --tj-green: #c4f3b3;
+    --paper: #fff4da;
+    --pen: #542917;
+    /* Each colour's ink on paper (moments), darker than its chalk on the floor (lines). */
+    --tj-blue: #1d5cc4;
+    --tj-red: #c0321c;
+    --tj-yellow: #a06c00;
+    --tj-green: #0b8656;
     width: min(48rem, 100vw - 1.5rem);
     max-width: none;
     max-height: calc(100dvh - 1.5rem);
     padding: 0;
     border: 0;
-    border-radius: 20px;
     background: transparent;
-    color: var(--cream);
+    color: var(--pen);
     overflow: auto;
     overscroll-behavior: contain;
+    box-shadow: none;
+    perspective: 1400px;
+    color-scheme: light;
   }
-
   .trajectory::backdrop {
-    background: rgb(24 7 3 / 0.62);
-    backdrop-filter: blur(3px);
+    background: #1d090480;
+    backdrop-filter: blur(4px);
   }
-
-  .trajectory[open] { animation: tj-rise 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
-
   html[data-room] .trajectory[open] {
     position: static;
     margin: 1rem auto 0;
     max-height: none;
   }
-
   /* Opened while the others play on: floats near the top, short enough to leave the controls below it in reach. */
   .trajectory.floating[open],
   html[data-room] .trajectory.floating[open] {
@@ -3989,275 +3091,263 @@ const COLOURS = [
     margin: 0 auto;
     width: min(40rem, 100vw - 1.5rem);
     max-height: min(60dvh, 36rem);
-    box-shadow: 0 18px 50px rgb(0 0 0 / 0.4);
-    border-radius: 20px;
   }
-
   .trajectory-card {
     display: grid;
     gap: 0.9rem;
-    padding: 1.4rem 1.5rem 1.25rem;
-    border-radius: 20px;
-    outline: 2px dashed rgb(244 238 227 / 0.22);
-    outline-offset: -9px;
+    margin: 0.6rem;
+    padding: 1.3rem 1.4rem 1.2rem;
+    border-radius: 18px;
     background:
-      radial-gradient(ellipse at 22% 0%, rgb(255 255 255 / 0.09), transparent 55%),
-      radial-gradient(ellipse at 50% 60%, transparent 45%, rgb(0 0 0 / 0.38)),
-      linear-gradient(160deg, #7a311f, #4a1a10 70%);
-    box-shadow: 0 24px 60px rgb(0 0 0 / 0.45);
-    text-shadow: 0 1px 2px rgb(40 8 0 / 0.45);
+      radial-gradient(ellipse at 18% 0%, #fffdf3, transparent 60%),
+      linear-gradient(170deg, var(--paper), #f6e4c0);
+    box-shadow:
+      inset 0 0 0 3px #eed4aa,
+      0 2px 0 #e2c59a,
+      0 26px 60px #19050188,
+      0 6px 14px #19050155;
+    transform-origin: 50% 0;
   }
-
+  /* The sheet is laid down on the floor: it tips in from above and settles flat. */
+  .trajectory[open] .trajectory-card { animation: tj-lay 620ms cubic-bezier(0.2, 0.9, 0.25, 1.15) both; }
   .trajectory-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 1rem;
   }
-
   .trajectory-kicker {
     margin: 0;
-    font-size: 0.72rem;
-    font-weight: 700;
+    font: 650 0.72rem system-ui, sans-serif;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: rgb(247 236 217 / 0.62);
+    color: #8a5a3c;
   }
-
   .trajectory h2 {
     margin: 0.1rem 0 0.15rem;
-    font-size: clamp(1.45rem, 1.2rem + 1.2vw, 1.95rem);
-    letter-spacing: -0.01em;
+    font: bold clamp(1.6rem, 1.3rem + 1.4vw, 2.3rem) / 1.1 Georgia, serif;
+    letter-spacing: -0.03em;
     text-transform: none;
-    color: var(--cream);
+    color: var(--pen);
   }
-
   .trajectory-sub {
     margin: 0;
     font-size: 0.9rem;
-    color: rgb(247 236 217 / 0.72);
+    color: #7a4a30;
   }
-
   .trajectory-close {
     flex: none;
-    display: grid;
-    place-items: center;
-    width: 2.1rem;
-    height: 2.1rem;
+    width: 2.4rem;
+    height: 2.4rem;
+    margin: -0.4rem -0.5rem 0 0;
     padding: 0;
-    border: 1px solid rgb(247 236 217 / 0.35);
-    border-radius: 50%;
-    background: rgb(0 0 0 / 0.2);
-    color: var(--cream);
-    font-size: 1.3rem;
-    line-height: 1;
+    border: 0;
+    background: none;
+    color: var(--pen);
+    font: 1.7rem system-ui;
     cursor: pointer;
   }
-
-  .trajectory-close:hover { border-color: var(--cream); }
-
   .trajectory-standings {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.45rem;
+    gap: 0.5rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-
   .trajectory-standings li {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.25rem 0.75rem 0.25rem 0.3rem;
-    border: 1px solid rgb(247 236 217 / 0.2);
+    gap: 0.45rem;
+    padding: 0.3rem 0.8rem 0.3rem 0.35rem;
     border-radius: 999px;
-    background: rgb(0 0 0 / 0.2);
-    font-size: 0.88rem;
+    background: #6021110f;
+    font-weight: 650;
+    font-size: 0.92rem;
   }
-
-  .trajectory-standings li.you { border-color: rgb(247 236 217 / 0.75); }
-  .trajectory-standings li.racing { opacity: 0.68; }
-
+  .trajectory-standings li.you { box-shadow: inset 0 0 0 2px var(--pen); }
+  .trajectory-standings li.racing { opacity: 0.6; }
   .trajectory-standings em {
     display: grid;
     place-items: center;
-    min-width: 2.1rem;
-    height: 1.55rem;
+    min-width: 2.2rem;
+    height: 1.6rem;
     padding: 0 0.35rem;
     border-radius: 999px;
-    background: #f1d9a8;
-    color: #4a1f14;
-    font-size: 0.75rem;
-    font-style: normal;
-    font-weight: 800;
-    text-shadow: none;
+    background: var(--pen);
+    color: var(--paper);
+    font: italic 700 0.85rem Georgia, serif;
   }
-
   .trajectory-standings li.racing em {
     background: transparent;
-    border: 1px dashed rgb(247 236 217 / 0.5);
-    color: var(--cream);
+    border: 1px dashed #54291780;
+    color: var(--pen);
   }
-
-  .trajectory-standings svg { width: 1.35rem; height: 1.35rem; }
-
+  .trajectory-standings svg { width: 1.6rem; height: 1.6rem; overflow: visible; filter: drop-shadow(1px 2px 1px #18060466); }
+  /* The chart: a patch of the oxide floor sunk into the paper, in the same window light. */
   .trajectory-chart {
     position: relative;
     min-height: 12rem;
-    border-radius: 14px;
-    background: rgb(20 5 1 / 0.28);
-    box-shadow: inset 0 0 0 1px rgb(247 236 217 / 0.08);
+    padding: 0.4rem 0.5rem 0.2rem 0.1rem;
+    border-radius: 12px;
+    background:
+      linear-gradient(140deg, #ffbe7230, transparent 45%, #17030055),
+      #813728 url("./oxide.webp") center / 140% auto;
+    box-shadow:
+      inset 0 3px 10px #1a0500aa,
+      inset 0 0 0 1px #3a0e0560,
+      0 1px 0 #fffaf0;
+    color: #fff5d9;
     touch-action: pan-y;
     cursor: crosshair;
   }
-
-  .trajectory-chart:focus-visible { outline: 2px solid #f1d9a8; outline-offset: 3px; }
-
+  .trajectory-chart:focus-visible { outline: 2px solid var(--pen); outline-offset: 3px; }
   .tj-svg { display: block; width: 100%; height: auto; overflow: visible; }
-  .tj-band { fill: rgb(255 255 255 / 0.025); }
-  .tj-band.alt { fill: rgb(255 255 255 / 0.065); }
+  .tj-band { fill: #ffffff05; }
+  .tj-band.alt { fill: #ffe9c412; }
   .tj-race {
-    fill: rgb(247 236 217 / 0.72);
-    font-size: 11px;
-    font-weight: 700;
+    fill: #fff1cbcc;
+    font: 700 11px system-ui, sans-serif;
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
-  .tj-grid { stroke: rgb(247 236 217 / 0.13); stroke-dasharray: 2 5; }
-  .tj-grid.base { stroke: rgb(247 236 217 / 0.35); stroke-dasharray: none; }
-  .tj-axis { fill: rgb(247 236 217 / 0.55); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tj-grid { stroke: #fff7df40; stroke-dasharray: 1 7; stroke-width: 2; stroke-linecap: round; }
+  .tj-grid.base { stroke: #fff7dfb0; stroke-dasharray: none; stroke-width: 2.5; filter: url(#dust); }
+  .tj-axis { fill: #fff1cbb0; font-size: 11px; font-variant-numeric: tabular-nums; }
+  /* Chalk lines in each player's powder colour, with a pale edge so red still reads on oxide. */
+  .tj-lines { filter: url(#dust) drop-shadow(0 0 0.8px #ffe6b4); }
   .tj-line {
     fill: none;
     stroke: var(--ink);
-    stroke-width: 2;
+    stroke-width: 3;
     stroke-linejoin: round;
     stroke-linecap: round;
-    opacity: 0.88;
   }
-  .tj-line.you { stroke-width: 3.2; opacity: 1; }
-  .tj-glow { fill: none; stroke: var(--ink); stroke-width: 10; stroke-linejoin: round; opacity: 0.16; }
-  .tj-finish { stroke: rgb(247 236 217 / 0.5); stroke-dasharray: 3 4; }
-  .tj-pawn { transform-box: fill-box; transform-origin: center; }
-  .tj-pawn.pop { animation: tj-pop 420ms var(--delay) cubic-bezier(0.2, 0.9, 0.3, 1.5) both; }
-  .tj-lines.draw { animation: tj-draw 1.5s 120ms cubic-bezier(0.45, 0, 0.2, 1) both; }
-  .tj-cursor-line { stroke: rgb(247 236 217 / 0.7); stroke-width: 1; }
-  .tj-cursor circle { fill: var(--ink); stroke: #3d160d; stroke-width: 2; }
+  .tj-line.you { stroke-width: 4.6; }
+  .tj-glow { fill: none; stroke: var(--ink); stroke-width: 12; stroke-linejoin: round; opacity: 0.2; }
+  .tj-finish { stroke: #fff7df; stroke-width: 2.5; stroke-dasharray: 1 7; stroke-linecap: round; }
+  /* The winner's stone drops onto the finish line and bounces once, with its shadow. */
+  .tj-pawn {
+    transform-box: fill-box;
+    transform-origin: center;
+    filter: drop-shadow(2px 4px 2px #21040099);
+  }
+  .tj-pawn.pop { animation: tj-drop 700ms var(--delay) cubic-bezier(0.3, 0, 0.3, 1) both; }
+  .tj-lines.draw { animation: tj-draw 1.5s 280ms linear both; }
+  .tj-cursor-line { stroke: #fff7df; stroke-width: 1.5; stroke-dasharray: 2 4; }
+  .tj-cursor circle { fill: var(--ink); stroke: #fff7df; stroke-width: 2; filter: drop-shadow(1px 2px 1px #21040099); }
   .tj-hit { fill: transparent; }
-  .tj-empty { margin: 0; padding: 3rem 1rem; text-align: center; color: rgb(247 236 217 / 0.7); }
-
+  .tj-empty { margin: 0; padding: 3rem 1rem; text-align: center; color: #fff1cb; }
   .trajectory-readout { display: grid; gap: 0.45rem; min-height: 4.4rem; align-content: start; }
-
   .tj-where {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.25rem 0.6rem;
     margin: 0;
-    font-size: 0.92rem;
+    font-size: 0.95rem;
   }
-
+  .tj-where strong { font: bold 1.05rem Georgia, serif; }
   .tj-step {
-    padding: 0.05rem 0.5rem;
+    padding: 0.05rem 0.55rem;
     border-radius: 999px;
-    background: rgb(0 0 0 / 0.25);
-    color: rgb(247 236 217 / 0.8);
+    background: var(--pen);
+    color: var(--paper);
     font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
   }
-
-  .tj-note { color: rgb(247 236 217 / 0.72); font-size: 0.85rem; }
-
+  .tj-note { color: #7a4a30; font-size: 0.85rem; }
   .tj-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
-
   .tj-chips li {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    padding: 0.18rem 0.6rem 0.18rem 0.3rem;
-    border-radius: 8px;
-    border-left: 3px solid var(--ink);
-    background: rgb(0 0 0 / 0.22);
-    font-size: 0.82rem;
+    padding: 0.2rem 0.65rem 0.2rem 0.3rem;
+    border-radius: 10px;
+    background: #f5e1bc;
+    border: 1px solid #c38e5540;
+    font-size: 0.85rem;
   }
-
-  .tj-chips li.you { background: rgb(247 236 217 / 0.12); }
-  .tj-chips svg { width: 1.1rem; height: 1.1rem; }
-  .tj-chips b { color: var(--ink); font-variant-numeric: tabular-nums; }
-
+  .tj-chips li.you { box-shadow: inset 0 0 0 1.5px var(--pen); }
+  .tj-chips svg { width: 1.2rem; height: 1.2rem; overflow: visible; }
+  .tj-chips b { font-variant-numeric: tabular-nums; }
+  /* Highlights as paper slips put down at slight angles. */
   .trajectory-moments {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-    gap: 0.6rem;
-    margin: 0;
+    gap: 0.75rem;
+    margin: 0.2rem 0 0;
     padding: 0;
     list-style: none;
   }
-
   .trajectory-moments[hidden] { display: none; }
-
   .trajectory-moments li {
     display: grid;
     align-content: start;
     gap: 0.1rem;
-    padding: 0.7rem 0.8rem;
-    border-radius: 12px;
-    background: rgb(0 0 0 / 0.2);
-    box-shadow: inset 0 0 0 1px rgb(247 236 217 / 0.08);
+    padding: 0.75rem 0.85rem;
+    border-radius: 6px;
+    background: linear-gradient(175deg, #fffaf0, #f7e7c8);
+    box-shadow: 0 1px 0 #e2c59a, 0 6px 14px #3a0e0530;
+    rotate: -0.8deg;
   }
-
+  .trajectory-moments li:nth-child(2) { rotate: 0.7deg; }
+  .trajectory-moments li:nth-child(3) { rotate: -0.4deg; }
+  .trajectory[open] .trajectory-moments li { animation: tj-slip 500ms calc(1.75s + var(--n, 0) * 120ms) cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+  .trajectory-moments li:nth-child(2) { --n: 1; }
+  .trajectory-moments li:nth-child(3) { --n: 2; }
   .trajectory-moments strong {
-    color: var(--moment-ink, var(--cream));
-    font-size: 1.55rem;
-    line-height: 1.1;
+    color: var(--moment-ink, var(--pen));
+    font: bold 1.7rem / 1.1 Georgia, serif;
     font-variant-numeric: tabular-nums;
   }
-
-  .trajectory-moments span { font-size: 0.82rem; color: rgb(247 236 217 / 0.85); }
-  .trajectory-moments small { font-size: 0.76rem; color: rgb(247 236 217 / 0.6); }
-
-  .trajectory-hint { margin: 0; font-size: 0.76rem; color: rgb(247 236 217 / 0.55); }
-
+  .trajectory-moments span { font-size: 0.85rem; }
+  .trajectory-moments small { font-size: 0.76rem; color: #7a4a30; }
   .trajectory-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+  .trajectory-actions:not(:has(button:not([hidden]))) { display: none; }
   .trajectory-actions .btn[hidden] { display: none; }
-
   .trajectory-actions .btn {
-    background: rgb(0 0 0 / 0.25);
-    border-color: rgb(247 236 217 / 0.5);
-    color: var(--cream);
+    min-height: 44px;
+    padding: 0.5rem 1.2rem;
+    border: 1px solid #54291766;
+    border-radius: 30px;
+    background: transparent;
+    color: var(--pen);
+    font-weight: 650;
     cursor: pointer;
   }
-
-  .trajectory-actions .btn:hover { border-color: var(--cream); }
-
+  .trajectory-actions .btn:hover { background: #6021110f; }
   .trajectory-actions .btn.primary {
-    background: #f1d9a8;
-    border-color: #f1d9a8;
-    color: #4a1f14;
+    border-color: var(--pen);
+    background: var(--pen);
+    color: var(--paper);
     font-weight: 700;
-    text-shadow: none;
   }
-
   @media (max-width: 34rem) {
-    .trajectory-card { padding: 1.1rem 1rem 1rem; }
+    .trajectory-card { margin: 0.3rem; padding: 0.9rem; gap: 0.65rem; }
+    .trajectory-actions .btn { flex: 1 1 auto; padding-inline: 0.6rem; }
+    .trajectory-moments li { padding: 0.55rem 0.65rem; }
     .trajectory-moments { grid-template-columns: 1fr 1fr; }
     .trajectory-moments li:last-child:nth-child(odd) { grid-column: 1 / -1; }
   }
-
-  @keyframes tj-rise {
-    from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  @keyframes tj-lay {
+    from { opacity: 0; transform: translateY(-24px) rotateX(18deg) scale(0.96); }
+    60% { opacity: 1; }
   }
-
   @keyframes tj-draw {
     from { clip-path: inset(0 100% 0 0); }
     to { clip-path: inset(0 0 0 0); }
   }
-
-  @keyframes tj-pop {
-    from { opacity: 0; transform: scale(0.2); }
+  @keyframes tj-drop {
+    0% { opacity: 0; transform: translateY(-60px) scale(1.5) rotate(-40deg); }
+    55% { opacity: 1; transform: translateY(0) scale(1) rotate(8deg); }
+    75% { transform: translateY(-8px) scale(1.04) rotate(2deg); }
+    100% { transform: translateY(0) scale(1) rotate(0); }
   }
-
+  @keyframes tj-slip {
+    from { opacity: 0; transform: translateY(10px) rotateX(25deg); }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .trajectory[open], .tj-lines.draw, .tj-pawn.pop { animation: none; }
+    .trajectory[open] .trajectory-card, .tj-lines.draw, .tj-pawn.pop, .trajectory[open] .trajectory-moments li { animation: none; }
   }
 </style>

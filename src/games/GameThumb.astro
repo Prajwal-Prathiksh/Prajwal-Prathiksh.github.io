@@ -164,6 +164,59 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
     </g>
   )}
   {
+    slug === 'hide-and-sink' && (
+      // The sea board under a dusk sky with the lighthouse on the point: a pale morning sea by day;
+      // by night the game's moonlit navy, the lamp lit and the ships glowing.
+      <g>
+        <defs>
+          <linearGradient id={id('sky')} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" style={ld('#bcd3ee', '#111535')} />
+            <stop offset="1" style={ld('#f3dcc0', '#5d5598')} />
+          </linearGradient>
+          <radialGradient id={id('sea')} cx="50%" cy="0%" r="110%">
+            <stop offset="0" style={ld('#6fa3d8', '#24457e')} />
+            <stop offset="1" style={ld('#3a6aa8', '#161d48')} />
+          </radialGradient>
+        </defs>
+        <rect x="-10" y="-10" width="340" height="220" fill={`url(#${id('sky')})`} />
+        <circle cx="262" cy="46" r="17" style={ld('#fff3d6', '#fff6ce', 'fill')} />
+        <path d="M-10 92l70-12 52 8 40-6 46 10 50-14 52 8 50-6v130H-10z" style={ld('#8a9cc8', '#272f64', 'fill')} />
+        <g style={ld('#4b5a86', '#0c1029', 'fill')}>
+          <path d="M232 92l3-34h9l3 34z" />
+          <path d="M231 56h17v4h-17zM233 48l7-6 7 6z" />
+          <path d="M214 98q30-10 70-6l46 8v8h-116z" />
+        </g>
+        <rect class="night-only" x="236" y="49" width="6" height="6" fill="#fff4cb" />
+        <rect x="48" y="62" width="224" height="146" rx="18" style={ld('#d8e2f2', '#22274d', 'fill')} />
+        <rect x="62" y="74" width="196" height="134" rx="8" fill={`url(#${id('sea')})`} />
+        <g style={ld('#ffffff', '#a1baff', 'stroke')} stroke-opacity="0.22" stroke-width="1.5">
+          {[1, 2, 3, 4, 5, 6].map((i) => <path d={`M${62 + i * 28} 74v134`} />)}
+          {[1, 2, 3, 4].map((i) => <path d={`M62 ${74 + i * 28}h196`} />)}
+        </g>
+        <g style={ld('#23445b', '#23445b', 'stroke')} stroke-width="2">
+          <path d="M74 112q0-6 8-6h52q16 0 22 8q-6 8-22 8H82q-8 0-8-6z" style={ld('#e9f8ff', '#9defff', 'fill')} />
+          <rect x="98" y="108" width="20" height="12" rx="3" fill="#ffbd68" />
+          <path d="M186 132q0-6 6-6h0q6 0 6 6v44q-6 12-12 0z" style={ld('#e9f8ff', '#9defff', 'fill')} />
+          <rect x="187" y="146" width="10" height="14" rx="3" fill="#ffbd68" />
+        </g>
+        <g fill="#f44843" stroke="#fff" stroke-width="2">
+          <circle cx="132" cy="114" r="8" />
+          <circle cx="192" cy="168" r="8" />
+        </g>
+        <g stroke="#fff" stroke-width="2.4" stroke-linecap="round">
+          <path d="M128 110l8 8m0-8l-8 8M188 164l8 8m0-8l-8 8" />
+        </g>
+        <g style={ld('#f4fbff', '#caeaff', 'fill')}>
+          <circle cx="104" cy="160" r="3.5" />
+          <circle cx="160" cy="90" r="3.5" />
+          <circle cx="244" cy="118" r="3.5" />
+          <circle cx="216" cy="188" r="3.5" />
+        </g>
+        <circle cx="160" cy="146" r="11" fill="none" stroke="#78ffed" stroke-width="2.5" />
+      </g>
+    )
+  }
+  {
     slug === 'tic-tac-toe' && (
       // A chalkboard in a wooden frame: green slate on a sunny wall by day; a black slate under a
       // desk lamp at night, its chalk faintly luminous.

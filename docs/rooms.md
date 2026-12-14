@@ -29,6 +29,13 @@ returns null outside a room, so the same page serves play on one device.
    send a `snapshot` after every change and a `result` when a game ends, and hide the page's
    own heading and links under `html[data-room]`.
 
+A guest's frame receives the host's snapshots in full, so a game with hidden information (Hide &
+Sink's fleets) keeps each player's secret on their own phone: snapshots carry only what both may
+see, the guest's frame answers moves against its own secret with a `command`, and each player
+publishes a fingerprint of the secret before play and shows it at the end, so a false answer is
+caught (`src/games/hide-and-sink/play.ts`). A game whose layout sizes itself from the screen's
+height must also fix its own height in a room, since the room sizes the frame to the page.
+
 ## Online
 
 - The host creates a room with a six-character code (no 0/O or 1/I/L) and shares it by link,

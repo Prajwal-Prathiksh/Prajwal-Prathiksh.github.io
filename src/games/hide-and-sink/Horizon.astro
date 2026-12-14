@@ -1,0 +1,37 @@
+---
+// The header panorama for Hide & Sink: a coast at dusk in layers, with a lighthouse and the sun on the
+// water. The foreground masks the base of the lighthouse and the sun's reflection.
+---
+<svg class="horizon" viewBox="0 0 420 110" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="var(--sky)"/><stop offset=".75" stop-color="var(--light)"/>
+    </linearGradient>
+    <linearGradient id="bay" x2="0" y2="1">
+      <stop stop-color="var(--far)"/><stop offset="1" stop-color="var(--page)"/>
+    </linearGradient>
+    <radialGradient id="glow"><stop stop-color="#fff8c4" stop-opacity=".8"/><stop offset="1" stop-color="#fff8c4" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h420v110H0z"/>
+  <circle cx="293" cy="52" r="58" fill="url(#glow)"/>
+  <circle cx="293" cy="52" r="23" fill="#fff6ce"/>
+  <g class="clouds" fill="#fff6df" opacity=".56">
+    <path d="M184 29q12 -4 19 -3q8 -12 23 -3q15 -3 21 3l33 3zM307 42l17 -4q6 -6 13 -3q9 -10 20 0l22 5z"/>
+  </g>
+  <path fill="var(--far)" d="M0 67l92 -14 54 10 35 -4 17 -9 13 2 29 -19 31 23 23 10 49 -22 77 -15v55H0z"/>
+  <path fill="#fff" opacity=".55" d="M214 50l26 -17 22 17 -18 -10 1 6 -9 -6 -6 6 1 -4z"/>
+  <path fill="var(--mid)" d="M0 45l37 7 25 9 57 5 25 -5 24 4 23 -8 45 6 38 11 60 -13 24 -12 62 -8v51H0z"/>
+  <path fill="url(#bay)" d="M0 73h420v37H0z"/>
+  <g class="glint" stroke="#fff2ca" stroke-linecap="round" opacity=".75">
+    <path d="M266 74h55m-45 3h30m-17 3h19m-32 3h20m-9 4h16m-8 4h-13m8 5h9"/>
+  </g>
+  <g fill="var(--near)">
+    <path d="M0 57l25 5 16 9 29 2 10 5 32 3H0zM420 55l-18 7 -12 6 -28 1 -16 8 -23 3 -9 6h106z"/>
+    <path d="M353 71l4 -30h10l4 30zM354 38h16v4h-16zM355 30l7 -6 7 6zM357 30h10v9h-10z"/>
+    <path fill="#fff4cb" d="M359 31h6v6h-6zM356 47h12l1 6h-14z"/>
+    <path d="M332 77l3 -16 3 16zm6 -3 5 -21 5 21zm41 -3 4 -22 4 22zm8 -3 5 -27 5 27z"/>
+  </g>
+  <g class="birds" fill="none" stroke="var(--near)" stroke-width="1.6" stroke-linecap="round">
+    <path d="M185 32q6 -1 9 4q1 -5 8 -7m-2 -10q4 0 6 3q2 -4 6 -4m-40 7q4 -1 6 2q1 -4 5 -5"/>
+  </g>
+</svg>

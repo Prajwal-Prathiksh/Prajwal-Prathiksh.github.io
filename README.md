@@ -48,7 +48,7 @@ GitHub Pages serves only static files: anything that runs in the browser works, 
 
 ## Play with friends
 
-`/friends/` connects two to four phones in one room, online through a small Cloudflare relay or nearby over direct WebRTC with no internet, and keeps them connected while they play Silk Board, Chowka Bhara, Four in a Row, Ali Guli Mane, Chopsticks and Tic-tac-toe one after another. [docs/rooms.md](docs/rooms.md) explains how a game runs in a room, how to make another game playable there, testing locally and deploying the relay.
+`/friends/` connects two to four phones in one room, online through a small Cloudflare relay or nearby over direct WebRTC with no internet, and keeps them connected while they play Silk Board, Chowka Bhara, Hide & Sink, Four in a Row, Ali Guli Mane, Chopsticks and Tic-tac-toe one after another. [docs/rooms.md](docs/rooms.md) explains how a game runs in a room, how to make another game playable there, testing locally and deploying the relay.
 
 ## Chowka Bhara
 

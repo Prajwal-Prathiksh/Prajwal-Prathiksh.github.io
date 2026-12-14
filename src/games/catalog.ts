@@ -22,6 +22,13 @@ export const games: { slug: string; name: string; blurb: string; meta: string; r
     room: { min: 2, max: 4 },
   },
   {
+    slug: 'hide-and-sink',
+    name: 'Hide & Sink',
+    blurb: 'Hide five ships on a moonlit sea and sink the other fleet first. Hard hunts by the odds.',
+    meta: '2 players · online, nearby or vs computer',
+    room: { min: 2, max: 2 },
+  },
+  {
     slug: 'four-in-a-row',
     name: 'Four in a Row',
     blurb: 'Drop brass and silver coins into a wooden rack and line up four. Hard plays perfectly.',

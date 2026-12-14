@@ -1,0 +1,165 @@
+---
+// Hide & Sink page: hide a fleet of five ships on a 9 x 9 sea and sink the other side's first,
+// against the computer (easy, medium or hard), between two people passing one device, or between
+// two phones in a Play with friends room (`?room=1`). The markup is the game's whole screen: the
+// coastal panorama, the rival's sea (where you fire) and your own (where you hide your fleet, and
+// arrange it on the setup screen), the turn and the options. play.ts runs the game on rules.ts and
+// engine.ts; fleet-editor.ts moves the ships during setup.
+import Base from '../../layouts/Base.astro';
+import Horizon from './Horizon.astro';
+import { LENGTHS } from './rules';
+import './sea.css';
+
+const letters = 'ABCDEFGHI';
+/** Where each ship of the home fleet starts on the setup screen, 1-based: [column, row, length, vertical]. */
+const starting = [[2, 2, 4, 1], [6, 2, 3, 0], [5, 6, 3, 0], [3, 8, 2, 0], [9, 4, 2, 1]];
+const seas = [
+  { name: 'Rival waters', side: 'rival' },
+  { name: 'Your fleet', side: 'home' },
+] as const;
+
+/** A ship's top-left square and direction as the artwork's transform, in the sea's 450-unit viewBox. */
+const shipTransform = (x: number, y: number, vertical: boolean) =>
+  `translate(${x * 50 + 25} ${y * 50 + 25}) rotate(${vertical ? 90 : 0}) translate(-20 0)`;
+---
+
+<Base wide title="Hide & Sink" description="Hide & Sink: hide your fleet on a 9 × 9 sea and sink the other side's first. Against the computer at three levels, or with a friend.">
+  <div class="hs setup" id="hs">
+    <div class="hs-main">
+      <div class="mast">
+        <Horizon />
+        <h1>Hide &amp; Sink</h1>
+        <div class="mast-actions">
+          <a class="edit back" href="/" aria-label="Pocket Arcade">
+            <svg viewBox="0 0 24 24" width="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </a>
+          <button class="edit" id="setup-open" type="button" aria-label="Game setup">
+            <svg viewBox="0 0 24 24" width="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M3 7h4m6 0h8M3 17h9m6 0h3" /><circle cx="10" cy="7" r="3" /><circle cx="15" cy="17" r="3" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="pair">
+        {seas.map(({ name, side }, s) => (
+          <section class={side} aria-label={name}>
+            <div class="caption">
+              <h2>{name}</h2>
+              {side === 'home' && (
+                <div class="tools">
+                  <button id="rotate" type="button" aria-keyshortcuts="R" title="Rotate (R)">↻ Rotate</button>
+                  <button id="shuffle" type="button">Shuffle</button>
+                </div>
+              )}
+              <div class="fleet" aria-label="5 ships afloat">
+                {LENGTHS.map((length, i) => (
+                  <svg data-ship={i} viewBox="0 0 40 18" width={length * 10} aria-hidden="true">
+                    <path fill="currentColor" d="M0 8h40l-7 9H6zM8 7V3h8V0h5v3h5v4z" />
+                  </svg>
+                ))}
+              </div>
+            </div>
+            <div class="frame">
+              <div class="sea">
+                <svg class="water" viewBox="0 0 450 450" aria-hidden="true">
+                  {Array.from({ length: 4 }, (_, band) => (
+                    <g class="waves" style={`animation-delay:${-band * 2.3 - s}s;animation-duration:${9 + band * 0.7}s`}>
+                      {Array.from({ length: 8 }, (_, i) => (
+                        <path transform={`translate(${12 + ((i * 137 + band * 47) % 390)} ${18 + band * 109 + ((i * 43) % 90)})`}
+                          d="M0 0q5 4 10 0t10 0t10 0M9 6h8" />
+                      ))}
+                    </g>
+                  ))}
+                  <g class="reef" transform={s ? 'rotate(180 225 225)' : ''}>
+                    {Array.from({ length: 7 }, (_, i) => (
+                      <path transform={'translate(' + -i * 8 + ' ' + -i * 8 + ')'} d="M-2 152Q8 95 58 98T105 66T183 -4H-2Z" />
+                    ))}
+                    <path d="M460 225Q398 232 412 295T359 380T290 460H460Z" />
+                    <path d="M460 235Q411 242 424 291T368 391T304 460H460Z" />
+                    <path d="M460 255Q429 245 436 298T378 401T316 460H460Z" />
+                  </g>
+                </svg>
+                {Array.from(letters, (letter, i) => (
+                  <>
+                    <span class="col" style={'left:' + ((i + 0.5) * 100) / 9 + '%'}>{letter}</span>
+                    <span class="row" style={'top:' + ((i + 0.5) * 100) / 9 + '%'}>{i + 1}</span>
+                  </>
+                ))}
+                <svg class="boats" viewBox="0 0 450 450" aria-hidden="true">
+                  {LENGTHS.map((n, index) => {
+                    const w = n * 50 - 10;
+                    const [x, y, , v] = starting[index];
+                    return (
+                      <g data-ship={index} class:list={{ gone: side === 'rival' }} transform={shipTransform(x - 1, y - 1, Boolean(v))}>
+                        <g class="ship" style={`animation-delay:${-index * 1.7}s;animation-duration:${6.8 + index * 0.55}s`}>
+                          <path class="hull" d={`M0 -12Q0 -18 8 -18H${w - 36}Q${w - 16} -18 ${w} 0Q${w - 16} 18 ${w - 36} 18H8Q0 18 0 12Z`} />
+                          <path class="deck" d={`M5 -11H${w - 32}L${w - 10} 0L${w - 32} 11H5Z`} />
+                          <rect class="cabin" x={w / 2 - 19} y="-13" width="31" height="26" rx="5" />
+                          <path d={`M${w / 2 + 2} -9v18m-6 -18v18`} stroke="currentColor" stroke-width="3" />
+                          {[14, w - 21].map((cx) => <circle class="cabin" cx={cx} cy="0" r="6" />)}
+                          {n > 2 && <path d="M26 -7h12v14H26zm18 0h6v14h-6z" fill="currentColor" />}
+                        </g>
+                      </g>
+                    );
+                  })}
+                </svg>
+                {Array.from({ length: 81 }, (_, i) => {
+                  const coord = letters[i % 9] + (1 + Math.floor(i / 9));
+                  return side === 'rival'
+                    ? <button type="button" class="tile" data-square={i} data-coord={coord} aria-label={coord} aria-pressed="false" disabled><i></i></button>
+                    : <span class="tile" data-square={i} data-coord={coord} aria-label={coord}><i></i></span>;
+                })}
+                {side === 'home' && starting.map((p, i) => (
+                  <button type="button" class="handle" data-placement={p.join(',')} aria-label={'Ship ' + (i + 1)} aria-describedby="help"></button>
+                ))}
+                <span class="burst" aria-hidden="true">
+                  {Array.from({ length: 12 }, (_, i) => <em style={`--angle:${i * 30}deg;--reach:${i % 2 ? 34 : 48}px`} />)}
+                </span>
+              </div>
+            </div>
+          </section>
+        ))}
+        <div id="help" aria-live="polite"></div>
+        <form class="options" id="options">
+          <fieldset id="opponent-field">
+            <legend>Opponent</legend>
+            <div class="choices">
+              <label><input type="radio" name="opponent" value="computer" checked />Computer</label>
+              <label><input type="radio" name="opponent" value="human" />Human</label>
+            </div>
+          </fieldset>
+          <fieldset id="level-field">
+            <legend>Difficulty</legend>
+            <div class="choices">
+              {['Easy', 'Medium', 'Hard'].map((level) => (
+                <label><input type="radio" name="level" value={level.toLowerCase()} checked={level === 'Medium'} />{level}</label>
+              ))}
+            </div>
+          </fieldset>
+          <button class="start" id="start">Start game <span aria-hidden="true">→</span></button>
+        </form>
+        <div class="turn">
+          <strong id="turn-title">Your turn</strong>
+          <output id="turn-note" aria-live="polite">—</output>
+          <button class="start again" id="again" type="button" hidden>New game</button>
+        </div>
+        <div class="legend"><i class="hit"></i>Hit <i class="miss"></i>Miss</div>
+      </div>
+    </div>
+
+    <!-- Between turns of a game on one device: the screen the other player takes over from. -->
+    <div class="pass" id="pass" hidden>
+      <div class="pass-card">
+        <h2 id="pass-title">Pass to Player 2</h2>
+        <p id="pass-note"></p>
+        <button class="start" id="pass-go" type="button">I'm ready</button>
+      </div>
+    </div>
+  </div>
+</Base>
+
+<script>
+  import './play';
+</script>

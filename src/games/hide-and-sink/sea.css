@@ -1,0 +1,873 @@
+/* Hide & Sink's sea: the panorama and both boards share the horizon colours, and every touch target
+   stays in a flat grid. Every rule is scoped under .hs, the game's root, so the site's global styles
+   and this sheet stay out of each other's way. */
+.hs * {
+  box-sizing: border-box;
+}
+.hs {
+  --sky: #111535;
+  --light: #7168ae;
+  --far: #474988;
+  --mid: #272f64;
+  --near: #0c1029;
+  --accent: #a8f5ee;
+  --aim: #78ffed;
+  margin: 0;
+  background: var(--near);
+  color: #eeeaff;
+  font:
+    16px system-ui,
+    sans-serif;
+}
+.hs button {
+  background: transparent;
+  appearance: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  color: inherit;
+}
+.hs .hs-main {
+  overflow-x: clip;
+  width: min(94%, 1150px, 134svh);
+  margin: 0 auto;
+  padding: 3svh 0;
+}
+.hs .mast {
+  position: relative;
+  height: clamp(96px, 16svh, 178px);
+  overflow: hidden;
+  border-radius: 20px;
+  background: linear-gradient(var(--sky), var(--mid) 65%, var(--near));
+}
+.hs .horizon {
+  position: absolute;
+  height: 100%;
+  right: 0;
+  mask-image: linear-gradient(90deg, transparent, black 22%);
+}
+.hs h1,
+.hs h2 {
+  margin: 0;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.hs h1 {
+  position: absolute;
+  top: 42%;
+  left: 4%;
+  transform: translateY(-50%);
+  font:
+    bold clamp(32px, 5svh, 56px)/1 Georgia,
+    serif;
+}
+.hs h2 {
+  font-size: clamp(18px, 2.3svh, 23px);
+}
+.hs .pair {
+  display: grid;
+  grid-template-columns: 1fr 16% 1fr;
+  grid-template-areas: "rival turn home" "rival key home";
+  gap: 20px 1%;
+  margin-top: 20px;
+}
+.hs .rival {
+  grid-area: rival;
+}
+.hs .home {
+  grid-area: home;
+}
+.hs .legend,
+.hs .caption,
+.hs .fleet {
+  display: flex;
+  align-items: center;
+}
+.hs .turn {
+  grid-area: turn;
+  align-self: end;
+  text-align: center;
+  font-size: 18px;
+}
+.hs output {
+  display: block;
+  color: var(--accent);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.3;
+  margin-top: 4px;
+}
+.hs .legend {
+  grid-area: key;
+  align-self: start;
+  justify-content: center;
+  gap: 7px;
+  font-size: 14px;
+}
+.hs .caption {
+  margin: 0 3px 12px;
+  justify-content: space-between;
+}
+.hs .fleet {
+  gap: 4px;
+  color: var(--accent);
+}
+.hs .lost {
+  opacity: 0.24;
+}
+.hs .frame {
+  background: #22274d;
+  padding: 7% 3% 3% 7%;
+  border-radius: 5%;
+  box-shadow: inset 0 1px #fff3;
+}
+.hs .sea {/* Implicit rows grow to fit the selected ring and move the markers off their coordinates. */
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 1;
+  display: grid;
+  
+  grid-template: repeat(9, minmax(0, 1fr)) / repeat(9, minmax(0, 1fr));
+  background: radial-gradient(ellipse at top, #24457e, #161d48);
+  border-radius: 2%;
+}
+.hs .water,
+.hs .boats {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.hs .water {
+  color: #85dbff;
+}
+.hs .waves {
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.22;
+}
+.hs .reef {
+  fill: currentColor;
+  fill-opacity: 0.045;
+  stroke: currentColor;
+  stroke-opacity: 0.32;
+  opacity: 0.52;
+}
+.hs .col,
+.hs .row {
+  position: absolute;
+  font:
+    600 clamp(11px, 1.6svh, 15px) ui-monospace,
+    monospace;
+  transform: translate(-50%, -50%);
+  color: #c4cbea;
+}
+.hs .col {
+  top: -4%;
+}
+.hs .row {
+  left: -4%;
+}
+.hs .lit {
+  color: var(--accent);
+}
+.hs .boats {
+  z-index: 1;
+  color: #23445b;
+  filter: drop-shadow(0 0 5px #92fdff99);
+}
+.hs .ship {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.hs .hull,
+.hs .cabin {
+  fill: #9defff;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.hs .deck {
+  fill: #73a3af;
+}
+.hs .cabin {
+  fill: #ffbd68;
+}
+.hs .tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 22%;
+  box-shadow: inset 0 0 0 1.5px #141939;
+  background: #a1baff12;
+}
+.hs .tile i {
+  z-index: 2;
+}
+.hs .tile i,
+.hs .legend i {
+  display: block;
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.hs .hit i,
+.hs .legend .hit {
+  width: 57%;
+  background: #f44843;
+  border: 2px solid white;
+  box-shadow: 0 2px 3px #59261555;
+}
+.hs .hit i::before,
+.hs .hit i::after,
+.hs .legend .hit::before,
+.hs .legend .hit::after {
+  content: "";
+  position: absolute;
+  background: white;
+  width: 68%;
+  height: 13%;
+  left: 16%;
+  top: 44%;
+  transform: rotate(45deg);
+  border-radius: 3px;
+}
+.hs .hit i::after,
+.hs .legend .hit::after {
+  transform: rotate(-45deg);
+}
+.hs .miss i,
+.hs .legend .miss {
+  width: 23%;
+  background: #caeaff;
+  box-shadow: 0 0 0 3px #123d573d;
+}
+.hs .legend .miss {
+  width: 10px;
+  margin-left: 14px;
+}
+.hs .legend .hit {
+  width: 20px;
+}
+@media (hover: hover) {
+  .hs button.tile:hover {
+    background: #ffffff33;
+  }
+}
+.hs [aria-pressed="true"] {
+  background: color-mix(in srgb, var(--aim) 22%, transparent);
+  outline: 3px solid var(--aim);
+  outline-offset: -3px;
+}
+.hs [aria-pressed="true"] i {
+  width: 62%;
+  border: 2px solid var(--aim);
+  background: radial-gradient(var(--aim) 0 16%, transparent 18%);
+}
+
+.hs button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+.hs .burst {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  color: #d6fbff;
+  display: none;
+  z-index: 4;
+}
+.hs .burst[data-effect] {
+  display: block;
+}
+.hs .burst[data-effect="hit"] {
+  color: #ffbf58;
+}
+.hs .burst::before,
+.hs .burst::after,
+.hs .burst em {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+.hs .burst::before {
+  inset: -18px;
+  border: 3px solid;
+  animation: ring 0.85s ease-out both;
+}
+.hs .burst::after {
+  inset: -10px;
+  background: currentColor;
+  box-shadow: 0 0 14px currentColor;
+  animation: flash 1.35s both;
+}
+.hs .burst em {
+  inset: -4px;
+  background: currentColor;
+  animation: spray 0.72s ease-out both;
+}
+@keyframes ring {
+  from {
+    transform: scale(0.2);
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+@keyframes spray {
+  to {
+    transform: rotate(var(--angle)) translateY(var(--reach)) scale(0.1);
+    opacity: 0;
+  }
+}
+@keyframes flash {
+  0%,
+  100% {
+    transform: scale(0);
+  }
+  14% {
+    transform: scale(1.45);
+  }
+  35%,
+  84% {
+    transform: scale(0.75);
+  }
+}
+@keyframes drift {
+  to {
+    transform: translateX(12px);
+  }
+}
+@keyframes shine {
+  to {
+    opacity: 0.28;
+    transform: translateY(2px);
+  }
+}
+@keyframes focus {
+  from {
+    transform: scale(1.45);
+    opacity: 0.2;
+  }
+}
+
+@keyframes swell {
+  0%,
+  100% {
+    transform: translate(-5px, 1px);
+    opacity: 0.16;
+  }
+  50% {
+    transform: translate(5px, -2px);
+    opacity: 0.29;
+  }
+}
+@keyframes rock {
+  0%,
+  100% {
+    transform: translateY(1px) rotate(-0.8deg);
+  }
+  50% {
+    transform: translateY(-1px) rotate(0.8deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hs .clouds,
+  .hs .birds {
+    animation: drift 9s ease-in-out infinite alternate;
+  }
+  .hs .birds {
+    animation-direction: alternate-reverse;
+    animation-duration: 6s;
+  }
+  .hs .glint {
+    animation: shine 3s ease-in-out infinite alternate;
+  }
+  .hs .waves {
+    animation: swell ease-in-out infinite;
+  }
+  .hs .home .ship {
+    animation: rock ease-in-out infinite;
+  }
+  .hs [aria-pressed="true"] i {
+    animation: focus 0.24s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hs .burst::before,
+  .hs .burst::after,
+  .hs .burst em {
+    animation: none;
+  }
+}
+@media (max-width: 900px) and (orientation: portrait) {
+  .hs .hs-main {
+    width: min(100%, 530px, 60svh - 67px);
+    padding: 0 0 12px;
+  }
+  .hs .mast {
+    aspect-ratio: 3.82;
+    height: auto;
+    border-radius: 0;
+  }
+  .hs .horizon {
+    width: 100%;
+    mask-image: none;
+  }
+  .hs h1 {
+    top: 32%;
+    font-size: clamp(25px, 7.6vw, 38px);
+  }
+  .hs .pair {
+    margin: 12px 3% 0;
+    grid-template-columns: 1fr 47% 1fr;
+    grid-template-areas: "rival rival rival" "turn home key";
+    gap: 20px 4px;
+  }
+  .hs .caption {
+    margin: 0 2px 9px;
+  }
+  .hs .home .caption {
+    justify-content: center;
+  }
+  .hs .home h2,
+  .hs .turn {
+    font-size: 16px;
+  }
+  .hs .home .fleet,
+  .hs .home .row,
+  .hs .home .col {
+    display: none;
+  }
+  .hs .home .frame {
+    padding: 4%;
+  }
+  .hs .home .tile {
+    box-shadow: inset 0 0 0 1px #141939;
+  }
+  .hs .home .hit i {
+    border-width: 1px;
+    width: 70%;
+  }
+  .hs .home .miss i {
+    width: 30%;
+    box-shadow: none;
+  }
+  .hs .turn,
+  .hs .legend {
+    align-self: center;
+    margin-top: 26px;
+  }
+  .hs .legend {
+    display: grid;
+    grid-template-columns: 18px auto;
+    justify-items: center;
+    gap: 10px 7px;
+  }
+  .hs .legend .hit {
+    width: 18px;
+  }
+  .hs .legend .miss {
+    margin: 0;
+    width: 8px;
+  }
+  .hs .col,
+  .hs .row {
+    font-size: 12px;
+  }
+}
+@media (max-height: 740px) and (orientation: portrait) {
+  .hs .hs-main {
+    width: min(100%, 60svh - 60px);
+  }
+  .hs .pair {
+    margin-top: 5px;
+    row-gap: 12px;
+  }
+  .hs .turn,
+  .hs .home h2 {
+    font-size: 14px;
+  }
+}
+@media (orientation: landscape) and (max-height: 590px) {
+  .hs .hs-main {
+    width: min(96%, 171svh);
+    padding: 2svh 0;
+  }
+  .hs .mast {
+    height: 15svh;
+  }
+  .hs h1 {
+    font-size: 24px;
+  }
+  .hs .pair {
+    margin-top: 6px;
+    row-gap: 8px;
+  }
+  .hs .caption {
+    margin-bottom: 6px;
+  }
+  .hs h2,
+  .hs .turn {
+    font-size: 15px;
+  }
+  .hs .fleet {
+    display: none;
+  }
+  .hs .legend {
+    display: grid;
+    grid-template-columns: 18px auto;
+    justify-items: center;
+  }
+  .hs .legend .miss {
+    margin: 0;
+  }
+  .hs .row,
+  .hs .col {
+    font-size: 10px;
+  }
+}
+
+/* Setup uses the same board and ship artwork as a turn. */
+.hs.setup :is(.rival, .legend, .turn, .fleet, .edit),
+.hs:not(.setup) :is(.options, .tools, #help, .handle),
+.hs .options:has([value="human"]:checked) fieldset:nth-child(2) {
+  display: none;
+}
+.hs .edit {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: white;
+  background: #0c1029b0;
+}
+.hs.setup .pair {
+  grid-template-columns: 49% 39%;
+  grid-template-areas: "home options" "help options";
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 20px 4% 0;
+}
+.hs.setup .caption {
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.hs.setup .home h2 {
+  font-size: 18px;
+}
+.hs.setup .home .frame {
+  padding: 7% 3% 3% 7%;
+}
+.hs.setup .home :is(.row, .col) {
+  display: block;
+}
+.hs.setup .home .sea {
+  touch-action: none;
+  cursor: crosshair;
+}
+.hs .tools {
+  display: flex;
+  gap: 4px;
+}
+.hs .tools button {
+  font: 600 14px system-ui;
+  color: var(--accent);
+  padding: 0 10px;
+  min-height: 44px;
+}
+.hs .handle {
+  position: absolute;
+  z-index: 3;
+  cursor: grab;
+  border-radius: 12px;
+}
+.hs .handle:active {
+  cursor: grabbing;
+}
+.hs .handle.active {
+  box-shadow:
+    inset 0 0 0 2px var(--aim),
+    0 0 12px #78ffed66;
+}
+.hs #help {
+  grid-area: help;
+  font-size: 14px;
+  color: #c4cbea;
+  text-align: center;
+  min-height: 2.6em;
+}
+.hs .options {
+  grid-area: options;
+  display: grid;
+  gap: 30px;
+}
+.hs fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.hs legend {
+  padding: 0;
+  margin-bottom: 10px;
+  font-weight: 650;
+  font-size: 18px;
+}
+.hs .choices {
+  display: flex;
+  padding: 4px;
+  background: #1c2244;
+  border-radius: 15px;
+}
+.hs .choices label {
+  position: relative;
+  flex: 1;
+  padding: 13px 0;
+  text-align: center;
+  border-radius: 12px;
+  color: #c4cbea;
+  font-size: 15px;
+  font-weight: 600;
+  transition: background 0.18s;
+}
+.hs .choices input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.hs .choices label:has(:focus-visible) {
+  outline: 2px solid white;
+}
+.hs .choices label:has(:checked) {
+  background: #334771;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px #78ffed55;
+}
+.hs .start {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--accent);
+  color: var(--near);
+  border-radius: 15px;
+  font: 750 17px system-ui;
+  min-height: 54px;
+}
+.hs .start span {
+  font-size: 22px;
+}
+@media (max-width: 900px) and (orientation: portrait) {
+  .hs.setup .pair {
+    grid-template-columns: 100%;
+    grid-template-areas: "home" "help" "options";
+    margin: 4px 3% 0;
+    gap: 10px;
+  }
+  .hs #help {
+    min-height: 1.4em;
+    font-size: 13px;
+  }
+  .hs .options {
+    gap: 14px;
+  }
+  .hs legend {
+    margin-bottom: 6px;
+    font-size: 16px;
+  }
+  .hs .choices label {
+    padding: 11px 0;
+  }
+  .hs .start {
+    min-height: 50px;
+  }
+  .hs .edit {
+    width: 40px;
+    height: 40px;
+    right: 8px;
+    top: 8px;
+  }
+}
+@media (max-height: 760px) and (orientation: portrait) {
+  .hs.setup .mast {
+    width: 100%;
+    aspect-ratio: auto;
+    height: 54px;
+  }
+  .hs.setup h1 {
+    top: 40%;
+  }
+  .hs.setup .pair {
+    gap: 6px;
+  }
+  .hs .options {
+    gap: 9px;
+  }
+  .hs .choices label {
+    padding: 8px 0;
+  }
+  .hs .start {
+    min-height: 44px;
+  }
+  .hs legend {
+    font-size: 14px;
+    margin-bottom: 3px;
+  }
+  .hs.setup .caption {
+    margin-bottom: 0;
+  }
+}
+@media (max-height: 590px) and (orientation: landscape) {
+  .hs.setup .pair {
+    grid-template-columns: 39% 50%;
+    margin-top: 0;
+    gap: 4px;
+  }
+  .hs .options {
+    gap: 10px;
+  }
+  .hs.setup .caption {
+    margin: 0;
+  }
+  .hs .tools button {
+    min-height: 34px;
+    padding: 0 5px;
+  }
+  .hs #help {
+    font-size: 12px;
+  }
+  .hs .edit {
+    top: 3px;
+    right: 6px;
+  }
+}
+@media (max-height: 610px) and (orientation: portrait) {
+  .hs.setup .hs-main {
+    width: min(100%, 46svh);
+    padding-bottom: 6px;
+  }
+  .hs.setup .tools button {
+    padding: 0 6px;
+  }
+  .hs.setup #help {
+    font-size: 12px;
+  }
+}
+
+/* ---- The game around the boards ---- */
+/* The game fills the page: the site's header, footer, glow and column give way to the sea. */
+html:has(.hs),
+html:has(.hs) body {
+  background: #0c1029;
+}
+html:has(.hs) body::before,
+html:has(.hs) .site-header,
+html:has(.hs) .site-footer {
+  display: none;
+}
+html:has(.hs) main.wrap {
+  width: auto;
+  margin: 0;
+}
+.hs [hidden] {
+  display: none !important;
+}
+.hs h2 {
+  text-transform: none;
+  color: inherit;
+}
+.hs .mast-actions {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  gap: 8px;
+}
+.hs .mast-actions .edit {
+  position: static;
+}
+.hs.setup .mast-actions .back {
+  display: grid;
+}
+html[data-room] .hs .mast-actions {
+  display: none;
+}
+.hs .boats .gone {
+  display: none;
+}
+/* Ships that never sank, shown when the game ends. */
+.hs .rival .boats .revealed {
+  opacity: 0.5;
+}
+.hs .options.bare fieldset {
+  display: none;
+}
+.hs button.tile:disabled {
+  cursor: default;
+}
+.hs .start:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.hs .turn .again {
+  width: 100%;
+  margin-top: 14px;
+  min-height: 46px;
+  font-size: 15px;
+}
+.hs .pass {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: linear-gradient(var(--sky), var(--near));
+}
+.hs .pass-card {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 360px);
+  text-align: center;
+}
+.hs .pass-card p {
+  margin: 0 0 10px;
+  color: #c4cbea;
+}
+@media (max-width: 900px) and (orientation: portrait) {
+  .hs .mast-actions {
+    right: 8px;
+    top: 8px;
+  }
+}
+@media (max-height: 590px) and (orientation: landscape) {
+  .hs .mast-actions {
+    top: 3px;
+    right: 6px;
+  }
+}
+/* In a room the game is as tall as the screen below the room's header (play.ts) and scrolls inside. */
+html[data-room] .hs {
+  overflow-x: hidden;
+  overflow-y: auto;
+}

@@ -34,7 +34,8 @@ Everything lives in `src/games/chowka-bhara/`:
 | `outlook.ts` | The win outlook: each player's chance of the next open place. |
 | `opponent.ts` | Reading opponents: a belief over each player's style from the moves they make. |
 | `match.ts` | Headless games for training and tests, with the same rules and deal decisions as the page. |
-| `draw.ts`, `trajectory.ts`, `endgame.ts` | The chalk board, the race replay chart, and the debug endgame jump. |
+| `Floor.astro`, `Stones.astro`, `floor.css`, `daylight.ts`, `cowrie-tray.ts` | The page's look: the chalk board, the pawns' stones, the window light and the cowrie throw. |
+| `trajectory.ts`, `endgame.ts` | The race replay chart, and the debug endgame jump. |
 | `data/net-5x5.json`, `data/net-7x7.json` | The trained networks. |
 | `tools/train.ts`, `tools/arena.ts`, `tools/smoke.ts` | Training, engine comparisons, and the smoke test. |
 

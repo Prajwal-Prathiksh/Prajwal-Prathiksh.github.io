@@ -1,0 +1,87 @@
+---
+/**
+ * One board size's chalk drawing on the floor: the grid, the crossed safe squares, the flower in
+ * the centre, and for each seat its home-square rangoli, its ring-entry arrows and the dotted
+ * line its waiting pawns sit on. Strokes carry small repeatable wobbles so the chalk looks drawn
+ * by hand. The page renders both sizes and shows one; pawns are HTML over the drawing.
+ *
+ * Coordinates: a 724-unit square with the 600-unit grid inset by 62, seat 0's side at the bottom.
+ * Seat groups (`data-seat`) are seat 0's drawing turned a quarter anticlockwise per seat; the
+ * page colours each from the player sitting there through `--chalk` and `data-colour`.
+ */
+import { boardFor } from './rules';
+interface Props { size: 5 | 7 }
+const { size } = Astro.props;
+const mid = (size - 1) / 2;
+const unit = 600 / size;
+// Seat 0's route, read at build time; the other seats follow quarter turns of it.
+const board = boardFor(size);
+const crosses = board.safe.filter(([r, c]) => r !== mid || c !== mid);
+const entries = board.ringStarts.slice(1).map((start) => {
+  const [r, c] = board.square(0, start - 1);
+  const [row, col] = board.square(0, start);
+  return { x: (c + col + 1) * unit / 2, y: (r + row + 1) * unit / 2, diagonal: c !== col };
+});
+const petals = Array.from({ length: 8 }, (_, i) => i * 45);
+const lines = Array.from({ length: size + 1 }, (_, i) => i * unit);
+---
+<svg class="board" data-size={size} viewBox="0 0 724 724" aria-hidden="true">
+  <g transform="translate(62 62)">
+    <g class="chalk" stroke="#fff7df" fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#dust)">
+      {[0, 90].map((angle, k) => <g transform={`rotate(${angle} 300 300)`}>
+        {lines.map((y, i) => <g transform={`translate(0 ${y})`}>
+          <path d={`M${-4 - i % 3} ${Math.sin(i) * 3} Q133 ${5 * Math.cos(i + k)} 287 0 T${604 + i % 4} ${-3 * Math.cos(i)}`} stroke-width={4.2 + (i + k) % 3 * .6}/>
+          <path d={`M${i * 11} 2 Q276 ${Math.sin(i) * 5} ${550 - i * 8} 1`} stroke-width="2" opacity=".6"/>
+        </g>)}
+      </g>)}
+      {crosses.map(([r, c]) => <g transform={`translate(${c * unit} ${r * unit}) scale(${unit / 100})`}>
+        <path d="M6 7Q51 55 94 95M93 8Q55 48 7 94" stroke-width="4.2"/>
+        {[0, 90, 180, 270].map((a) => <circle cx="50" cy="14" r="3" transform={`rotate(${a} 50 50)`} fill="#fff7df"/>)}
+      </g>)}
+      <g transform={`translate(300 300) scale(${unit / 100})`} stroke-width="3">
+        {petals.map((a) => <g transform={`rotate(${a})`}>
+          <path d="M0 -6Q-20 -25 0 -39Q19 -25 0 -6Z"/>
+          <circle cy="-45" r="1.8" fill="#fff7df"/>
+          <path d="M0 -14Q-7 -21 0 -29Q7 -21 0 -14Z" fill="var(--powder)" stroke="none"/>
+        </g>)}
+        <circle r="8" fill="var(--heart)"/>
+      </g>
+      {[0, 90, 180, 270].map((angle) => <g transform={`rotate(${angle} 300 300)`} stroke-width="3.2">
+        <g class="curl" transform="translate(-14 -14) rotate(-45)">
+          {[-45, 0, 45].map((a) => <path transform={`rotate(${a})`} d="M0 0Q-17 -21 0 -38Q17 -21 0 0Z"/>)}
+          <circle cy="-45" r="2" fill="#fff7df"/>
+        </g>
+        <g class="lotus" transform="translate(300 -14)">
+          <path d="M0 0Q-24 -23 0 -42Q22 -21 0 0Q-33 1 -41 -29Q-14 -27 0 0Q30 2 41 -29Q11 -25 0 0Z"/>
+          {[-1, 1].map((sign) => <g transform={`scale(${sign} 1)`}>
+            <path d="M24 -3Q42 1 57 -14T77 -13Q77 -3 67 -9"/>
+            {[90, 101, 111].map((x, i) => <circle cx={x} cy="-10" r={3 - i * .7} fill="#fff7df"/>)}
+          </g>)}
+        </g>
+      </g>)}
+    </g>
+    <g filter="url(#dust)">
+      {[0, 1, 2, 3].map((seat) => <g class="seat" data-seat={seat} transform={`rotate(${-90 * seat} 300 300)`}>
+        <g class="homes" fill="currentColor" transform={`translate(300 ${600 - unit / 2}) scale(${unit / 100})`}>
+          {[0, 90, 180, 270].map((angle, side) => <g transform={`rotate(${angle})`}>
+            {Array.from({ length: 7 }, (_, i) =>
+              <circle cx={(i - 3) * 10.2} cy={-40 + Math.sin(side * 5 + i) * .9} r={3.8 + Math.cos(i * 2 + side) * .45}/>)}
+            <g transform="translate(-40 -40)">
+              {[-46, 43].map((a) => <ellipse rx="3.6" ry="9.3" transform={`rotate(${a})`}/>)}
+              <circle r="2" fill="#fff0cb" stroke="none"/>
+            </g>
+          </g>)}
+        </g>
+        <g class="routes" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          {entries.map(({ x, y, diagonal }) =>
+            <g transform={`translate(${x} ${y}) scale(${unit / 100})`}>
+              <path class="trail" d={diagonal ? 'M20 20Q7 8 -13 -12Q-17 -16 -16 -29' : 'M-1 23Q1 8 0 -17'}/>
+              <path stroke-width="5.8" d={diagonal ? 'M-29 -24Q-20 -32 -16 -39L-4 -24' : 'M-13 -12Q-6 -18 0 -27L12 -13'}/>
+            </g>)}
+        </g>
+      </g>)}
+      {[0, 1, 2, 3].map((seat) => <path class="yard" data-seat={seat} transform={`rotate(${-90 * seat} 300 300) translate(300 643)`}
+        d="M-166 0Q-159 12 -143 12H143Q159 12 166 0" fill="none" stroke="#fff1cb" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/>)}
+    </g>
+  </g>
+</svg>

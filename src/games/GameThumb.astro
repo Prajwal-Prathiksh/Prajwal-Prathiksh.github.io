@@ -19,11 +19,17 @@ const { slug } = Astro.props;
 const id = (name: string) => `${slug}-${name}`;
 /** An inline style giving a gradient stop (or, with `prop`, any colour property) its day and night colours. */
 const ld = (day: string, night: string, prop = 'stop-color') => `${prop}: light-dark(${day}, ${night})`;
+/** Chowka Bhara's river stones by seat (blue, red, yellow, green), as in ./chowka-bhara/Stones.astro: colour and shaded edge. */
 const pebbles = [
-  ['#f39a7e', '#c23b2a', '#6e170e'],
-  ['#fff0a8', '#e2a41c', '#7c4f03'],
-  ['#b5e3a6', '#3d8a4a', '#173f1f'],
-  ['#a9c6f2', '#2c5aa0', '#10284f'],
+  ['hsl(216, 94%, 53%)', '#063788'],
+  ['#ff3610', '#790c03'],
+  ['#ffd408', '#df9100'],
+  ['#00c483', '#004e3e'],
+];
+/** Two of the stones' outlines, on a box of ±36 units. */
+const stoneShapes = [
+  'M-36 -4Q-32 -25 -9 -29Q12 -35 30 -15Q42 1 29 18Q11 35 -13 29Q-38 24 -36 -4Z',
+  'M-34 -9Q-23 -26 4 -30Q27 -28 33 -7Q40 15 18 27Q-8 36 -28 19Q-39 5 -34 -9Z',
 ];
 
 // Chopsticks gloves, in the geometry of ./chopsticks/Hand.astro (a 100 x 124 box): each finger
@@ -427,10 +433,11 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
       // light at night, the chalk glowing faintly against the dark.
       <g>
         <defs>
-          {pebbles.map(([l, m, d], i) => (
-            <radialGradient id={id(`p${i}`)} cx="36%" cy="30%" r="75%">
-              <stop offset="0" stop-color={l} />
-              <stop offset="0.45" stop-color={m} />
+          {pebbles.map(([m, d], i) => (
+            <radialGradient id={id(`p${i}`)} cx="0.46" cy="0.4" r="0.64">
+              <stop offset="0" stop-color="#fffbe3" />
+              <stop offset="0.4" stop-color={m} />
+              <stop offset="0.6" stop-color={m} />
               <stop offset="1" stop-color={d} />
             </radialGradient>
           ))}
@@ -438,15 +445,12 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
             <stop offset="0" style={ld('#b4573c', '#6a2a1b')} />
             <stop offset="1" style={ld('#7a3121', '#240b06')} />
           </radialGradient>
-          <linearGradient id={id('window')} x1="0" y1="0" x2="1" y2="0.6">
-            <stop offset="0" stop-color="#ffe9c4" stop-opacity="0" />
-            <stop offset="0.35" stop-color="#ffe9c4" stop-opacity="0.16" />
-            <stop offset="0.62" stop-color="#ffe9c4" stop-opacity="0.16" />
-            <stop offset="0.66" stop-color="#ffe9c4" stop-opacity="0" />
-          </linearGradient>
         </defs>
         <rect x="-4" y="-4" width="328" height="208" fill={`url(#${id('floor')})`} />
-        <path class="day-only" d="M40 -4h150L330 140v64H260z" fill={`url(#${id('window')})`} />
+        {/* Sunlight through a two-column window, skewed across the floor. */}
+        <g class="day-only" fill="#ffd98f" opacity="0.2" transform="translate(178 96) matrix(1 0.14 -0.51 1 0 0)">
+          {[-58, 4].flatMap((x) => [[-100, 60], [-34, 60], [32, 64]].map(([y, h]) => <rect x={x} y={y} width="54" height={h} rx="2" />))}
+        </g>
         <g class="night-only" filter={`url(#${id('glow')})`} opacity="0.45">
           {chowkaBoards.map((b) => <path d={b.grid} fill="none" stroke="#ffe6c4" stroke-width="2.6" />)}
         </g>
@@ -454,17 +458,17 @@ const chowkaBoards = ([[5, 28, 46, 21.6], [7, 166, 35, 18.6]] as const).map(([si
           <g fill="none" style={ld('#f4eee3', '#fff1dc', 'stroke')} stroke-width="1.9" stroke-linecap="round" opacity="0.85" stroke-dasharray="6 1.4">
             <path d={b.grid} />
             <path d={b.crosses} stroke-dasharray="none" />
-            <circle cx={b.cx} cy={b.cy} r={b.petal * 0.55} stroke-dasharray="none" />
-            {[0, 45, 90, 135].map((a) => (
-              <ellipse cx={b.cx} cy={b.cy} rx={b.petal * 0.3} ry={b.petal} transform={`rotate(${a} ${b.cx} ${b.cy})`} stroke-dasharray="none" />
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+              <path d={`M${b.cx} ${b.cy - b.petal * 0.15}q${-b.petal * 0.5} ${-b.petal * 0.45} 0 ${-b.petal * 0.85}q${b.petal * 0.5} ${b.petal * 0.4} 0 ${b.petal * 0.85}z`} transform={`rotate(${a} ${b.cx} ${b.cy})`} stroke-dasharray="none" stroke-width="1.2" />
             ))}
+            <circle cx={b.cx} cy={b.cy} r={b.petal * 0.18} fill="#ffb32d" stroke="none" />
           </g>
         ))}
-        {chowkaBoards.flatMap((b) => b.pawns.map((p) => (
-          <g>
-            <circle cx={p.x + 1.2} cy={p.y + 2} r={b.r} fill="#000" opacity="0.3" />
-            <circle cx={p.x} cy={p.y} r={b.r} fill={`url(#${id(`p${p.colour}`)})`} />
-            <circle class="night-only" cx={p.x - b.r * 0.35} cy={p.y - b.r * 0.4} r={b.r * 0.22} fill="#fff6e0" opacity="0.8" />
+        {chowkaBoards.flatMap((b) => b.pawns.map((p, i) => (
+          <g transform={`translate(${p.x} ${p.y}) rotate(${(i * 47) % 120 - 60}) scale(${b.r / 33})`}>
+            <path d={stoneShapes[i % 2]} transform="translate(4 6)" fill="#230d06" opacity="0.45" />
+            <path d={stoneShapes[i % 2]} fill={`url(#${id(`p${p.colour}`)})`} />
+            <ellipse cx="-12" cy="-12" rx="9" ry="5" fill="#fffef1" opacity="0.45" transform="rotate(-25 -12 -12)" />
           </g>
         )))}
         {[[150, 70, 20], [154, 98, 150], [149, 126, 70]].map(([x, y, r], i) => (

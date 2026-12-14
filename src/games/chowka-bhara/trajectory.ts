@@ -215,7 +215,9 @@ function chartSvg(races: Race[], data: TrajectoryData, g: Geometry, animate: boo
     if (race.winner === null) continue;
     const x = g.x(race.end);
     parts.push(`<line class="tj-finish" x1="${x}" x2="${x}" y1="${g.top - 22}" y2="${g.bottom}"/>`);
-    parts.push(`<use class="tj-pawn${animate ? ' pop' : ''}" href="#pawn-${data.players[race.winner].colour}" x="${x - 10}" y="${g.y(1) - 10}" width="20" height="20" style="--delay:${animate ? 1.1 + race.place * 0.15 : 0}s"/>`);
+    // First contact is 55% into the 700ms drop. Match it to the advancing chalk edge.
+    const contact = 0.28 + 1.5 * x / g.width;
+    parts.push(`<use class="tj-pawn${animate ? ' pop' : ''}" href="#pawn-${data.players[race.winner].colour}" x="${x - 15}" y="${g.y(1) - 15}" width="30" height="30" style="--delay:${animate ? Math.max(0, contact - 0.385) : 0}s"/>`);
   }
 
   parts.push(`<g class="tj-cursor" visibility="hidden"><line class="tj-cursor-line" y1="${g.top - 22}" y2="${g.bottom}"/>${data.players.map((p, i) => `<circle data-player="${i}" r="4.5" style="--ink:${p.ink}"/>`).join('')}</g>`);

@@ -1,23 +1,27 @@
 /**
- * The window light on the floor: a skewed pane of sunlight that drifts across the board over a few
- * minutes, the dust lit inside it, and the highlights and cast shadows of every stone on the
- * board. Runs on load against the page's `.daylight` and `.motes` canvases, the `.floor` and the
- * cowrie tray's `.shells` canvas; cowrie-tray.ts lights its shells from `incidentLight` and `sun`.
+ * The window light on the floor: a skewed pane of sunlight in the top-left corner of the page that
+ * fades out at the board's edge, so it never falls on the squares in play, a few faint grains of dust that drift into
+ * it now and then, and the highlights and cast shadows of every stone on the board. Runs on load
+ * against the page's `.daylight` and `.motes` canvases and the `.floor`; cowrie-tray.ts lights
+ * its shells from `incidentLight` and `sun`.
  * About 25 frames a second, every frame while `motion.busy`; nothing moves under reduced motion,
  * and the browser stops the loop while the tab is hidden.
  */
 const sunlight = document.querySelector<HTMLCanvasElement>(".daylight")!;
 const motes = document.querySelector<HTMLCanvasElement>(".motes")!;
-const tray = document.querySelector<HTMLCanvasElement>(".shells")!;
 const floor = document.querySelector<HTMLElement>(".floor")!;
 const light = sunlight.getContext("2d")!;
 const air = motes.getContext("2d")!;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-const dust = Array.from({ length: 155 }, () => ({
+// Only the part of the pane over the corner is on screen, and each grain shows for about a third
+// of its cycle, so a handful are lit at any moment.
+const dust = Array.from({ length: 40 }, () => ({
   x: Math.random(),
   y: Math.random(),
   depth: Math.random(),
   phase: Math.random() * Math.PI * 2,
+  /** How often the grain drifts into the light, in radians a second. */
+  rate: 0.12 + Math.random() * 0.22,
 }));
 let width = 0,
   height = 0,
@@ -64,8 +68,26 @@ function exposure(x: number, y: number) {
 
 let centreX = 0,
   centreY = 0;
-/** Direction from the window toward each object's shadow, in screen coordinates. */
-export const sun = { angle: 0.62, reach: 0.5 };
+/** The board's screen rectangle when the pane was last drawn; the sunlight stops at its edge. */
+let board = new DOMRect();
+/** How far outside the board, as a fraction of its width, the sunlight takes to fade in. */
+const fade = 0.05;
+
+/** 0 on the board, rising to 1 a short distance outside it, so no sunlight reaches the play area. */
+function offBoard(x: number, y: number) {
+  const gap = Math.max(board.left - x, x - board.right, board.top - y, y - board.bottom);
+  return Math.max(0, Math.min(1, gap / (fade * scale)));
+}
+
+/** The pane's sunlight at a viewport position in CSS pixels, with the board kept in shade. */
+function sunlit(x: number, y: number) {
+  return exposure((x - centreX) / scale, (y - centreY) / scale) * offBoard(x, y);
+}
+
+/** How strongly every stone on the board is lit: the room's soft light, as the sun never reaches it. */
+const roomLight = 0.42;
+/** Direction from the window toward each object's shadow, in screen coordinates; fixed, as the light is. */
+export const sun = { angle: 0.88, reach: 0.42 };
 let relight: (() => void) | undefined;
 
 /** Sample direct and reflected daylight at a viewport position in CSS pixels. */
@@ -75,11 +97,11 @@ export function incidentLight(x: number, y: number) {
     dy = (y - centreY) / scale;
   return Math.min(
     1,
-    exposure(dx, dy) + 0.25 * Math.exp(-1.7 * (dx * dx + dy * dy)),
+    sunlit(x, y) + 0.25 * Math.exp(-1.7 * (dx * dx + dy * dy)),
   );
 }
 
-/** The stationary throw tray only needs repainting when the window moves. */
+/** The throw tray's lighting only needs repainting when the pane is redrawn (on resize or scroll). */
 export function onLightChange(draw: () => void) {
   relight = draw;
 }
@@ -95,7 +117,7 @@ const silhouettes = new Map(
   ),
 );
 
-/** Approximate rounded stones under a moving area light. The same screen-space direction
+/** Approximate rounded stones under an area light. The same screen-space direction
  * controls the warm face, reflected window and shadow even when a stone rotates. */
 function shadeStones() {
   const angle = sun.angle;
@@ -119,7 +141,7 @@ function shadeStones() {
     const r = 33 * Math.hypot(transform.a, transform.b);
     const lit = incidentLight(x - r * dx * 0.48, y - r * dy * 0.48);
     const shade = incidentLight(x + r * dx * 0.62, y + r * dy * 0.62);
-    const direct = exposure((x - centreX) / scale, (y - centreY) / scale);
+    const direct = Math.max(roomLight, sunlit(x, y));
     const polish = Number(id.at(-1)) / 5;
     stones.push({
       outline,
@@ -203,27 +225,16 @@ function shadeStones() {
 function paint() {
   if (!scale) return;
   const bounds = floor.getBoundingClientRect();
-  // The shaft crosses the board over several minutes and eases back at the ends.
-  const phase = time / 98 - 0.52;
-  // Sweep toward the tray below the grid on a phone, or beside it on a laptop.
-  const shells = tray.getBoundingClientRect();
-  const travel = (1 + Math.sin(phase)) / 2;
-  const across = shells.left > bounds.left + bounds.width * 0.75;
-  const startX = bounds.left + scale * (across ? -0.05 : 0.08);
-  const startY = bounds.top + scale * (across ? 0.12 : -0.04);
-  const endX = shells.left + shells.width / 2 + scale * 0.16;
-  const endY = shells.top + shells.height / 2 - scale * 0.05;
-  const cx =
-    startX +
-    (endX - startX) * travel +
-    (across ? 0 : scale * 0.32 * Math.sin(travel * Math.PI));
-  const cy = startY + (endY - startY) * travel;
-  sun.angle = 0.88 + 0.53 * Math.sin(phase);
-  sun.reach = 0.35 + 0.29 * Math.abs(Math.sin(phase));
-  if (lastLight < 0 || time - lastLight > 0.18) {
+  // Centre the pane above the board so its lower panes fall on the page's top-left corner; the
+  // shear carries their bottom edge left of the centre, which is why the centre sits right of it.
+  // Whatever reaches further down is erased over the board.
+  const cx = bounds.left + scale * 0.2;
+  const cy = bounds.top - scale * 0.36;
+  if (lastLight < 0) {
     lastLight = time;
     centreX = cx;
     centreY = cy;
+    board = bounds;
     relight?.();
     light.clearRect(0, 0, width, height);
     light.save();
@@ -256,10 +267,25 @@ function paint() {
     light.filter = `blur(${scale * 0.047}px)`;
     light.fill();
     light.restore();
+    // Erase the board's rectangle with a feathered edge, matching offBoard().
+    const feather = fade * scale;
+    light.save();
+    light.globalCompositeOperation = "destination-out";
+    light.filter = `blur(${feather / 2}px)`;
+    light.fillRect(
+      bounds.left - feather / 2,
+      bounds.top - feather / 2,
+      bounds.width + feather,
+      bounds.height + feather,
+    );
+    light.restore();
   }
   air.clearRect(0, 0, width, height);
   shadeStones();
-  for (const { x, y, depth, phase: p } of dust) {
+  for (const { x, y, depth, phase: p, rate } of dust) {
+    // Visible only while the sine is high: a slow fade in and out, then a long absence.
+    const shown = Math.max(0, Math.sin(time * rate + p) - 0.5) * 2;
+    if (!shown) continue;
     // Layered irregular drift keeps nearby grains from moving in unison.
     const dx =
       x * 1.55 -
@@ -273,18 +299,18 @@ function paint() {
       0.033 * Math.cos(time * 0.32 + p * 2) +
       0.004 * Math.cos(time * 1.47 + p) +
       0.001 * Math.sin(time * 4 + p);
-    const lit = exposure(dx, dy);
-    if (!lit) continue;
     const px = cx + dx * scale,
       py = cy + dy * scale;
+    const lit = exposure(dx, dy) * offBoard(px, py);
+    if (!lit) continue;
     const radius = (0.45 + depth * 0.95) * Math.min(1.2, scale / 410);
     air.globalAlpha =
-      lit * (0.28 + 0.38 * depth + 0.15 * Math.cos(time * 1.2 + p));
+      shown * shown * lit * (0.12 + 0.18 * depth + 0.06 * Math.cos(time * 1.2 + p));
     air.fillStyle = "#fff2c2";
     air.beginPath();
     air.arc(px, py, radius, 0, Math.PI * 2);
     air.fill();
-    air.globalAlpha *= 0.13;
+    air.globalAlpha *= 0.08;
     air.beginPath();
     air.arc(px, py, radius * 2.8, 0, Math.PI * 2);
     air.fill();

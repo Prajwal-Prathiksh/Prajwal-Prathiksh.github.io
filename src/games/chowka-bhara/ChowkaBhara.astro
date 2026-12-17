@@ -1287,6 +1287,38 @@ const SPEEDS = [
     return new Set([...bySquare.values()].filter((keys) => keys.length > 1).flat());
   }
 
+  /** Hops shorter than this many milliseconds glide at an even pace instead of easing into every square. */
+  const GLIDE_BELOW = 120;
+
+  /**
+   * Places every pawn on the floor: at its point in `hopping` while it moves, otherwise at its
+   * resting spot in `viewState`, sized for the yard, a shared square or home. While pawns hop
+   * faster than `GLIDE_BELOW`, each hop's slide lasts exactly as long as the hop, so the stone
+   * neither lags behind its square nor stops in every one. Touches only the pawns' position and
+   * size, so a move can call it on every hop without redrawing the rest of the page.
+   */
+  function placePawns(viewState: State) {
+    const spots = layout(viewState);
+    const crowd = crowded(viewState);
+    const hop = hopDelay() * pace;
+    const glide = hopping.size > 0 && hop < GLIDE_BELOW;
+    pawnsEl.classList.toggle('gliding', glide);
+    if (glide) pawnsEl.style.setProperty('--hop', `${hop}ms`);
+    else pawnsEl.style.removeProperty('--hop');
+    seated.forEach((_, i) =>
+      pawnEls[i].forEach((el, j) => {
+        const key = `${i}-${j}`;
+        const [x, y] = onFloor(viewPoint(hopping.get(key) ?? spots.get(key)!));
+        el.style.setProperty('--x', String((x / FLOOR.box) * 100));
+        el.style.setProperty('--y', String((y / FLOOR.box) * 100));
+        const pos = viewState.players[i].pawns[j];
+        el.classList.toggle('waiting', pos === WAITING && !hopping.has(key));
+        el.classList.toggle('crowd', crowd.has(key) && !hopping.has(key));
+        el.classList.toggle('home', pos === boardOf(viewState).home && !hopping.has(key));
+      }),
+    );
+  }
+
   /**
    * Redraws everything visible from the current variables: pawns, pair loops, the move picker,
    * the throw controls, history controls, win outlook, deal layer, player list and record.
@@ -1306,17 +1338,10 @@ const SPEEDS = [
         if (turn.bank.some((value) => movesFor(current, j, value).length)) movable.add(j);
       });
     }
-    const crowd = crowded(viewState);
+    placePawns(viewState);
     seated.forEach((p, i) =>
       pawnEls[i].forEach((el, j) => {
-        const key = `${i}-${j}`;
-        const [x, y] = onFloor(viewPoint(hopping.get(key) ?? spots.get(key)!));
-        el.style.left = `${(x / FLOOR.box) * 100}%`;
-        el.style.top = `${(y / FLOOR.box) * 100}%`;
         const pos = viewState.players[i].pawns[j];
-        el.classList.toggle('waiting', pos === WAITING && !hopping.has(key));
-        el.classList.toggle('crowd', crowd.has(key) && !hopping.has(key));
-        el.classList.toggle('home', pos === boardOf(viewState).home && !hopping.has(key));
         el.classList.toggle('movable', i === current && movable.has(j));
         el.classList.toggle('picked', i === current && selectedPawn === j && human);
         el.disabled = !(i === current && movable.has(j));
@@ -1666,7 +1691,7 @@ const SPEEDS = [
     return new Promise<void>((done) => {
       let last = performance.now();
       let elapsed = 0;
-      motion.busy = true;
+      motion.busy++;
       const frame = (now: number) => {
         // Compress flight less than thinking time so shell faces remain readable.
         elapsed += Math.max(0, now - last) / (pace < 1 ? Math.sqrt(pace) : pace);
@@ -1675,7 +1700,7 @@ const SPEEDS = [
         draw(t);
         if (t < 1) requestAnimationFrame(frame);
         else {
-          motion.busy = false;
+          motion.busy--;
           done();
         }
       };
@@ -2073,15 +2098,27 @@ const SPEEDS = [
     if (move.from !== WAITING) {
       const steps = [];
       for (let i = move.from + 1; i <= move.from + move.steps; i++) steps.push(i);
-      for (const [n, idx] of steps.entries()) {
-        if (id !== gameId) return;
-        move.pawns.forEach((p, k) => {
-          const board = boardOf(state);
-          const [x, y] = centreOf(idx === board.home ? board.centre : board.square(seat, idx));
-          hopping.set(`${move.player}-${p}`, [x + (move.pawns.length === 2 ? (k ? 0.12 : -0.12) : 0), y]);
-        });
-        render();
-        await wait(n === steps.length - 1 ? hopDelay() * 1.4 : hopDelay());
+      // The stones' light follows them every frame while they hop, not at the room light's idle rate.
+      motion.busy++;
+      try {
+        for (const [n, idx] of steps.entries()) {
+          if (id !== gameId) return;
+          move.pawns.forEach((p, k) => {
+            const board = boardOf(state);
+            const [x, y] = centreOf(idx === board.home ? board.centre : board.square(seat, idx));
+            hopping.set(`${move.player}-${p}`, [x + (move.pawns.length === 2 ? (k ? 0.12 : -0.12) : 0), y]);
+          });
+          // The first hop hides the pair loops and target marks; later hops change only the
+          // pawns, so they skip rebuilding the player list and the rest of the page.
+          if (n === 0) render();
+          else {
+            placePawns(historyIndex === null ? state : positions[historyIndex]);
+            onlineSnapshot();
+          }
+          await wait(n === steps.length - 1 ? hopDelay() * 1.4 : hopDelay());
+        }
+      } finally {
+        motion.busy--;
       }
     }
     hopping.clear();

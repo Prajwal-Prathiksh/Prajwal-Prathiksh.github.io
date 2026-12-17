@@ -385,25 +385,39 @@ html:has(.cb) main.wrap {
   --cell: calc(100% * 120 / 724);
   position: absolute;
   inset: 0;
+  /* Lets each pawn's `translate` place it in percent of the floor (cqw, cqh). */
+  container-type: size;
 }
 .cb[data-size="7"] .pawns {
   --cell: calc(100% * 600 / 7 / 724);
 }
-/* A stone's box is wider than the stone: the outline fills about 70% of it. */
+/*
+ * A stone's box is wider than the stone: the outline fills about 70% of it. The script sets
+ * `--x` and `--y`, the stone's centre in percent of the floor. Moving it with `translate` on a
+ * layer of its own lets the browser slide the already painted stone: moving it with `left` and
+ * `top` repaints the stone, its shadow and its noise filter every frame, which stutters on
+ * phones and, in Safari, can leave slivers of the stone behind where it passed.
+ */
 .cb .pawn {
   --size: calc(var(--cell) * 0.86);
   position: absolute;
+  left: 0;
+  top: 0;
   width: var(--size);
   aspect-ratio: 1;
   padding: 0;
-  translate: -50% -50%;
+  translate: calc(var(--x) * 1cqw - 50%) calc(var(--y) * 1cqh - 50%);
+  will-change: transform;
   border-radius: 50%;
   transition:
-    left 0.16s ease,
-    top 0.16s ease,
+    translate var(--hop, 0.16s) var(--hop-ease, ease),
     width 0.3s ease,
     filter 0.2s;
   filter: drop-shadow(2px 4px 2px #21040099);
+}
+/* Fast hops glide at an even pace from square to square, each hop lasting until the next begins. */
+.cb .pawns.gliding {
+  --hop-ease: linear;
 }
 .cb .pawn svg {
   display: block;

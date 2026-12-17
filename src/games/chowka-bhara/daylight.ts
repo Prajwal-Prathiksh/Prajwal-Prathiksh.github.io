@@ -318,8 +318,11 @@ function paint() {
   air.globalAlpha = 1;
 }
 
-/** Set by the page while pawns or shells move, so the stones' light keeps up with them. */
-export const motion = { busy: false };
+/**
+ * How many pawn or shell animations are running; while any is, the stones' light is redrawn every
+ * frame so it keeps up with them. Each animation adds one when it starts and removes it when it ends.
+ */
+export const motion = { busy: 0 };
 
 let frameId = 0;
 /** A static pass still relights resized or switched boards when motion is disabled. */
@@ -332,10 +335,19 @@ function tick(now: number) {
   }
   if (!still.matches) frameId = requestAnimationFrame(tick);
 }
-new ResizeObserver(resize).observe(floor);
-window.addEventListener("resize", resize);
+let resizeFrame = 0;
+/** Resizing reallocates both canvases, so a burst of scroll or resize events does it once, on the next frame. */
+function resizeSoon() {
+  if (!resizeFrame)
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      resize();
+    });
+}
+new ResizeObserver(resizeSoon).observe(floor);
+window.addEventListener("resize", resizeSoon);
 // Capture scrolling inside the game too: in a room the game scrolls in its own box, not the window.
-document.addEventListener("scroll", resize, { passive: true, capture: true });
+document.addEventListener("scroll", resizeSoon, { passive: true, capture: true });
 still.onchange = () => {
   cancelAnimationFrame(frameId);
   resize();

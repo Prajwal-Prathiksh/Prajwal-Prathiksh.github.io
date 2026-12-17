@@ -88,4 +88,11 @@ export const projects = [
     href: 'https://prajwal-prathiksh.github.io/epiphany/',
     source: 'https://github.com/Prajwal-Prathiksh/epiphany',
   },
+  {
+    title: 'Viewport',
+    summary:
+      'A calm, private Home screen for Google TV: a liquid-glass dock, a moving art gallery and a full-screen Now playing scene, with no internet access.',
+    href: 'https://prajwal-prathiksh.github.io/viewport/',
+    source: 'https://github.com/Prajwal-Prathiksh/viewport',
+  },
 ];

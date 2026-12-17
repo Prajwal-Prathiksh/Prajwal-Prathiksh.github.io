@@ -56,21 +56,6 @@ html:has(.cb) main.wrap {
 .cb [hidden] {
   display: none !important;
 }
-.cb .daylight,
-.cb .motes {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.cb .daylight {
-  z-index: -1;
-  mix-blend-mode: screen;
-}
-.cb .motes {
-  z-index: 1;
-}
 .cb .library {
   position: absolute;
   width: 0;
@@ -385,56 +370,43 @@ html:has(.cb) main.wrap {
   --cell: calc(100% * 120 / 724);
   position: absolute;
   inset: 0;
-  /* Lets each pawn's `translate` place it in percent of the floor (cqw, cqh). */
+  /* Lets the script place each pawn's `translate` in percent of the floor (cqw, cqh). */
   container-type: size;
 }
 .cb[data-size="7"] .pawns {
   --cell: calc(100% * 600 / 7 / 724);
 }
 /*
- * A stone's box is wider than the stone: the outline fills about 70% of it. The script sets
- * `--x` and `--y`, the stone's centre in percent of the floor. Moving it with `translate` on a
- * layer of its own lets the browser slide the already painted stone: moving it with `left` and
- * `top` repaints the stone, its shadow and its noise filter every frame, which stutters on
- * phones and, in Safari, can leave slivers of the stone behind where it passed.
+ * A stone's box is wider than the stone: the outline fills about 70% of it. Every stone is one
+ * size, small enough for several to share a square, so none grows or shrinks as it sets off or
+ * lands; only finished stones in the centre are smaller. The script sets `translate` every frame
+ * while a stone moves (`placePawns`); on a layer of its own, that slides the already painted
+ * stone instead of repainting it, which `left` and `top` would do. The selection glow is a box
+ * shadow behind the stone, not a CSS `filter`: Safari can draw a filter on a moving layer as a
+ * dark box around the whole button.
  */
 .cb .pawn {
-  --size: calc(var(--cell) * 0.86);
+  --size: calc(var(--cell) * 0.6);
+  /* Safari flashes a dark box over a tapped button; on a stone that sets off at once, the flash
+     travels with it. */
+  -webkit-tap-highlight-color: transparent;
   position: absolute;
   left: 0;
   top: 0;
   width: var(--size);
   aspect-ratio: 1;
   padding: 0;
-  translate: calc(var(--x) * 1cqw - 50%) calc(var(--y) * 1cqh - 50%);
   will-change: transform;
   border-radius: 50%;
-  transition:
-    translate var(--hop, 0.16s) var(--hop-ease, ease),
-    width 0.3s ease,
-    filter 0.2s;
-  filter: drop-shadow(2px 4px 2px #21040099);
-}
-/* Fast hops glide at an even pace from square to square, each hop lasting until the next begins. */
-.cb .pawns.gliding {
-  --hop-ease: linear;
+  /* Size changes animate with `scale` from the script, which reuses the painted stone; a `width`
+     transition would repaint it on every frame. */
 }
 .cb .pawn svg {
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
-  rotate: var(--turn);
   pointer-events: none;
-}
-.cb .pawn.waiting {
-  --size: calc(100% * 62 / 724);
-}
-.cb[data-size="7"] .pawn.waiting {
-  --size: calc(100% * 54 / 724);
-}
-.cb .pawn.crowd {
-  --size: calc(var(--cell) * 0.6);
 }
 .cb .pawn.home {
   --size: calc(var(--cell) * 0.4);
@@ -459,7 +431,18 @@ html:has(.cb) main.wrap {
 }
 .cb .pawn:is(.picked, :focus-visible) {
   z-index: 3;
-  filter: brightness(1.14) drop-shadow(0 0 2px #fffbe0) drop-shadow(0 0 6px #ffdb80);
+}
+/* The picked stone's glow, behind the stone (the pawn's layer is its own stacking context). */
+.cb .pawn:is(.picked, :focus-visible)::before {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  z-index: -1;
+  border-radius: 50%;
+  box-shadow:
+    0 0 4px 2px #fffbe0,
+    0 0 14px 6px #ffdb80;
+  pointer-events: none;
 }
 .cb .pawn.knocked {
   animation: cb-knocked 0.6s ease;
@@ -1322,9 +1305,6 @@ html[data-room] .cb .below {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cb .pawn {
-    transition: none;
-  }
   .cb .pawn.movable::after,
   .cb #marks .target {
     animation: none;

@@ -35,8 +35,6 @@ const SPEEDS = [
 <Base wide title="Chowka Bhara" description="Chowka Bhara, the cowrie-shell race game, chalked on a red-oxide floor. Play against up to three computer players, or with friends.">
   <div class="cb" id="cb" data-size="5">
     <Stones />
-    <canvas class="daylight" aria-hidden="true"></canvas>
-    <canvas class="motes" aria-hidden="true"></canvas>
 
     <header class="cb-head">
       <h1>
@@ -407,11 +405,10 @@ const SPEEDS = [
   import { chooseProposal, wantsDeal } from './diplomacy';
   import { outlook, outlookStrength } from './outlook';
   import { cowrieTray } from './cowrie-tray';
-  import { motion } from './daylight';
   import { copyTurn, resolveTurn } from './match';
   import { rehearseEndgame } from './endgame';
   import { mountTrajectory, type OutlookSample } from './trajectory';
-  import { recordResult, renderRecord } from '../../shared/scores';
+  import { loadScores, recordResult, renderRecord, saveScores } from '../../shared/scores';
   import { inRoom, roomLink, type RoomLink, type RoomPerson } from '../../multiplayer/room-frame';
 
   /** A player at the table, indexed like `state.players`. */
@@ -501,7 +498,7 @@ const SPEEDS = [
    * before acting, `between` (halved) the gap after each action, `read` the pause before
    * the next player's turn.
    */
-  const DELAY = { shake: 1140, step: 170, think: 650, between: 550, read: 900 };
+  const DELAY = { shake: 1140, step: 136, think: 520, between: 440, read: 720 };
   /** Expected value of one throw on a board. */
   const meanThrow = (size: BoardSize) =>
     throwOdds(boardFor(size)).reduce((sum, [value, odds]) => sum + value * odds, 0);
@@ -887,8 +884,8 @@ const SPEEDS = [
   // then computers, each group in colour order.
 
   type SeatKind = 'human' | 'computer' | 'off';
-  // The setup choices, by colour id. They live in memory only, so New game reopens the form
-  // with the last table, and a reload starts from these defaults.
+  // The setup choices, by colour id: these defaults until `restoreSetup` loads the table this
+  // device last started a game with.
   const seatKinds: Record<string, SeatKind> = { blue: 'human', red: 'computer', yellow: 'computer', green: 'computer' };
   const seatLevels: Record<string, Level> = { blue: 'easy', red: 'easy', yellow: 'easy', green: 'easy' };
   const seatStyles: Record<string, Style> = { blue: 'balanced', red: 'balanced', yellow: 'balanced', green: 'balanced' };
@@ -896,6 +893,62 @@ const SPEEDS = [
   const humanNames: Record<string, string> = {};
   const seatGridEl = $('seat-grid');
   const startButtonEl = $<HTMLButtonElement>('start-button');
+
+  /**
+   * The table this device last started a game with and the last speed chosen, kept in
+   * localStorage under `pp-games:chowka-bhara-setup` (so "Clear saved scores" forgets it too).
+   * Only games on this device save it; a room's setup and a guest's speed are never stored.
+   */
+  interface SavedSetup {
+    board?: BoardSize;
+    entry?: EntryMode;
+    /** By colour id. */
+    seats?: Record<string, { kind: SeatKind; level: Level; style: Style }>;
+    /** Names typed for the people, by colour id. */
+    names?: Record<string, string>;
+    /** The Speed menu's pause multiplier, one of its buttons' values. */
+    pace?: number;
+  }
+  const SETUP_KEY = 'chowka-bhara-setup';
+
+  /** Saves the New game form's current table, keeping the saved speed. */
+  function saveSetup() {
+    const f = new FormData(setupEl);
+    const seats: NonNullable<SavedSetup['seats']> = {};
+    for (const c of COLOURS) seats[c.id] = { kind: seatKinds[c.id], level: seatLevels[c.id], style: seatStyles[c.id] };
+    const names = Object.fromEntries(Object.entries(humanNames).filter(([, name]) => name.trim()));
+    saveScores(SETUP_KEY, { ...loadScores<SavedSetup>(SETUP_KEY, {}), board: chosenBoard(f), entry: f.get('entry') as EntryMode, seats, names });
+  }
+
+  /**
+   * Fills the seat choices, board, entry rule and names from the saved table. Values that are no
+   * longer valid are skipped one by one, and a table that would not start (no person, or three
+   * players) leaves the default seats.
+   * @returns the saved speed, or null when none is saved; `setPace` ignores one the menu no longer offers.
+   */
+  function restoreSetup(): number | null {
+    const saved = loadScores<SavedSetup>(SETUP_KEY, {});
+    if (saved.board === 5 || saved.board === 7) {
+      setupEl.querySelector<HTMLInputElement>(`input[name="board"][value="${saved.board}"]`)!.checked = true;
+    }
+    const entryEl = setupEl.querySelector<HTMLSelectElement>('select[name="entry"]')!;
+    if ([...entryEl.options].some((o) => o.value === saved.entry)) entryEl.value = saved.entry!;
+    const seats = saved.seats ?? {};
+    const kinds = COLOURS.map((c) => seats[c.id]?.kind);
+    const inPlay = kinds.filter((k) => k === 'human' || k === 'computer').length;
+    if (kinds.includes('human') && kinds.every((k) => k === 'human' || k === 'computer' || k === 'off') && evenTable(inPlay)) {
+      for (const c of COLOURS) {
+        const seat = seats[c.id];
+        seatKinds[c.id] = seat.kind;
+        if (seat.level === 'easy' || seat.level === 'hard') seatLevels[c.id] = seat.level;
+        if (STYLES.some((style) => style.id === seat.style)) seatStyles[c.id] = seat.style;
+      }
+    }
+    for (const [colour, name] of Object.entries(saved.names ?? {})) {
+      if (COLOURS.some((c) => c.id === colour) && typeof name === 'string') humanNames[colour] = name.slice(0, 24);
+    }
+    return typeof saved.pace === 'number' ? saved.pace : null;
+  }
 
   const humanColourIds = () => COLOURS.filter((c) => seatKinds[c.id] === 'human').map((c) => c.id);
   const computerColourIds = () => COLOURS.filter((c) => seatKinds[c.id] === 'computer').map((c) => c.id);
@@ -1177,8 +1230,8 @@ const SPEEDS = [
         el.dataset.player = String(i);
         el.dataset.pawn = String(j);
         // Each stone lies at its own fixed angle, like a stone put down by hand.
-        el.style.setProperty('--turn', `${Math.round(Math.sin((i * 7 + j + 1) * 18) * 65)}deg`);
-        el.innerHTML = `<svg viewBox="-50 -50 100 100" aria-hidden="true"><use href="${stoneOf(p.colour, j)}" x="-50" y="-50" width="100" height="100"/></svg>`;
+        const turn = Math.round(Math.sin((i * 7 + j + 1) * 18) * 65);
+        el.innerHTML = `<svg viewBox="-50 -50 100 100" aria-hidden="true"><use href="${stoneOf(p.colour, j)}" x="-50" y="-50" width="100" height="100" transform="rotate(${turn})"/></svg>`;
         el.addEventListener('click', () => onPawn(i, j));
         pawnsEl.append(el);
         return el;
@@ -1275,48 +1328,99 @@ const SPEEDS = [
     choicesEl.replaceChildren(...rows.filter((r): r is HTMLDivElement => r !== null));
   }
 
-  /** Pawns sharing a grid square with another, drawn smaller so the cluster stays readable: `"player-pawn"` keys. */
-  function crowded(s: State): Set<string> {
-    const board = boardOf(s);
-    const bySquare = new Map<string, string[]>();
-    s.players.forEach((p, i) => p.pawns.forEach((pos, j) => {
-      if (pos === WAITING || pos === board.home) return;
-      const sq = board.square(p.seat, pos).join();
-      bySquare.set(sq, [...(bySquare.get(sq) ?? []), `${i}-${j}`]);
-    }));
-    return new Set([...bySquare.values()].filter((keys) => keys.length > 1).flat());
-  }
-
-  /** Hops shorter than this many milliseconds glide at an even pace instead of easing into every square. */
-  const GLIDE_BELOW = 120;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   /**
-   * Places every pawn on the floor: at its point in `hopping` while it moves, otherwise at its
-   * resting spot in `viewState`, sized for the yard, a shared square or home. While pawns hop
-   * faster than `GLIDE_BELOW`, each hop's slide lasts exactly as long as the hop, so the stone
-   * neither lags behind its square nor stops in every one. Touches only the pawns' position and
-   * size, so a move can call it on every hop without redrawing the rest of the page.
+   * Where each pawn is drawn and how it moves, in percent of the floor: the point it is heading
+   * for, and where it is now with its velocity. Pawns follow their points with a critically
+   * damped spring stepped every frame. A move sets each hop's square in turn, and the stone keeps
+   * its speed from one hop to the next; an eased slide restarted on every hop would set off from
+   * a near standstill each time, so fast moves would surge and pause.
+   */
+  const chase = new Map<HTMLElement, { x: number; y: number; vx: number; vy: number; tx: number; ty: number }>();
+  let chaseFrame = 0;
+  let chaseLast = 0;
+  /**
+   * The spring's stiffness in radians a second: a stone at rest covers 95% of a jump in about
+   * 190 ms. The same at every speed: a stiffer spring follows fast hops so closely that the
+   * stone steps from square to square instead of flowing through them.
+   */
+  const CHASE_RATE = 25;
+  /** Sends a pawn toward a point; a pawn placed for the first time, or under reduced motion, jumps there. */
+  function chaseTo(el: HTMLElement, x: number, y: number) {
+    const s = chase.get(el);
+    if (!s || reducedMotion.matches) {
+      chase.set(el, { x, y, vx: 0, vy: 0, tx: x, ty: y });
+      el.style.translate = pawnTranslate(x, y);
+      return;
+    }
+    s.tx = x;
+    s.ty = y;
+    if (!chaseFrame) {
+      chaseLast = performance.now();
+      chaseFrame = requestAnimationFrame(stepChase);
+    }
+  }
+  /** Advances every moving pawn one frame and keeps running until all have come to rest. */
+  function stepChase(now: number) {
+    // Fixed 1/240 s steps keep the spring stable however long a frame takes; a frame longer than
+    // 50 ms (a hidden tab, a stall) counts as 50 ms rather than throwing the stones.
+    const dt = Math.min(0.05, (now - chaseLast) / 1000);
+    chaseLast = now;
+    const w = CHASE_RATE;
+    let moving = false;
+    for (const [el, s] of chase) {
+      if (!el.isConnected) { chase.delete(el); continue; }
+      for (let left = dt; left > 1e-6; left -= 1 / 240) {
+        const h = Math.min(left, 1 / 240);
+        s.vx += (w * w * (s.tx - s.x) - 2 * w * s.vx) * h;
+        s.vy += (w * w * (s.ty - s.y) - 2 * w * s.vy) * h;
+        s.x += s.vx * h;
+        s.y += s.vy * h;
+      }
+      if (Math.abs(s.tx - s.x) + Math.abs(s.ty - s.y) < 0.02 && Math.abs(s.vx) + Math.abs(s.vy) < 0.5) {
+        Object.assign(s, { x: s.tx, y: s.ty, vx: 0, vy: 0 });
+      } else moving = true;
+      el.style.translate = pawnTranslate(s.x, s.y);
+    }
+    chaseFrame = moving ? requestAnimationFrame(stepChase) : 0;
+  }
+
+  /** A board point in percent of the floor. */
+  const floorPercent = (point: [number, number]) => {
+    const [x, y] = onFloor(viewPoint(point));
+    return [(x / FLOOR.box) * 100, (y / FLOOR.box) * 100] as const;
+  };
+  /** The `translate` that centres a pawn on a point given in percent of the floor. */
+  const pawnTranslate = (x: number, y: number) => `calc(${x} * 1cqw - 50%) calc(${y} * 1cqh - 50%)`;
+
+  /**
+   * Sends every pawn toward its point in `hopping` while it moves, otherwise to its resting spot
+   * in `viewState`, and shrinks finished stones in the centre. Every other stone is always one
+   * size, so stones never grow or shrink as they set off or land. Touches only the pawns, so a
+   * move can call it on every hop without redrawing the rest of the page.
    */
   function placePawns(viewState: State) {
     const spots = layout(viewState);
-    const crowd = crowded(viewState);
-    const hop = hopDelay() * pace;
-    const glide = hopping.size > 0 && hop < GLIDE_BELOW;
-    pawnsEl.classList.toggle('gliding', glide);
-    if (glide) pawnsEl.style.setProperty('--hop', `${hop}ms`);
-    else pawnsEl.style.removeProperty('--hop');
+    /** Pawns changing size, with their width before the change. */
+    const resized: [HTMLElement, number][] = [];
     seated.forEach((_, i) =>
       pawnEls[i].forEach((el, j) => {
         const key = `${i}-${j}`;
-        const [x, y] = onFloor(viewPoint(hopping.get(key) ?? spots.get(key)!));
-        el.style.setProperty('--x', String((x / FLOOR.box) * 100));
-        el.style.setProperty('--y', String((y / FLOOR.box) * 100));
-        const pos = viewState.players[i].pawns[j];
-        el.classList.toggle('waiting', pos === WAITING && !hopping.has(key));
-        el.classList.toggle('crowd', crowd.has(key) && !hopping.has(key));
-        el.classList.toggle('home', pos === boardOf(viewState).home && !hopping.has(key));
+        const [x, y] = floorPercent(hopping.get(key) ?? spots.get(key)!);
+        chaseTo(el, x, y);
+        const home = viewState.players[i].pawns[j] === boardOf(viewState).home && !hopping.has(key);
+        if (el.classList.contains('home') !== home && !reducedMotion.matches) resized.push([el, el.offsetWidth]);
+        el.classList.toggle('home', home);
       }),
     );
+    // Grow or shrink each resized stone from its old size by scaling the stone already painted.
+    for (const [el, before] of resized) {
+      const after = el.offsetWidth;
+      if (before && after && before !== after) {
+        el.animate([{ scale: String(before / after) }, { scale: '1' }], { duration: 300, easing: 'ease' });
+      }
+    }
   }
 
   /**
@@ -1680,18 +1784,19 @@ const SPEEDS = [
 
   /** Throws shown so far in this page's tray; snapshots carry the host's count so guests play each throw once. */
   let tosses = 0;
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  /** How many throws are animating in the tray, so a snapshot does not redraw the shells mid-flight. */
+  let throwing = 0;
 
   /**
    * Runs `draw` with progress from 0 to 1 over `ms` scaled by the Speed menu, one call per frame;
    * at once under reduced motion. Progress builds from scaled frame times, so changing speed
-   * mid-throw never jumps backwards. Keeps the stones' light updating every frame meanwhile.
+   * mid-throw never jumps backwards.
    */
   function animate(ms: number, draw: (t: number) => void) {
     return new Promise<void>((done) => {
       let last = performance.now();
       let elapsed = 0;
-      motion.busy++;
+      throwing++;
       const frame = (now: number) => {
         // Compress flight less than thinking time so shell faces remain readable.
         elapsed += Math.max(0, now - last) / (pace < 1 ? Math.sqrt(pace) : pace);
@@ -1700,7 +1805,7 @@ const SPEEDS = [
         draw(t);
         if (t < 1) requestAnimationFrame(frame);
         else {
-          motion.busy--;
+          throwing--;
           done();
         }
       };
@@ -1727,7 +1832,7 @@ const SPEEDS = [
     shellsUp = [...up];
     tosses = hostTosses;
     if (fresh) animate(DELAY.shake, tray.toss(up, tosses, pace < 1));
-    else if (!motion.busy) tray.show(up, tosses);
+    else if (!throwing) tray.show(up, tosses);
   }
 
   /** The name of a bonus throw: chowka (`bonus[0]`) is every cowrie mouth up, bhara every one mouth down. */
@@ -2096,29 +2201,25 @@ const SPEEDS = [
     render();
 
     if (move.from !== WAITING) {
-      const steps = [];
+      const steps: number[] = [];
       for (let i = move.from + 1; i <= move.from + move.steps; i++) steps.push(i);
-      // The stones' light follows them every frame while they hop, not at the room light's idle rate.
-      motion.busy++;
-      try {
-        for (const [n, idx] of steps.entries()) {
-          if (id !== gameId) return;
-          move.pawns.forEach((p, k) => {
-            const board = boardOf(state);
-            const [x, y] = centreOf(idx === board.home ? board.centre : board.square(seat, idx));
-            hopping.set(`${move.player}-${p}`, [x + (move.pawns.length === 2 ? (k ? 0.12 : -0.12) : 0), y]);
-          });
-          // The first hop hides the pair loops and target marks; later hops change only the
-          // pawns, so they skip rebuilding the player list and the rest of the page.
-          if (n === 0) render();
-          else {
-            placePawns(historyIndex === null ? state : positions[historyIndex]);
-            onlineSnapshot();
-          }
-          await wait(n === steps.length - 1 ? hopDelay() * 1.4 : hopDelay());
+      const board = boardOf(state);
+      /** Where pawn `k` of the move stands on square `idx`; a pair stands side by side. */
+      const pointOf = (idx: number, k: number): [number, number] => {
+        const [x, y] = centreOf(idx === board.home ? board.centre : board.square(seat, idx));
+        return [x + (move.pawns.length === 2 ? (k ? 0.12 : -0.12) : 0), y];
+      };
+      for (const [n, idx] of steps.entries()) {
+        if (id !== gameId) return;
+        move.pawns.forEach((p, k) => hopping.set(`${move.player}-${p}`, pointOf(idx, k)));
+        // The first hop hides the pair loops and target marks; later hops change only the
+        // pawns, so they skip rebuilding the player list and the rest of the page.
+        if (n === 0) render();
+        else {
+          placePawns(historyIndex === null ? state : positions[historyIndex]);
+          onlineSnapshot();
         }
-      } finally {
-        motion.busy--;
+        await wait(n === steps.length - 1 ? hopDelay() * 1.4 : hopDelay());
       }
     }
     hopping.clear();
@@ -2576,7 +2677,7 @@ const SPEEDS = [
     e.preventDefault();
     if (!setupValid()) return;
     setupDialogEl.close();
-    if (!onlineMode) { startGame(); return; }
+    if (!onlineMode) { saveSetup(); startGame(); return; }
     // A room's match: the same players as `buildSeated`, each person tagged with who controls it.
     const f = new FormData(setupEl);
     const people = humanColourIds().map((c) => ({ id: seatPeople[c], colour: c }));
@@ -2618,10 +2719,18 @@ const SPEEDS = [
     if (open) rateButtons.find((b) => Number(b.value) === pace)?.focus({ preventScroll: true });
   }
   speedTriggerEl.addEventListener('click', () => showRates(Boolean(ratesEl.hidden)));
-  rateButtons.forEach((option) => option.addEventListener('click', () => {
-    pace = Number(option.value);
+  /** Sets the animation speed and shows it as the Speed menu's choice; ignores a value the menu does not offer. */
+  function setPace(value: number) {
+    const option = rateButtons.find((b) => Number(b.value) === value);
+    if (!option) return;
+    pace = value;
     speedTriggerEl.querySelector('span')!.textContent = option.textContent!.trim();
     rateButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === option)));
+  }
+  rateButtons.forEach((option) => option.addEventListener('click', () => {
+    setPace(Number(option.value));
+    // A room guest never sees the menu, so only this device's own choice is remembered.
+    saveScores(SETUP_KEY, { ...loadScores<SavedSetup>(SETUP_KEY, {}), pace });
     showRates(false);
     speedTriggerEl.focus({ preventScroll: true });
   }));
@@ -2694,7 +2803,11 @@ const SPEEDS = [
 
   // In a room the setup waits for the room's `init`: the host then seats its people, a guest waits.
   if (onlineMode) previewSetup();
-  else showSetup();
+  else {
+    const savedPace = restoreSetup();
+    if (savedPace !== null) setPace(savedPace);
+    showSetup();
+  }
 
   /**
    * In a room: sizes the game to the room's window below the frame's top and scrolls inside it.

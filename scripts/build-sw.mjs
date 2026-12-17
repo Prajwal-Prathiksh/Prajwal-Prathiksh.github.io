@@ -7,9 +7,7 @@ import { generateSW } from 'workbox-build';
 const { count, size, warnings } = await generateSW({
   globDirectory: 'dist',
   globPatterns: ['**/*.{html,js,css,svg,png,webp,avif,jpg,txt,webmanifest,pdf,woff2}'],
-  // Viewport's page (public/viewport/) is a separate site with its own screenshots, paintings and
-  // video, about 11 MB: precaching it would make every visitor of the games download it too.
-  globIgnores: ['sw.js', 'workbox-*.js', 'viewport/**'],
+  globIgnores: ['sw.js', 'workbox-*.js'],
   swDest: 'dist/sw.js',
   // Pages are served as /path/ -> /path/index.html.
   directoryIndex: 'index.html',

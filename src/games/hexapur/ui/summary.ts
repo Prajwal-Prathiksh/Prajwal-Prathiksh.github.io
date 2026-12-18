@@ -1,17 +1,19 @@
 /**
- * Hexapur's end-of-game view (and the standings so far, from the menu): four tabs drawn as HTML
- * from the finished state. Standings show how each player scored; the race charts everyone's
- * points turn by turn; the dice compare each total's rolls with fair dice; highlights pick out
- * the game's stories (the dacoit's favourite victim, the biggest harvest, the luckiest number).
+ * Hexapur's end-of-game view (and the standings so far, from the menu): tabs drawn as HTML from
+ * the finished state. Standings show how each player scored; the race charts everyone's points
+ * turn by turn; the chances chart everyone's chance of winning turn by turn (when the page
+ * tracked them); the dice compare each total's rolls with fair dice; highlights pick out the
+ * game's stories (the dacoit's favourite victim, the biggest harvest, the luckiest number).
  * ui/main.ts puts the result in the sheet and switches tabs.
  */
 import { pips, STEPWELL, WIN_POINTS } from '../board';
 import { points, type State } from '../rules';
 
 /** The tabs, in order. */
-export const SUMMARY_TABS = [
+const SUMMARY_TABS = [
   { id: 'standings', name: 'Standings' },
   { id: 'race', name: 'The race' },
+  { id: 'chances', name: 'Chances' },
   { id: 'dice', name: 'The dice' },
   { id: 'highlights', name: 'Highlights' },
 ] as const;
@@ -24,7 +26,12 @@ export interface SummaryView {
   ink: (p: number) => string;
   /** Whether player `p` is the one person playing on this device (named "You"). */
   isYou: (p: number) => boolean;
+  /** Everyone's win chances at the start of each turn (seat order), then the result once over; the Chances tab needs two or more. */
+  odds?: number[][];
 }
+
+/** The tabs to offer for `v`, in order: Chances only when there is a history of them to chart. */
+export const summaryTabs = (v: SummaryView) => SUMMARY_TABS.filter((t) => t.id !== 'chances' || (v.odds?.length ?? 0) >= 2);
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
@@ -45,6 +52,7 @@ export function summaryTab(v: SummaryView, tab: SummaryTab): string {
   switch (tab) {
     case 'standings': return standings(v);
     case 'race': return race(v);
+    case 'chances': return chances(v);
     case 'dice': return dice(v);
     case 'highlights': return highlights(v);
   }
@@ -69,6 +77,17 @@ function standings(v: SummaryView): string {
       <span class="who">${esc(s.names[p])}${p === s.winner ? '<em>Winner</em>' : ''}<span class="chips">${chips}</span></span>
       <strong>${shown(v, p)}</strong></div>`;
   }).join('')}</div>`;
+}
+
+/**
+ * Moves end-of-line labels (sorted by `y`, top first) apart so they sit at least 14 units apart,
+ * then, if the lowest has run past `bottom`, shifts the bunch up, never above `top`.
+ */
+function spread(labels: { y: number }[], top: number, bottom: number) {
+  for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + 14);
+  const over = labels.length ? labels[labels.length - 1].y - bottom : 0;
+  if (over > 0) for (const l of labels) l.y -= over;
+  for (let i = 0; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, top + 14 * i);
 }
 
 /** Everyone's points from the end of setup (two gaons each) to now, one entry per turn. */
@@ -103,7 +122,7 @@ function race(v: SummaryView): string {
   }).join('');
   // End labels, spread so they do not overlap.
   const ends = s.names.map((name, p) => ({ p, name, y: y(rows[turns][p]) })).sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+  spread(ends, T + 4, H - 12);
   const labels = ends.map((e) => `<text x="${x(turns) + 9}" y="${e.y}" class="name" fill="${v.ink(e.p)}">${esc(e.name)} ${rows[turns][e.p]}</text>`).join('');
 
   // Who led, turn by turn: a sole leader only.
@@ -116,6 +135,45 @@ function race(v: SummaryView): string {
     : `${esc(s.names[most])} led for ${plural(ledFor[most], 'turn')}${changes ? `; the lead changed hands ${plural(changes, 'time')}` : ', and never gave it up'}.`;
   return `<svg class="sm-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Points after each turn">${grid}${goal}${roundTicks}${lines}${labels}</svg>
     <p class="sm-note">${note}</p>`;
+}
+
+/** Everyone's chance of winning at the start of each turn, as lines from 0 to 100%, with a note on the biggest swing. */
+function chances(v: SummaryView): string {
+  const s = v.state;
+  const rows = v.odds ?? [];
+  const turns = rows.length - 1;
+  const W = 600, H = 230, L = 34, R = 92, T = 10, B = 26;
+  const x = (t: number) => L + (t / Math.max(1, turns)) * (W - L - R);
+  const y = (c: number) => T + (1 - c) * (H - T - B);
+  const grid = [0, 0.25, 0.5, 0.75, 1].map((c) =>
+    `<path d="M${L} ${y(c)}H${W - R}" class="grid"/><text x="${L - 6}" y="${y(c)}" class="axis end">${Math.round(c * 100)}%</text>`).join('');
+  const n = s.names.length;
+  const fair = `<path d="M${L} ${y(1 / n)}H${W - R}" class="goal"/>`;
+  const roundTicks = Array.from({ length: Math.floor(turns / n) + 1 }, (_, r) => r).filter((r) => r % Math.max(1, Math.ceil(turns / n / 8)) === 0)
+    .map((r) => `<text x="${x(r * n)}" y="${H - 8}" class="axis">${r ? r + 1 : 'Round 1'}</text>`).join('');
+  const lines = s.names.map((_, p) => {
+    const d = rows.map((row, t) => `${t ? 'L' : 'M'}${x(t).toFixed(1)} ${y(row[p]).toFixed(1)}`).join('');
+    return `<path d="${d}" class="line" stroke="${v.ink(p)}" stroke-linejoin="round"/><circle cx="${x(turns)}" cy="${y(rows[turns][p])}" r="4" fill="${v.ink(p)}"/>`;
+  }).join('');
+  const ends = s.names.map((name, p) => ({ p, name, y: y(rows[turns][p]) })).sort((a, b) => a.y - b.y);
+  spread(ends, T + 4, H - 12);
+  const labels = ends.map((e) => `<text x="${x(turns) + 9}" y="${e.y}" class="name" fill="${v.ink(e.p)}">${esc(e.name)}</text>`).join('');
+
+  // The biggest change in one player's chances over a single turn, and the winner's lowest point.
+  let swing = { p: -1, t: 0, d: 0 };
+  for (let t = 1; t <= turns; t++) for (let p = 0; p < n; p++) {
+    const d = rows[t][p] - rows[t - 1][p];
+    if (t < turns && Math.abs(d) > Math.abs(swing.d)) swing = { p, t, d };
+  }
+  const pct = (c: number) => `${Math.round(100 * c)}%`;
+  const notes: string[] = [];
+  if (s.phase === 'over') {
+    const low = Math.min(...rows.slice(0, turns).map((r) => r[s.winner]));
+    notes.push(`${esc(s.names[s.winner])} won from as low as ${pct(low)}.`);
+  }
+  if (swing.p >= 0) notes.push(`The biggest swing: ${esc(s.names[swing.p])} ${swing.d > 0 ? 'jumped' : 'fell'} from ${pct(rows[swing.t - 1][swing.p])} to ${pct(rows[swing.t][swing.p])} in round ${Math.floor((swing.t - 1) / n) + 1}.`);
+  return `<svg class="sm-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Chances of winning after each turn">${grid}${fair}${roundTicks}${lines}${labels}</svg>
+    <p class="sm-note">${notes.join(' ')} The dashed line is an even share.</p>`;
 }
 
 function dice(v: SummaryView): string {

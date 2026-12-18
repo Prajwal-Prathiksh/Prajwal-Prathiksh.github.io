@@ -22,6 +22,9 @@ Run from the repository root (Node 22.12 or newer).
 | `npm run chowka:arena -- --a=hard --b=easy` | Compares two Chowka computers. |
 | `npm run silk-board:smoke` | Silk Board rules: invariants over 300 computer games, seed replay, snapshots, and actions per second. |
 | `npm run hexapur:smoke` | Hexapur rules: invariants over 300 games between computers of every level, seed replay, wins by level, and actions per second. |
+| `npm run hexapur:train -- --rounds=200` | Trains Hexapur's network by self-play into `src/games/hexapur/data/net.json` (checkpoints in `.training/hexapur/`; `--fresh` starts over). |
+| `npm run hexapur:arena -- --a=hard --b=medium` | One Hexapur computer against three of another (`easy`, `medium`, `hard`, `search` for Hard without the network, `net:<file>`). |
+| `npm run hexapur:calibrate` | Checks Hexapur's win chances against how headless games end and reports the best temperature for `outlook.ts`. Rerun after retraining the network. |
 | `npm run hide-and-sink:smoke` | Hide & Sink rules, fleet fingerprints, fleets sampled to fit half-played seas, and each computer level's shots to sink a fleet and head-to-head record, in a few seconds. |
 | `npm run silk-board:calibrate` | Checks Silk Board's win chances against 3,600 headless games (`-- --end=rounds --games=1200` for games of so many rounds): reliability, scores and the best temperature for `outlook.ts`; `-- --json=src/engines/silk-board/figures/calibration.json` (or `calibration-rounds.json`) refreshes the companion's calibration figures. Rerun after retraining the network. |
 | `npm run silk-board:pieces` | Re-renders Silk Board's token pictures, every token in every player colour, after changing a model or `colours.ts` (needs Chromium, as screenshots do). |

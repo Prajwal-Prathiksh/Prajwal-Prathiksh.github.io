@@ -17,10 +17,12 @@ import {
   act, canBuild, canBuy, canHafta, handSize, newGame, piecesLeft, playable, points, rates, setupSpots, spots, victimsAt,
   whoActs, type Action, type State,
 } from '../rules';
-import { chooseAction, type Level } from '../ai';
+import { makeComputer, type Level, type Policy } from '../ai';
+import { unpackNet, type NetModel } from '../net';
+import { winChances } from '../outlook';
 import { recordResult } from '../../../shared/scores';
 import { loadSetup, myName, saveSetup as rememberSetup, setMyName } from '../../../shared/saved';
-import { SUMMARY_TABS, summaryTab, summaryTitle, type SummaryTab } from './summary';
+import { summaryTab, summaryTabs, summaryTitle, type SummaryTab } from './summary';
 
 // ---- Small helpers ----
 
@@ -69,7 +71,7 @@ function toast(text: string) {
 
 /**
  * The choices this device made last, saved with `rememberSetup` as they change: the seats, the
- * computers' level and the speed. The first person seat's name is not kept here but in the name
+ * computers' level, the speed and whether win chances show. The first person seat's name is not kept here but in the name
  * every game shares (`myName`).
  */
 interface SavedSetup {
@@ -77,6 +79,8 @@ interface SavedSetup {
   level: Level;
   /** The pause multiplier, one of `SPEEDS`' values. */
   speed: number;
+  /** Whether the player cards show win chances. */
+  odds: boolean;
 }
 const SETUP_GAME = 'hexapur';
 const remembered = loadSetup<SavedSetup>(SETUP_GAME);
@@ -96,12 +100,33 @@ setPace(pace);
 /** Sleeps `ms` at Normal speed, scaled by the game speed. */
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, reduceMotion ? Math.min(ms, 60) : ms * pace));
 
+// ---- Computers and win chances ----
+// The trained network is a separate download, fetched once the page is up; until it arrives (or
+// when none has been trained yet) Hard and the win chances judge with the hand-written evaluator.
+
+const netFiles = import.meta.glob('../data/net.json', { import: 'default' });
+let net: NetModel | null = null;
+const netLoad = netFiles['../data/net.json'];
+if (netLoad) window.setTimeout(() => { netLoad().then((f) => { net = unpackNet(f); if (state) render(); }, () => { /* the evaluator judges */ }); }, 300);
+
+let oddsOn = remembered.odds !== false;
+/** Everyone's win chances at the start of each turn (index = `state.turn`), and the final result, for the summary's chart. */
+let oddsHistory: number[][] = [];
+/** Adds the chances at the start of this turn, or the result once the game is over, to `oddsHistory`. */
+function trackOdds() {
+  if (!state || state.phase === 'place') return;
+  if (state.phase === 'over') { if (oddsHistory.length <= state.turn + 1) oddsHistory.push(state.names.map((_, p) => (p === state.winner ? 1 : 0))); return; }
+  while (oddsHistory.length <= state.turn) oddsHistory.push(Array.from(winChances(net, state)));
+}
+
 // ---- The game ----
 
 let state!: State;
 let playing = false;
 /** Per seat: the computer plays it. */
 let computer: boolean[] = [];
+/** Per seat: the computer player for it (unused for people's seats); built afresh for every game. */
+let computers: Policy[] = [];
 let level: Level = 'medium';
 /** A computer is thinking or an animation is running; taps wait. */
 let busy = false;
@@ -189,9 +214,14 @@ const FACT_ICONS = {
 /** Hand sizes shown last time, for the gain and loss bubbles. */
 let handsShown: number[] = [];
 
+/** A chance as a whole percentage, never claiming certainty before the game is over. */
+const percent = (x: number) => `${x > 0.995 ? '>99' : x < 0.005 ? '<1' : Math.round(100 * x)}%`;
+
 function drawPlayers() {
   const turn = whoActs(state);
   const over = state.phase === 'over';
+  const odds = oddsOn && !over && state.phase !== 'place' ? winChances(net, state) : null;
+  const favourite = odds ? odds.indexOf(Math.max(...odds)) : -1;
   $('#players').innerHTML = state.names.map((name, p) => {
     const own = viewer() === p || over;
     const shown = points(state, p, own);
@@ -210,6 +240,7 @@ function drawPlayers() {
         <span title="Longest chain of tracks">${FACT_ICONS.trail}${state.trail[p]}</span>
       </div>
       ${badges || hiddenWells ? `<div class="p-badges">${badges}${hiddenWells}</div>` : ''}
+      ${odds ? `<div class="p-odds${p === favourite ? ' lead' : ''}" title="Chance of winning from here"><span><i style="width:${(100 * odds[p]).toFixed(1)}%"></i></span><b>${percent(odds[p])}</b></div>` : ''}
     </div>`;
   }).join('') + `<div class="hoard" title="Cards lost to raids and hafta; a Sipahi takes them all"><b>Dacoit's hoard</b>${sum(state.hoard) ? goodsRow(state.hoard) : '<small>empty</small>'}</div>`;
   if (handsShown.length === state.names.length && !reduceMotion) {
@@ -581,6 +612,7 @@ async function perform(p: number, action: Action) {
   const before = state.hands.map((h) => [...h]);
   if (!act(state, p, action, lines)) { render(); return; }
   log.push(...lines.map(youify));
+  trackOdds();
   if (action.kind === 'roll' && state.dice) {
     const total = state.dice[0] + state.dice[1];
     hit = new Set(Array.from({ length: N_TILES }, (_, t) => t).filter((t) => state.numbers[t] === total && t !== state.dacoit));
@@ -612,7 +644,7 @@ async function pump() {
     while (playing && id === gameId && state.phase !== 'over') {
       const p = whoActs(state);
       if (!computer[p]) break;
-      const a = chooseAction(state, p, level, Math.random);
+      const a = computers[p](state, p);
       await wait(a.kind === 'end' ? 350 : state.phase === 'place' ? 500 : a.kind === 'answer' ? 700 : 650);
       if (!playing || id !== gameId) return;
       busy = false;
@@ -717,6 +749,7 @@ function showMenu() {
   dialog('Menu', `<button type="button" class="line" data-action="rules"><span>How to play</span>${icon('next')}</button>
     <button type="button" class="line" data-action="log"><span>Game ledger</span>${icon('next')}</button>
     <button type="button" class="line" data-action="standings"><span>Standings</span>${icon('next')}</button>
+    <button type="button" class="line" data-action="odds" aria-pressed="${oddsOn}"><span>Win chances</span><em>${oddsOn ? 'On' : 'Off'}</em></button>
     <button type="button" class="line" data-action="leave"><span>${state.phase === 'over' ? 'New game' : 'Leave game'}</span>${icon('next')}</button>`);
 }
 
@@ -725,10 +758,10 @@ function showMenu() {
  * standings, the points race, the dice and the game's highlights (see summary.ts).
  */
 function showSummary(tab: SummaryTab = 'standings') {
-  const v = { state, ink, isYou };
+  const v = { state, ink, isYou, odds: oddsHistory };
   const over = state.phase === 'over';
   sheet.innerHTML = `<header><h2 id="sheet-title">${summaryTitle(v)}</h2>
-      <nav class="sm-tabs" aria-label="Summary">${SUMMARY_TABS.map((t) => `<button type="button" data-sum-tab="${t.id}" aria-pressed="${t.id === tab}">${t.name}</button>`).join('')}</nav>
+      <nav class="sm-tabs" aria-label="Summary">${summaryTabs(v).map((t) => `<button type="button" data-sum-tab="${t.id}" aria-pressed="${t.id === tab}">${t.name}</button>`).join('')}</nav>
       <button type="button" data-action="close" aria-label="Close">${icon('close')}</button></header>
     <div class="sm-body">${summaryTab(v, tab)}</div>
     ${over ? '<div class="actions"><button type="button" data-action="close">Look at the board</button><button type="button" class="primary" data-action="new-game">New game</button></div>' : ''}`;
@@ -747,6 +780,7 @@ sheet.addEventListener('click', (ev) => {
     case 'rules': dialog('How to play', RULES); break;
     case 'log': dialog('Game ledger', `<ol class="full-log">${log.slice().reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol>`); break;
     case 'standings': showSummary(); break;
+    case 'odds': oddsOn = !oddsOn; rememberSetup(SETUP_GAME, { odds: oddsOn } satisfies Partial<SavedSetup>); render(); showMenu(); break;
     case 'leave': sheet.close(); leave(); break;
     case 'new-game': case 'confirm-leave': sheet.close(); toSetup(); break;
   }
@@ -798,8 +832,8 @@ function drawSeats() {
   $('#level-section').hidden = !seats.some((s) => s.kind === 'computer');
   const hints: Record<Level, string> = {
     easy: 'Easy computers settle carelessly and never trade with the bank.',
-    medium: 'Medium computers play sensibly, with the odd slip.',
-    hard: 'Hard computers chase the best corners and trade at every port they hold.',
+    medium: 'Medium computers follow sound rules of thumb: the best corners, the cheapest next point.',
+    hard: 'Hard computers weigh every move by how it changes their chances of winning, trades included.',
   };
   const lv = (root.querySelector<HTMLInputElement>('input[name="level"]:checked')?.value ?? 'medium') as Level;
   $('#level-hint').textContent = hints[lv];
@@ -877,6 +911,8 @@ $('#setup').addEventListener('submit', (ev) => {
   level = (root.querySelector<HTMLInputElement>('input[name="level"]:checked')?.value ?? 'medium') as Level;
   saveSetup();
   computer = playersIn.map((s) => s.kind === 'computer');
+  computers = playersIn.map(() => makeComputer(level, { model: net }));
+  oddsHistory = [];
   state = newGame(playersIn.map((s, i) => ({ name: s.name.trim() || `Player ${i + 1}`, colour: s.colour })), (Math.random() * 2 ** 31) | 0);
   gameId++;
   log = [`${state.names[0]} places first.`];
@@ -932,8 +968,9 @@ if (params.has('midgame') && (import.meta.env.DEV || params.has('debug'))) {
   while (state.phase !== 'over' && state.turn < turns && guard++ < 5000) {
     const p = whoActs(state);
     const lines: string[] = [];
-    act(state, p, chooseAction(state, p, 'hard', Math.random), lines);
+    act(state, p, computers[p](state, p), lines);
     log.push(...lines.map(youify));
+    trackOdds();
   }
   playing = state.phase !== 'over';
   render();

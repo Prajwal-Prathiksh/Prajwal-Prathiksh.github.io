@@ -205,7 +205,26 @@ export function newGame(players: { name: string; colour?: string }[], seed: numb
   return s;
 }
 
-export const cloneState = (s: State): State => structuredClone(s);
+/**
+ * A copy of `s` that shares nothing `act` changes, fast enough for the computers' search. The
+ * rows of `stats.points` are shared: `act` only ever appends new rows.
+ */
+export function cloneState(s: State): State {
+  const st = s.stats;
+  return {
+    ...s,
+    names: s.names.slice(), colours: s.colours.slice(), tiles: s.tiles.slice(), numbers: s.numbers.slice(), ports: s.ports.slice(),
+    vertexPort: s.vertexPort.slice(), vOwner: s.vOwner.slice(), vLevel: s.vLevel.slice(), eOwner: s.eOwner.slice(),
+    hands: s.hands.map((h) => h.slice()), bank: s.bank.slice(), deck: s.deck.slice(), cards: s.cards.map((c) => c.slice()),
+    fresh: s.fresh.map((c) => c.slice()), sipahis: s.sipahis.slice(), trail: s.trail.slice(), hoard: s.hoard.slice(),
+    dice: s.dice ? [s.dice[0], s.dice[1]] : null, owed: s.owed.slice(),
+    offer: s.offer ? { ...s.offer, give: s.offer.give.slice(), get: s.offer.get.slice() } : null,
+    stats: {
+      rolls: st.rolls.slice(), produced: st.produced.slice(), looted: st.looted.slice(), robbed: st.robbed.slice(), raided: st.raided.slice(),
+      hafta: st.hafta.slice(), trades: st.trades.slice(), bestHaul: st.bestHaul.slice(), points: st.points.slice(),
+    },
+  };
+}
 
 // ---- Questions about a position ----
 

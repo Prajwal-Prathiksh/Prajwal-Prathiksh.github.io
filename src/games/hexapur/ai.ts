@@ -1,8 +1,14 @@
-// Hexapur's computer players: hand-written rules of thumb, no search and no training. They value
-// corners by the pips of the tiles around them, chase the cheapest next point (a nagar, a gaon,
-// the track to reach one, or a fortune card), trade with the bank and their ports to get there,
-// send the dacoit after the leader, and accept offers that help them more than the offerer.
-// `chooseAction` picks one action at a time; the page and the smoke test call it until the turn ends.
+// Hexapur's computer players, by level. `makeComputer` builds one; the page, the smoke test and
+// the training tools ask it for one action at a time until the turn ends.
+//
+// - Easy and Medium follow hand-written rules of thumb: they value corners by the pips of the
+//   tiles around them, chase the cheapest next point (a nagar, a gaon, the track to reach one, or
+//   a fortune card), trade with the bank and their ports to get there, send the dacoit after the
+//   leader, and accept offers that help them more than the offerer. Easy blunders often and never
+//   trades with the bank; Medium plays the rules straight.
+// - Hard searches (decide.ts): it tries every sensible action and judges where each leads with
+//   the trained network (net.ts), or with the hand-written evaluator (evaluate.ts) when no
+//   network is given.
 
 import {
   COSTS, CREW, EDGES, HAFTA, HOARDER, MONSOON, N_GOODS, N_TILES, N_VERTICES, SIPAHI, THAR, TILE_VERTICES, VERTEX_EDGES,
@@ -12,12 +18,36 @@ import {
   canBuild, canBuy, canHafta, handSize, piecesLeft, playable, points, rates, setupSpots, spots, victimsAt, vertexYield,
   type Action, type State,
 } from './rules';
+import { searcher } from './decide';
+import { evaluate } from './evaluate';
+import { chances, type NetModel } from './net';
 
-/** How well a computer plays: Easy blunders often and never trades; Medium sometimes misjudges; Hard plays its best. */
+/** How well a computer plays; see the module comment. */
 export type Level = 'easy' | 'medium' | 'hard';
 
+/** A computer player: the action seat `p` takes now in `s`, legal whenever `p` is the player who must act. */
+export type Policy = (s: State, p: number) => Action;
+
+/** What a computer is built with. */
+export interface ComputerOptions {
+  /** Supplies slips, ties and training noise; Math.random by default. */
+  random?: () => number;
+  /** Hard's judge; null or absent judges with the hand-written evaluator. */
+  model?: NetModel | null;
+  /** Hard only: noise on its judgements, for varied play in training. */
+  noise?: number;
+}
+
+/** A computer player at `level`. Hard keeps a little memory of its own turn, so build one per game. */
+export function makeComputer(level: Level, opts: ComputerOptions = {}): Policy {
+  const random = opts.random ?? Math.random;
+  if (level !== 'hard') return (s, p) => rulesOfThumb(s, p, level, random);
+  const model = opts.model;
+  return searcher(model ? (s, out) => chances(model, s, out) : evaluate, { noise: opts.noise, random });
+}
+
 /** The chance, by level, that a choice is made at random instead of by judgement. */
-const SLIP: Record<Level, number> = { easy: 0.35, medium: 0.1, hard: 0 };
+const SLIP = { easy: 0.35, medium: 0 };
 
 type Rng = () => number;
 const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
@@ -164,11 +194,8 @@ function accepts(s: State, p: number): boolean {
   return gain > loss + 0.3;
 }
 
-/**
- * The action computer player `p` takes now at `level`. Always legal for `p` when `p` is the
- * player who must act (see `whoActs`); `rnd` supplies the level's slips and choices among ties.
- */
-export function chooseAction(s: State, p: number, level: Level, rnd: Rng): Action {
+/** The rules of thumb's action for player `p` at `level`; `rnd` supplies the level's slips and choices among ties. */
+function rulesOfThumb(s: State, p: number, level: 'easy' | 'medium', rnd: Rng): Action {
   const slip = () => rnd() < SLIP[level];
   const have = income(s, p);
 

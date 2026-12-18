@@ -5,7 +5,7 @@
 // npm run hexapur:smoke
 
 import { BANK_STOCK, EDGES, N_GOODS, N_VERTICES, PIECES, VERTEX_NEIGHBOURS, WIN_POINTS } from '../board';
-import { chooseAction, type Level } from '../ai';
+import { makeComputer, type Level } from '../ai';
 import { act, newGame, piecesLeft, points, whoActs, type State } from '../rules';
 
 const fail = (message: string): never => { throw new Error(message); };
@@ -29,10 +29,11 @@ function play(seed: number, players: number, levels: Level[], verify: boolean) {
   let r = seed * 7919 + 1;
   const rnd = () => { r = (Math.imul(r, 1103515245) + 12345) >>> 0; return r / 4294967296; };
   const s = newGame(Array.from({ length: players }, (_, i) => ({ name: `P${i + 1}` })), seed);
+  const seats = levels.map((level) => makeComputer(level, { random: rnd }));
   let actions = 0;
   while (s.phase !== 'over' && actions < 20_000) {
     const p = whoActs(s);
-    const a = chooseAction(s, p, levels[p], rnd);
+    const a = seats[p](s, p);
     if (!act(s, p, a, null)) fail(`game ${seed}: P${p + 1} chose an illegal ${JSON.stringify(a)} in phase ${s.phase}`);
     actions++;
     if (verify) check(s, seed);

@@ -1334,3 +1334,40 @@ html:has(#hx) {
     padding-bottom: 4px;
   }
 }
+
+/* Win chances on the player cards: a thin bar in the player's colour and the percentage. */
+.hx .p-odds {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 750;
+  color: var(--muted);
+}
+.hx .p-odds span {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--c) 14%, #fff);
+  overflow: hidden;
+}
+.hx .p-odds i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c);
+  transition: width 0.6s ease;
+}
+.hx .p-odds b {
+  min-width: 3.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.hx .p-odds.lead b {
+  color: var(--ink);
+}
+.hx button.line em {
+  font-style: normal;
+  font-weight: 750;
+  color: var(--accent);
+}

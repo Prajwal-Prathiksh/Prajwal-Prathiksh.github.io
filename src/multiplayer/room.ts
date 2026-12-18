@@ -25,11 +25,12 @@
 // #nearby-host=<id> for a host, #room=<code> for an online invite, #join=<packed offer> for a
 // nearby invite, #reply=<packed answer> for a guest's reply opened on the host's device (handed
 // to the room tab over a BroadcastChannel), and #game=<slug> to preselect a game when a game
-// page links here. Local storage
-// keeps the player's name (room-name), each online guest's seat key (room-online:<code>:guest),
-// each nearby guest's id (room-nearby:<id>), and the host's room with the running game's latest
-// snapshot (room-host:<mode>:<code>), so a host tab that iOS reloads in the background resumes.
+// page links here. The player's name is the one every game's setup shares (`myName`). Local
+// storage keeps each online guest's seat key (room-online:<code>:guest), each nearby guest's id
+// (room-nearby:<id>), and the host's room with the running game's latest snapshot
+// (room-host:<mode>:<code>), so a host tab that iOS reloads in the background resumes.
 import { games } from '../games/catalog';
+import { myName, setMyName } from '../shared/saved';
 import { RelayLink, type MemberInfo, type LinkState } from './relay';
 import { NearbyHost, NearbyGuest, HOST_ID, randomId, unpack, isReply } from './nearby';
 import { qrSvg, QrScanner } from './qr';
@@ -150,7 +151,7 @@ let fullHistoryLabels: string[] = [];
 const requests = new Map<string, HTMLElement>();
 
 function cleanName() { return nameInput.value.trim().replace(/\s+/g, ' ').slice(0, 24) || 'Player'; }
-nameInput.value = store.get<string>('room-name') ?? '';
+nameInput.value = myName();
 
 /** Shows a status line, on the entry screen or in the room, whichever is visible; errors are announced as alerts. */
 function say(message: string, error = false, el: HTMLElement = roomView.hidden ? entryStatus : status) {
@@ -794,7 +795,7 @@ function hostOnlineRoom(roomCode: string, key: string, create: boolean) {
 }
 
 $<HTMLButtonElement>('create').onclick = () => {
-  store.set('room-name', cleanName());
+  setMyName(nameInput.value);
   room = newRoom();
   hostOnlineRoom(newCode(), hexKey(), true);
 };
@@ -849,7 +850,7 @@ function guestKeyFor(roomCode: string) {
 /** Joins an online room as a guest (or rejoins it with the saved key); sets the fragment to `#room=<code>`. */
 function joinOnline(roomCode: string) {
   if (!relayBase) { say('Online rooms are not set up on this copy of the site.', true); return; }
-  store.set('room-name', cleanName());
+  setMyName(nameInput.value);
   mode = 'online'; hosting = false; code = roomCode;
   history.replaceState(null, '', `#room=${code}`);
   $('room-code').textContent = prettyCode(code);
@@ -954,7 +955,7 @@ async function hostNearby(id: string, restored = false) {
 }
 
 $<HTMLButtonElement>('nearby-host').onclick = () => {
-  store.set('room-name', cleanName());
+  setMyName(nameInput.value);
   room = newRoom();
   hostNearby(randomId(4));
 };
@@ -1135,7 +1136,7 @@ function scannedInvite(text: string) {
   const params = new URLSearchParams(hash);
   const join = joinPayloadIn(hash);
   const roomCode = normaliseCode(params.get('room') ?? '');
-  if (join) { store.set('room-name', cleanName()); joinNearby(join); return true; }
+  if (join) { setMyName(nameInput.value); joinNearby(join); return true; }
   if (validCode(roomCode)) { joinOnline(roomCode); return true; }
   scannerStatus.textContent = 'That is not a room invite.';
   return false;
@@ -1161,7 +1162,7 @@ const replyName = $<HTMLInputElement>('reply-name');
 replyName.addEventListener('input', () => { nameInput.value = replyName.value; });
 replyName.addEventListener('change', () => nameInput.dispatchEvent(new Event('change')));
 nameInput.onchange = () => {
-  store.set('room-name', cleanName());
+  setMyName(nameInput.value);
   if (hosting) {
     const person = room.people.find((p) => p.id === self);
     if (person) { person.name = cleanName(); broadcast(); }

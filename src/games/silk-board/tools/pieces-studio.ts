@@ -10,7 +10,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { PLAYER_COLOURS, TOKENS } from '../colours';
-import { TOKEN_LENGTH, type TokenId } from '../scene/tokens';
+
+/** Each vehicle's length on its base (the base is 0.57 across), so the six read at a similar size. */
+const TOKEN_LENGTH: Record<(typeof TOKENS)[number], number> = { auto: 0.5, bike: 0.52, convertible: 0.56, mpv: 0.54, sedan: 0.56, bus: 0.6 };
 
 /** Render size in pixels; tools/pieces.mjs trims and scales the result down. */
 const S = 900;
@@ -63,7 +65,7 @@ for (const id of TOKENS) {
   group.add(disc);
   const gltf = await loader.loadAsync(`/games/silk-board/tokens/${id}.glb`);
   const model = gltf.scene;
-  model.scale.setScalar(TOKEN_LENGTH[id as TokenId]);
+  model.scale.setScalar(TOKEN_LENGTH[id as (typeof TOKENS)[number]]);
   model.position.y = TOP;
   model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = m.receiveShadow = true; });
   group.add(model);

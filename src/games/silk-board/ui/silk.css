@@ -1,0 +1,2751 @@
+.silk, .silk * {
+  box-sizing: border-box;
+}
+.silk {
+  --bg: #eae6d9;
+  --paper: #fffaf0;
+  --ink: #183c37;
+  --muted: #65736c;
+  --accent: #005b48;
+  --on: white;
+  --edge: #19393322;
+  --soft: #eae8db;
+  --display: "Fraunces Variable", serif;
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    600 14px/1.25 "Manrope Variable",
+    sans-serif;
+  min-height: 100dvh;
+  padding: 9px 10px max(10px, env(safe-area-inset-bottom));
+  font-variant-numeric: tabular-nums;
+}
+.silk button,
+.silk input,
+.silk a {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.silk button,
+.silk a {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.silk button {
+  border: 0;
+  background: none;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 800;
+}
+.silk button:active {
+  filter: brightness(0.9);
+}
+.silk button:disabled {
+  opacity: 0.5;
+}
+.silk svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  flex: none;
+}
+.silk h1,
+.silk h2,
+.silk h3,
+.silk p {
+  margin: 0;
+}
+.silk h1,
+.silk h2 {
+  font: 730 26px/1.08 var(--display);
+  letter-spacing: -0.04em;
+}
+.silk small {
+  font-size: 11px;
+  display: block;
+  color: var(--muted);
+  font-weight: 650;
+}
+.silk main {
+  max-width: 520px;
+  margin: auto;
+  display: grid;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.silk header,
+.silk .line,
+.silk .turn,
+.silk .location,
+.silk .tabs,
+.silk .summary,
+.silk footer,
+.silk .center-actions,
+.silk .facts {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.silk header h1,
+.silk header h2,
+.silk .turn span,
+.silk .location span:first-of-type {
+  margin-right: auto;
+}
+.silk header > span,
+.silk header button {
+  font-size: 11px;
+}
+.silk header button {
+  min-height: 34px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--paper);
+}
+.silk header button svg {
+  stroke-width: 3;
+}
+.silk header > span {
+  color: var(--muted);
+}
+.silk #players {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.silk:is([data-count="3"], [data-count="5"], [data-count="6"]) #players {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.silk #players button {
+  position: relative;
+  display: grid;
+  grid-template-columns: 35px minmax(0, 1fr);
+  gap: 4px;
+  text-align: left;
+  background: var(--paper);
+  border-radius: 10px;
+  padding: 6px;
+  box-shadow:
+    inset 0 3px var(--c),
+    0 1px 2px #0001;
+  min-width: 0;
+}
+.silk #players button[aria-pressed="true"] {
+  outline: 2px solid var(--c);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--c) 9%, var(--paper));
+}
+.silk .car {
+  width: 43px;
+  height: 43px;
+  object-fit: contain;
+  flex: none;
+}
+.silk #players .car {
+  width: 39px;
+  height: 40px;
+  margin-left: -2px;
+}
+.silk #players b {
+  font-size: 12px;
+  color: var(--c);
+}
+.silk #players strong {
+  display: block;
+  font-size: 13px;
+}
+.silk #players small {
+  font-size: 10px;
+  letter-spacing: -0.03em;
+}
+.silk .worth {
+  grid-column: 1/-1;
+  font-size: 10px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+}
+.silk .slots {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 2px;
+}
+.silk .slots span {
+  display: flex;
+  gap: 3px;
+}
+.silk .slots i {
+  flex: auto;
+  display: flex;
+  gap: 1px;
+}
+.silk .slots em {
+  flex: 1;
+  height: 8px;
+  min-width: 2px;
+  border-radius: 1px;
+  background: var(--edge);
+}
+.silk #board {
+  background: #134e40;
+  border: 3px solid #164d3f;
+  box-shadow:
+    0 3px #07392d,
+    0 6px 11px #102d2126;
+  border-radius: 13px;
+  padding: 2px;
+  display: grid;
+  grid-template: repeat(11, minmax(0, 1fr)) / repeat(11, minmax(0, 1fr));
+  gap: 2px;
+  aspect-ratio: 1/1.05;
+  container-type: inline-size;
+}
+.silk .tile {
+  position: relative;
+  min-width: 0;
+  border-radius: 4px;
+  font-size: clamp(9px, 2.6cqw, 14px);
+  background: #fff9e9;
+  color: #233d35;
+  box-shadow: inset 0 -2px #0002;
+}
+.silk .tile.special {
+  background: #e9d29e;
+  font-size: clamp(9px, 2.5cqw, 14px);
+}
+.silk .tile.dim {
+  opacity: 0.5;
+}
+.silk .tile[aria-pressed="true"] {
+  outline: 2px solid #ffcb42;
+  outline-offset: 0;
+  z-index: 2;
+}
+.silk .cars {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inset: -25% -12% 8%;
+  pointer-events: none;
+  z-index: 3;
+  filter: drop-shadow(0 1px 1px #0008);
+}
+.silk .cars img {
+  width: 100%;
+  height: 100%;
+}
+.silk .cars img:not(:only-child) {
+  width: 78%;
+  margin-inline: -15%;
+}
+.silk .occupied b {
+  visibility: hidden;
+}
+.silk .center {
+  grid-area: 2/2/11/11;
+  display: flex;
+  flex-direction: column;
+  border-radius: 7px;
+  margin: 3px;
+  overflow: hidden;
+  background: var(--paper);
+  min-height: 0;
+}
+.silk .scene {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  background: #123;
+}
+.silk .scene > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 48%;
+}
+.silk .caption {
+  position: absolute;
+  inset: 0;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  align-items: start;
+  padding: 4cqw;
+  background: linear-gradient(transparent 15%, #081f2144 45%, #071e22ed);
+}
+.silk .caption h2 {
+  font-size: clamp(23px, 7.5cqw, 45px);
+  margin: 3px 0 9px;
+}
+.silk .caption small {
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  color: #fff6d7;
+}
+.silk .caption > span {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 15px;
+}
+.silk .badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  line-height: 1.2;
+  border-radius: 6px;
+  background: var(--c);
+  color: white;
+  padding: 5px 7px;
+  font-weight: 800;
+}
+.silk .caption .badge {
+  background: #fff2d7;
+  color: #143c35;
+}
+.silk .center > .sets {
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+}
+.silk .facts {
+  justify-content: space-evenly;
+  font-size: 12px;
+  color: var(--muted);
+}
+.silk .facts b {
+  color: var(--ink);
+}
+.silk .center-actions button,
+.silk .primary {
+  background: var(--accent);
+  color: var(--on);
+  border-radius: 10px;
+  min-height: 39px;
+  flex: 1;
+}
+.silk .center-actions button + button {
+  background: var(--soft);
+  color: var(--ink);
+}
+.silk .turn,
+.silk .location {
+  width: 100%;
+  border-radius: 13px;
+  background: var(--paper);
+  text-align: left;
+  padding: 7px 12px;
+}
+.silk .turn button {
+  font-size: 13px;
+  padding: 10px;
+}
+.silk .location img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.silk .location strong {
+  display: block;
+  text-align: right;
+  font-size: 12px;
+  margin-top: 2px;
+}
+.silk footer {
+  gap: 6px;
+}
+.silk footer button {
+  background: var(--paper);
+  min-height: 49px;
+  border-radius: 12px;
+  flex: 1;
+  font-size: 13px;
+  box-shadow: 0 2px #0001;
+}
+.silk footer .primary {
+  flex: 1.25;
+  min-height: 49px;
+}
+.silk .tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.silk .tabs button {
+  background: var(--soft);
+  flex: auto;
+  font-size: 12px;
+  padding: 8px;
+  border-radius: 8px;
+}
+.silk .tabs [aria-pressed="true"],
+.silk .tabs .primary {
+  background: var(--accent);
+  color: var(--on);
+}
+.silk dialog {
+  padding: 0;
+  width: min(480px, calc(100vw - 18px));
+  max-height: 90dvh;
+  border-radius: 19px;
+  border: none;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 12px 60px #0004;
+}
+.silk dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.silk dialog::backdrop {
+  background: #0b2326aa;
+  backdrop-filter: blur(4px);
+}
+.silk dialog header,
+.silk .actions,
+.silk .scroll {
+  padding: 14px;
+}
+.silk dialog header {
+  border-bottom: 1px solid var(--edge);
+}
+.silk .scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.silk .scroll p {
+  margin: 10px 0;
+}
+.silk .line {
+  justify-content: space-between;
+  min-height: 45px;
+  width: 100%;
+  border-bottom: 1px solid var(--edge);
+}
+.silk .photo {
+  width: 100%;
+  height: 175px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.silk .actions {
+  border-top: 1px solid var(--edge);
+}
+.silk .actions button {
+  width: 100%;
+}
+.silk .scroll .sets > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+}
+.silk .scroll .sets span {
+  margin-right: auto;
+  font-size: 13px;
+}
+.silk .scroll .sets button {
+  width: 34px;
+  height: 34px;
+  color: white;
+  background: var(--c);
+  border-radius: 6px;
+}
+.silk .scroll .sets .free {
+  background: var(--soft);
+  color: var(--ink);
+}
+@media (min-width: 850px) {
+  .silk {
+    padding-top: 3vh;
+  }
+  .silk main {
+    max-width: 1090px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(360px, 1fr);
+    grid-template-rows: auto 1fr auto auto;
+    column-gap: 25px;
+    row-gap: 14px;
+  }
+  .silk #board {
+    grid-area: 1/1/5/2;
+    align-self: center;
+    width: 100%;
+  }
+  .silk #players {
+    align-self: center;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+  }
+  .silk #players button {
+    grid-template-columns: 56px minmax(0, 1fr);
+    padding: 11px;
+    gap: 6px;
+  }
+  .silk #players .car {
+    width: 57px;
+    height: 57px;
+  }
+  .silk #players b,
+  .silk #players strong {
+    font-size: 16px;
+  }
+  .silk #players small,
+  .silk .worth {
+    font-size: 12px;
+  }
+  .silk .slots em {
+    height: 10px;
+  }
+  .silk .turn,
+  .silk .location {
+    padding: 12px;
+  }
+  .silk h1 {
+    font-size: 34px;
+  }
+  .silk .center > .sets {
+    padding: 18px;
+    gap: 16px;
+  }
+  .silk .facts {
+    font-size: 16px;
+  }
+  .silk .center-actions button {
+    min-height: 50px;
+  }
+}
+@media (max-width: 375px) {
+  .silk {
+    padding-inline: 6px;
+  }
+  .silk header > span {
+    display: none;
+  }
+  .silk #players button {
+    grid-template-columns: 28px minmax(0, 1fr);
+    padding: 5px;
+    gap: 2px;
+  }
+  .silk #players .car {
+    width: 30px;
+    height: 32px;
+  }
+}
+.silk #players .worth strong {
+  font-size: inherit;
+}
+.silk .inline {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--paper);
+  border-radius: 10px;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+}
+.silk .bar,
+.silk .deeds label,
+.silk .deeds h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.silk .bar {
+  padding: 3px 8px 3px 12px;
+  border-bottom: 1px solid var(--edge);
+}
+.silk .bar > button {
+  min-width: 34px;
+  min-height: 33px;
+}
+.silk .bar.bottom {
+  border-top: 1px solid var(--edge);
+  padding: 6px;
+  gap: 8px;
+  font-size: 13px;
+}
+.silk .bar.bottom button {
+  flex: 1;
+  min-height: 36px;
+}
+.silk .deeds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 0;
+}
+.silk .deeds section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 5px;
+}
+.silk .deeds section + section {
+  border-left: 1px solid var(--edge);
+}
+.silk .deeds h3 {
+  font-size: 12px;
+  flex-wrap: wrap;
+  border-top: 3px solid var(--c);
+  padding: 5px 2px;
+}
+.silk .deeds label {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 3px 4px;
+}
+.silk .deeds input {
+  border: none;
+  border-radius: 7px;
+  background: var(--soft);
+  padding: 4px 7px;
+  font-size: 16px;
+  width: 65%;
+  min-width: 0;
+  color: var(--ink);
+  text-align: right;
+}
+.silk .list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+.silk .list button,
+.silk .list p {
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid var(--edge);
+  font-size: 12px;
+  min-height: 42px;
+  justify-content: start;
+  gap: 4px;
+  padding: 4px 2px;
+  overflow-wrap: anywhere;
+}
+.silk .list button i {
+  width: 4px;
+  align-self: stretch;
+  flex: none;
+  border-radius: 4px;
+}
+.silk .list button svg {
+  visibility: hidden;
+  width: 14px;
+  margin-left: auto;
+}
+.silk .list button[aria-pressed="true"] {
+  background: var(--soft);
+}
+.silk .list button[aria-pressed="true"] svg {
+  visibility: visible;
+}
+.silk .hint {
+  background: var(--paper);
+  text-align: center;
+  border-radius: 12px;
+  font-size: 13px;
+  padding: 12px;
+}
+@media (min-width: 850px) {
+  .silk .bar {
+    padding: 10px 14px;
+    font-size: 18px;
+  }
+  .silk .list button,
+  .silk .list p,
+  .silk .deeds h3 {
+    font-size: 15px;
+    padding: 8px;
+  }
+  .silk .deeds section {
+    padding: 0 10px;
+  }
+  .silk .bar.bottom button {
+    min-height: 46px;
+  }
+}
+.silk .portfolio {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.silk .portfolio .location {
+  padding: 5px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--edge);
+  font-size: 13px;
+}
+.silk .portfolio .location img {
+  width: 38px;
+  height: 38px;
+}
+.silk .portfolio .badge {
+  display: none;
+}
+@media (max-width: 849px) and (max-height: 800px) {
+  .silk {
+    padding-block: 5px;
+  }
+  .silk main {
+    gap: 6px;
+  }
+  .silk #players button {
+    gap: 2px;
+    padding-block: 5px;
+  }
+  .silk .slots em {
+    height: 6px;
+  }
+  .silk .turn,
+  .silk .location {
+    padding-block: 3px;
+  }
+  .silk .turn .car {
+    width: 34px;
+    height: 34px;
+  }
+  .silk footer button,
+  .silk footer .primary {
+    min-height: 43px;
+  }
+}
+@media (max-width: 849px) and (max-height: 730px) {
+  .silk #board {
+    aspect-ratio: 1/0.94;
+  }
+  .silk .bar.bottom {
+    padding: 3px;
+  }
+  .silk .deeds h3 {
+    font-size: 11px;
+  }
+}
+@media (max-width: 355px) {
+  .silk #players .worth {
+    font-size: 9px;
+  }
+  .silk #players strong {
+    font-size: 11px;
+  }
+  .silk #players .car {
+    width: 26px;
+  }
+  .silk #players small {
+    font-size: 9px;
+  }
+  .silk .tile,
+  .silk .tile.special {
+    font-size: 8px;
+  }
+  .silk .list button {
+    font-size: 10px;
+  }
+  .silk .deeds h3 {
+    font-size: 10px;
+  }
+  .silk .center > .sets {
+    padding: 6px;
+    gap: 5px;
+  }
+  .silk .center-actions button {
+    font-size: 12px;
+  }
+}
+.silk[data-mode="sets"] #details {
+  font-size: 12px;
+  text-align: center;
+}
+.silk[data-mode="sets"] .scroll {
+  padding: 4px 8px;
+}
+.silk[data-mode="sets"] .scroll .sets button {
+  width: 29px;
+  height: 30px;
+}
+.silk[data-mode="sets"] .scroll .sets span {
+  font-size: 12px;
+}
+@media (max-width: 849px) and (max-height: 730px) {
+  .silk[data-mode="board"] #details {
+    display: none;
+  }
+  .silk #board {
+    height: min(94vw, calc(100dvh - 331px));
+    min-height: 280px;
+    width: 100%;
+    aspect-ratio: auto;
+  }
+  .silk[data-count="2"] #board,
+  .silk[data-count="3"] #board {
+    height: min(105vw, calc(100dvh - 230px));
+  }
+  .silk .caption {
+    padding: 9px;
+  }
+  .silk .caption h2 {
+    font-size: 22px;
+  }
+}
+/* Colour belongs to the deed. The small signature belongs to the player. */
+.silk .car {
+  filter: drop-shadow(0 1px 1px #5a32034d);
+}
+.silk .slots em.held {
+  background: var(--set);
+}
+.silk .slots em.match.held {
+  box-shadow: 0 0 0 1px var(--set);
+}
+
+.silk .slots i {
+  flex: 1 0 auto;
+  gap: 2px;
+}
+.silk .slots span {
+  gap: 4px;
+}
+.silk .swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--set);
+  margin-right: 6px;
+  vertical-align: -1px;
+  box-shadow: 0 0 0 1px #fff8;
+}
+.silk .tile {
+  display: grid;
+  grid-template-rows: 21% 39% 40%;
+  grid-template-columns: 100%;
+  gap: 0;
+  place-items: center;
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+.silk .tile i {
+  border-radius: 3px 3px 0 0;
+  background: var(--set);
+  width: 100%;
+  height: 100%;
+  box-shadow: inset 0 -1px #0002;
+}
+.silk .tile.special {
+  display: flex;
+  background: #e9dfbe;
+}
+.silk .tile b {
+  font-weight: 850;
+}
+.silk .stamp {
+  font-size: clamp(8px, 2.5cqw, 14px);
+  line-height: 1;
+  align-self: stretch;
+  min-width: 49%;
+  display: grid;
+  place-items: center;
+  font-weight: 850;
+}
+
+.silk .open .stamp {
+  color: #826d4c;
+}
+.silk .tile.related:not(.dim) {
+  box-shadow: 0 0 0 1px white;
+}
+.silk .tile[aria-pressed="true"] {
+  outline: 2px solid #ffdc55;
+  outline-offset: 1px;
+}
+.silk .cars {
+  inset: -8% -10% 10%;
+  filter: drop-shadow(0 1px 1px #42240066);
+}
+.silk .occupied .stamp {
+  z-index: 4;
+  align-self: end;
+  min-width: 42%;
+  height: 34%;
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  border-radius: 4px 0 3px 0;
+}
+.silk .occupied.open .stamp {
+  display: none;
+}
+.silk .scene {
+  border-top: 5px solid var(--set);
+}
+.silk .caption .badge {
+  color: white;
+  background: var(--c);
+}
+.silk .caption .badge[style*="muted"] {
+  color: #173a33;
+  background: #fff3d8;
+}
+.silk {
+  --bg: #ece1ce;
+  --ink: #502518;
+  --paper: #fff8e8;
+  --muted: #745844;
+  --accent: #883b2d;
+  --soft: #f3e4c8;
+}
+.silk #board {
+  background: #54271e;
+  border-color: #54271e;
+  box-shadow:
+    0 3px #34160b,
+    0 7px 12px #4615132b;
+}
+.silk .scene:has(.book) {
+  background: var(--paper);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.silk .book h3 {
+  font:
+    700 clamp(16px, 4.5cqw, 28px) "Fraunces Variable",
+    serif;
+  padding: 8px 12px;
+}
+.silk .book button {
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border-top: 1px solid var(--edge);
+  font-size: clamp(12px, 3.3cqw, 17px);
+}
+.silk .book button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--set) 17%, var(--paper));
+  box-shadow: inset 4px 0 var(--set);
+}
+.silk .book img {
+  width: clamp(31px, 9cqw, 65px);
+  aspect-ratio: 1;
+  border-radius: 5px;
+}
+.silk .book .badge {
+  margin-left: auto;
+}
+.silk .rail {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  background: var(--paper);
+  border-radius: 10px;
+}
+.silk .rail button {
+  flex: 1;
+  height: 41px;
+  border-radius: 5px;
+  background: var(--set);
+  border-block: 7px solid var(--paper);
+}
+.silk .rail [aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+@media (max-width: 360px), (max-height: 730px) {
+  .silk .book button {
+    padding: 3px 6px;
+  }
+  .silk .book h3 {
+    padding: 5px;
+  }
+}
+
+.silk .book {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.silk .book h3 {
+  display: flex;
+  align-items: center;
+}
+.silk .book h3 small {
+  margin-left: auto;
+}
+.silk .book > div {
+  display: grid;
+  flex: 1;
+  grid-auto-rows: 1fr;
+}
+.silk .book button {
+  padding-inline: 10px;
+}
+.silk .book button span {
+  margin-right: auto;
+}
+.silk .book .badge {
+  flex: none;
+}
+.silk .book small {
+  margin-top: 2px;
+}
+@media (max-height: 730px) and (max-width: 849px) {
+  .silk[data-mode="board"] #details {
+    display: block;
+  }
+  .silk[data-mode="board"] #details .turn,
+  .silk[data-mode="board"] #details .rail {
+    padding: 0 6px;
+    height: 34px;
+  }
+  .silk .rail button {
+    height: 31px;
+  }
+  .silk .turn button {
+    padding: 5px;
+  }
+  .silk .turn .car {
+    width: 29px;
+    height: 29px;
+  }
+  .silk .turn small {
+    display: none;
+  }
+  .silk #board {
+    height: min(94vw, calc(100dvh - 370px));
+  }
+}
+.silk .building,
+.silk .development {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.silk .building {
+  color: #094c37;
+  line-height: 1;
+  font-weight: 900;
+}
+.silk .building svg {
+  stroke: none;
+  width: clamp(17px, 5.4cqw, 34px);
+  height: auto;
+  filter: drop-shadow(0 1px 0 #0003);
+}
+.silk .building svg + svg {
+  margin-left: -0.65cqw;
+}
+.silk .development {
+  gap: 6px;
+}
+.silk .tile.built .stamp,
+.silk .tile.built.occupied .stamp {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: auto;
+  width: 36%;
+  min-width: 0;
+  height: 39%;
+  border-radius: 0 3px 0 3px;
+  margin: 0;
+}
+.silk .tile.built .building {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 63%;
+  height: 39%;
+  background: #fffcef;
+  border-radius: 3px 0 3px 0;
+  font-size: clamp(8px, 2.55cqw, 15px);
+  z-index: 4;
+}
+.silk .tile.built .building svg {
+  width: 52%;
+  height: 100%;
+}
+.silk .tile.built .tower svg {
+  width: 80%;
+  height: 118%;
+  align-self: end;
+}
+.silk .tile.built .cars {
+  inset: -9% 0 30%;
+}
+.silk .book .building {
+  font-size: 12px;
+  gap: 2px;
+}
+.silk .book .building svg {
+  width: 16px;
+}
+.silk .book .building + .badge {
+  margin-left: 0;
+}
+.silk .center-actions button {
+  font-size: clamp(12px, 3.1cqw, 16px);
+}
+.silk .center-actions button svg {
+  width: 14px;
+}
+
+@media (max-width: 360px), (max-height: 730px) {
+  .silk .facts:has(.development) {
+    font-size: 11px;
+  }
+  .silk .center-actions button {
+    font-size: 11px;
+    gap: 2px;
+    min-height: 33px;
+  }
+}
+/* Set bands stay visible independently of the deed's owner or trade status. */
+.silk #players button {
+  background: #fffdf8;
+  box-shadow: 0 1px 2px #5d361922;
+}
+.silk #players .you {
+  background: #e1f5de;
+  box-shadow: inset 0 0 0 2px #1b7a4e;
+}
+.silk #players button[aria-pressed="true"] {
+  background: #ffefc9;
+  outline-color: #b87722;
+}
+.silk .tile.owned {
+  background: white;
+}
+.silk .owned .stamp {
+  color: #564334;
+  border-radius: 3px;
+  background: #f1ebe1;
+}
+.silk .tile.mine {
+  background: #b9eecc;
+  color: #074b34;
+}
+.silk .tile.mine .stamp {
+  background: #096344;
+  color: white;
+}
+.silk .tile.open {
+  background: #f6e9cf;
+}
+.silk .tile.occupied .stamp {
+  min-width: 38%;
+}
+.silk .tile.mine.occupied:not(.built) .stamp {
+  min-width: 62%;
+}
+.silk .tile.occupied .cars {
+  inset: 1% -10% 23%;
+}
+.silk .tile.occupied .cars img {
+  filter: drop-shadow(0 1px 1px #351a01aa);
+}
+.silk .tile.built.occupied .cars {
+  inset: 1% 0 32%;
+}
+.silk .book .badge {
+  background: white;
+  color: #523f30;
+  border: 1px solid #dbcdb7;
+}
+.silk .book .badge.mine {
+  background: #14754d;
+  color: white;
+  border-color: transparent;
+}
+.silk[data-mode="trade"] .tile:enabled,
+.silk[data-mode="review"] .tile:enabled {
+  --glow: #94cef9;
+  background: #dceeff;
+  z-index: 1;
+  box-shadow: inset 0 0 0 2px var(--glow);
+}
+.silk[data-mode="trade"] .tile.mine,
+.silk[data-mode="review"] .tile.mine {
+  --glow: #6ae7a7;
+  background: #b9eecc;
+}
+.silk[data-mode="trade"] .tile:enabled[aria-pressed="false"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 5px;
+  box-shadow:
+    0 0 8px 2px var(--glow),
+    inset 0 0 0 2px var(--glow);
+  animation: pulse 1.5s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .silk[data-mode="trade"] .tile:enabled[aria-pressed="false"]::after {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+.silk:is([data-mode="trade"], [data-mode="review"]) .tile[aria-pressed="true"] {
+  background: #ffeab0;
+  box-shadow: none;
+  z-index: 5;
+}
+.silk:is([data-mode="trade"], [data-mode="review"])
+  .tile[aria-pressed="true"]::after {
+  position: absolute;
+  content: "✓";
+  color: white;
+  background: #19432d;
+  right: -2px;
+  bottom: 0;
+  border-radius: 50%;
+  font-weight: 900;
+  width: 1.35em;
+  line-height: 1.35;
+  z-index: 6;
+}
+.silk:is([data-mode="trade"], [data-mode="review"]) .tile.dim {
+  opacity: 0.42;
+}
+.silk .deeds section {
+  --c: #267454;
+}
+.silk .deeds section + section {
+  --c: #36699b;
+}
+.silk .deeds h3 {
+  font-size: clamp(12px, 3.2cqw, 18px);
+  color: var(--c);
+  justify-content: center;
+  gap: 4px;
+}
+.silk .deeds h3 .car {
+  width: clamp(25px, 8cqw, 48px);
+  height: auto;
+}
+.silk .deeds label {
+  padding: 2px 6px;
+  background: var(--soft);
+  border-radius: 7px;
+}
+.silk .deeds input {
+  width: 70%;
+  padding: 3px;
+}
+.silk .tray {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px 0;
+}
+.silk .tray > small {
+  margin: auto;
+  font-size: clamp(10px, 2.75cqw, 14px);
+  color: var(--c);
+}
+.silk .tray button {
+  border: 1px solid var(--edge);
+  border-left: 5px solid var(--set);
+  border-radius: 5px;
+  background: white;
+  min-height: 34px;
+  padding: 4px;
+  font-size: clamp(11px, 2.9cqw, 15px);
+  justify-content: space-between;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.silk .tray button svg {
+  width: 13px;
+}
+.silk .sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 4px;
+  font-size: clamp(11px, 2.9cqw, 15px);
+  border-top: 1px solid var(--edge);
+}
+.silk .sum b {
+  color: var(--c);
+}
+.silk .bar.bottom .primary {
+  flex: 1.65;
+}
+.silk .bar.bottom button:not(.primary) {
+  background: var(--soft);
+  border-radius: 9px;
+}
+.silk[data-mode="trade"] .hint {
+  font-size: 12px;
+}
+.silk .sale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 4px;
+  padding: 4px 7px;
+  overflow-y: auto;
+}
+.silk .high,
+.silk .bid,
+.silk .paddle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.silk .high {
+  font-size: clamp(12px, 3.3cqw, 19px);
+}
+.silk .high strong {
+  font:
+    750 clamp(21px, 6cqw, 38px) "Fraunces Variable",
+    serif;
+  color: #086644;
+}
+.silk .paddles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.silk[data-count="2"] .paddles,
+.silk[data-count="4"] .paddles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.silk .paddle {
+  padding: 5px 1px;
+  background: #f4e9d3;
+  border-radius: 8px;
+  gap: 2px;
+  font-size: clamp(10px, 2.85cqw, 16px);
+}
+.silk .paddle b {
+  display: block;
+  margin-top: 2px;
+  font-size: clamp(11px, 3cqw, 17px);
+}
+.silk .paddle.leading {
+  background: #d4f3d9;
+  color: #095338;
+  box-shadow: inset 0 0 0 1px #22835b;
+}
+.silk .paddle.out {
+  opacity: 0.53;
+  filter: grayscale(1);
+}
+.silk .paddle .car {
+  width: clamp(28px, 9cqw, 60px);
+  height: auto;
+}
+.silk .bid {
+  justify-content: space-between;
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 3px;
+}
+.silk .bid button {
+  min-width: 36px;
+  min-height: 34px;
+  background: white;
+  border-radius: 7px;
+  font-size: 19px;
+}
+.silk .bid span {
+  font-size: 13px;
+}
+.silk .bid b {
+  margin-left: 4px;
+}
+.silk[data-mode="auction"] .bar:first-child {
+  background: #f5e4be;
+}
+.silk[data-mode="auction"] .tile:disabled {
+  opacity: 0.68;
+}
+.silk[data-mode="auction"] .tile.lot {
+  opacity: 1;
+}
+.silk[data-mode="auction"] .primary,
+.silk[data-mode="review"] .primary,
+.silk[data-mode="offer"] .primary,
+.silk[data-mode="trade"] .primary {
+  background: #096344;
+}
+@media (max-width: 360px), (max-height: 730px) {
+  .silk .paddle {
+    padding: 3px 0;
+    font-size: 10px;
+  }
+  .silk .paddle .car {
+    width: 24px;
+  }
+  .silk .paddle b {
+    font-size: 10px;
+  }
+  .silk .sale {
+    padding: 3px;
+    gap: 2px;
+  }
+  .silk .paddles {
+    gap: 3px;
+  }
+  .silk .deeds h3 {
+    padding: 2px;
+    font-size: 11px;
+  }
+  .silk .tray button {
+    min-height: 28px;
+  }
+  .silk .sum {
+    padding: 3px;
+  }
+  .silk .high strong {
+    font-size: 18px;
+  }
+  .silk .bid button {
+    min-height: 28px;
+  }
+}
+
+.silk .tray button {
+  flex-shrink: 0;
+}
+.silk .tray button small {
+  font-size: 0.88em;
+}
+.silk:is([data-mode="trade"], [data-mode="review"]) .tile:enabled .cars {
+  display: none;
+}
+.silk:is([data-mode="trade"], [data-mode="review"]) .tile:enabled b {
+  visibility: visible;
+}
+.silk:is([data-mode="trade"], [data-mode="review"]) .tile:enabled .stamp {
+  position: static;
+  height: 100%;
+}
+.silk:is([data-mode="trade"], [data-mode="review"])
+  .tile[aria-pressed="true"]
+  .stamp {
+  justify-self: start;
+  padding: 0 2px;
+}
+@media (max-width: 350px) {
+  .silk .bar {
+    padding-block: 0;
+  }
+  .silk .bar.bottom button {
+    min-height: 31px;
+  }
+  .silk .sale {
+    padding-block: 0;
+  }
+  .silk .paddle {
+    padding: 2px 0;
+  }
+  .silk .paddle .car {
+    width: 21px;
+  }
+  .silk .rail button {
+    height: 25px;
+  }
+  .silk[data-mode="board"] #details .rail {
+    height: 28px;
+  }
+  .silk main {
+    row-gap: 4px;
+  }
+}
+.silk footer {
+  gap: 5px;
+}
+.silk footer button {
+  flex-direction: column;
+  gap: 3px;
+  background: #873b2c;
+  color: #fff7df;
+  font-size: clamp(10px, 2.82vw, 13px);
+  padding: 5px 0;
+  min-width: 0;
+  min-height: 52px;
+  box-shadow: 0 2px #532319;
+}
+.silk footer button svg {
+  width: 22px;
+  height: 22px;
+}
+.silk footer button[aria-pressed="true"] {
+  background: #116143;
+  box-shadow:
+    0 2px #073e2b,
+    inset 0 0 0 2px #f3cf86;
+}
+.silk .turn-scene {
+  border: 0;
+  display: grid;
+  place-items: center;
+}
+.silk .turn-scene + .sets {
+  display: none;
+}
+.silk .turn-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4cqw;
+  background: linear-gradient(#2e180d22, #28140652 38%, #241004bb);
+  color: #fffae9;
+}
+.silk .turn-card h2 {
+  font-size: clamp(25px, 8cqw, 51px);
+  text-shadow: 0 2px 6px #351904;
+}
+.silk .turn-card button[data-act="roll"] {
+  flex-direction: column;
+  gap: 7px;
+  background: linear-gradient(#ac5038, #893524);
+  border: 2px solid #ffdf9c;
+  border-radius: 17px;
+  padding: 3cqw 7cqw;
+  font:
+    750 clamp(17px, 5cqw, 30px) "Fraunces Variable",
+    serif;
+  box-shadow:
+    0 4px #622416,
+    0 8px 20px #30100877;
+}
+.silk .dice {
+  display: flex;
+  gap: 3px;
+}
+.silk .dice svg {
+  width: 9cqw;
+  height: 9cqw;
+  stroke-width: 1.8;
+  transform: rotate(-14deg);
+}
+.silk .dice svg + svg {
+  transform: rotate(15deg) translateY(2px);
+}
+.silk .where {
+  background: #291709ab;
+  padding: 2px 10px 2px 5px;
+  border-radius: 24px;
+  font-size: clamp(12px, 3.4cqw, 18px);
+}
+.silk .where img {
+  width: 32px;
+  height: 32px;
+}
+.silk .tile.mortgaged .stamp {
+  background: repeating-linear-gradient(-45deg, #895740 0 3px, #733c28 3px 6px);
+  text-decoration: line-through;
+}
+.silk .changes {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 7px;
+}
+.silk .changes button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 6px;
+  gap: 7px;
+  min-height: 42px;
+  border-bottom: 1px solid var(--edge);
+  font-size: clamp(12px, 3.3cqw, 18px);
+}
+.silk .changes button b {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.silk .changes i {
+  display: grid;
+  place-items: center;
+  border: 1px solid #b8a991;
+  background: white;
+  border-radius: 6px;
+  color: transparent;
+}
+.silk .changes button span {
+  border-left: 4px solid var(--set);
+  padding-left: 7px;
+}
+.silk .changes [aria-pressed="true"] {
+  background: #e0f3da;
+}
+.silk .changes [aria-pressed="true"] i {
+  color: white;
+  background: #146443;
+  border-color: #146443;
+}
+.silk .changes p {
+  text-align: center;
+  padding: 24px 0;
+}
+.silk .balance {
+  background: var(--paper);
+  border-radius: 11px;
+  padding: 12px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.silk.managing .tile:disabled {
+  opacity: 0.46;
+}
+.silk.managing .tile:enabled {
+  outline: 2px solid #8ff9c0;
+  box-shadow: 0 0 7px 2px #68f6b8;
+  z-index: 2;
+}
+.silk.managing .tile[aria-pressed="true"] {
+  outline-color: #ffcd51;
+  background: #ffe6a2;
+}
+.silk.managing .tile[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  right: -1px;
+  top: -2px;
+  background: #064d33;
+  color: white;
+  border-radius: 50%;
+  width: 14px;
+  line-height: 14px;
+  font-size: 11px;
+  z-index: 5;
+}
+.silk.managing .tile:enabled .cars {
+  display: none;
+}
+.silk.managing .tile:enabled b {
+  visibility: visible;
+}
+.silk.managing .primary {
+  background: #096344;
+}
+@media (max-width: 849px) and (max-height: 730px) {
+  .silk footer button {
+    min-height: 43px;
+    padding: 3px 0;
+    font-size: 10px;
+  }
+  .silk footer button svg {
+    height: 18px;
+  }
+  .silk .balance,
+  .silk .hint,
+  .silk[data-mode="trade"] .hint {
+    font-size: 11px;
+    padding: 8px 6px;
+  }
+  .silk .changes button {
+    min-height: 36px;
+    padding: 4px;
+  }
+}
+
+/* ---- The page around the ledger: the game fills the screen over the site's layout ---- */
+html:has(#silk) {
+  overflow: hidden;
+  background: #ece1ce;
+}
+.silk {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color-scheme: light;
+  padding-top: max(9px, env(safe-area-inset-top));
+  user-select: none;
+  -webkit-user-select: none;
+}
+.silk [hidden] {
+  display: none !important;
+}
+/* The site's own heading style (small capitals in a muted colour) is not the ledger's. */
+.silk h1,
+.silk h2,
+.silk h3 {
+  color: inherit;
+  text-transform: none;
+  margin: 0;
+}
+.silk .cars:has(img:nth-child(3)) img {
+  width: 62%;
+  margin-inline: -19%;
+}
+.silk .cars:has(img:nth-child(5)) img {
+  width: 48%;
+  margin-inline: -16%;
+}
+.silk input,
+.silk select {
+  user-select: text;
+  -webkit-user-select: text;
+}
+html[data-room] .silk [data-action="leave"] {
+  display: none !important;
+}
+.silk header > [data-action="leave"] {
+  min-width: 34px;
+  padding: 0;
+}
+.silk header > [data-action="speed"] {
+  gap: 4px;
+}
+.silk header > [data-action="speed"] svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.4;
+}
+.silk #status {
+  white-space: nowrap;
+}
+.silk .primary.danger,
+.silk .ghost.danger {
+  background: #a3321f;
+  color: white;
+}
+
+/* ---- Setup ---- */
+.silk .setup {
+  max-width: 520px;
+  margin: auto;
+  display: grid;
+  gap: 9px;
+  padding-bottom: 12px;
+}
+.silk .setup h1 {
+  margin-right: auto;
+}
+.silk .lede {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  padding: 0 4px;
+}
+.silk .room-note {
+  background: #ffe6a2;
+  border-radius: 11px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.silk .card {
+  background: var(--paper);
+  border-radius: 13px;
+  padding: 11px;
+  display: grid;
+  gap: 8px;
+  box-shadow: 0 1px 2px #5d361922;
+}
+.silk .card h2 {
+  font: 730 19px/1.1 var(--display);
+  letter-spacing: -0.02em;
+}
+.silk .card h3 {
+  font-size: 13px;
+  margin-top: 6px;
+}
+.silk .card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.silk .chip {
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.silk .hint-line {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.silk .tabs label {
+  flex: auto;
+  display: flex;
+}
+.silk .tabs label input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.silk .tabs label span {
+  flex: 1;
+  text-align: center;
+  background: var(--soft);
+  font-size: 12px;
+  font-weight: 800;
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.silk .tabs label:has(input:checked) span {
+  background: var(--accent);
+  color: var(--on);
+}
+.silk .tabs label:has(input:focus-visible) span {
+  outline: 2px solid #ffcb42;
+}
+.silk .length {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.silk .length:not(:has(> :not([hidden]))) {
+  display: none;
+}
+.silk select,
+.silk .custom input,
+.silk .bank-custom input {
+  font: inherit;
+  font-weight: 750;
+  border: none;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--ink);
+  padding: 7px 9px;
+  min-height: 36px;
+}
+.silk .custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.silk .custom input {
+  width: 80px;
+}
+.silk .bank-custom {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.silk .bank-custom label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.silk .bank-custom input {
+  width: 58px;
+  text-align: center;
+}
+.silk .bank-custom button {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: 18px;
+}
+.silk .advanced summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+}
+.silk .advanced summary::-webkit-details-marker {
+  display: none;
+}
+.silk .advanced summary::after {
+  content: "⌄";
+  font-weight: 900;
+  margin-left: 8px;
+}
+.silk .advanced[open] {
+  gap: 6px;
+}
+.silk .advanced[open] summary {
+  margin-bottom: 4px;
+}
+.silk .advanced summary small {
+  margin-left: auto;
+}
+.silk .seats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.silk .seat {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto auto;
+  grid-template-areas: "piece name kind remove" "piece tokens tokens tokens" "piece colours colours colours";
+  gap: 5px 7px;
+  align-items: center;
+  padding: 7px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--c) 8%, white);
+  box-shadow: inset 0 3px var(--c);
+}
+.silk .seat-piece {
+  grid-area: piece;
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  align-self: start;
+}
+.silk .seat-name {
+  grid-area: name;
+  min-width: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  padding: 6px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.silk .seat-name:focus {
+  background: white;
+  outline: 2px solid var(--c);
+}
+.silk .seat .kind {
+  grid-area: kind;
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+.silk .seat .kind label span {
+  padding: 5px 7px;
+  font-size: 11px;
+}
+.silk .room-kind {
+  grid-area: kind;
+  font-size: 12px;
+  color: var(--muted);
+}
+.silk .seat-remove {
+  grid-area: remove;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.silk .seat-remove svg {
+  width: 14px;
+}
+.silk .token-pick {
+  grid-area: tokens;
+  display: flex;
+  gap: 2px;
+}
+.silk .token-pick label {
+  border-radius: 8px;
+  cursor: pointer;
+}
+.silk .token-pick input,
+.silk .colour-pick input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.silk .token-pick img {
+  display: block;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  padding: 2px;
+}
+.silk .token-pick label:has(input:checked) {
+  background: color-mix(in srgb, var(--c) 22%, white);
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+.silk .token-pick label:has(input:disabled) {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+.silk .colour-pick {
+  grid-area: colours;
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 2px;
+}
+.silk .colour-pick label {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--swatch);
+  cursor: pointer;
+  box-shadow: inset 0 0 0 2px #fff8;
+}
+.silk .colour-pick label:has(input:checked) {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--swatch);
+}
+.silk .colour-pick label:has(input:disabled) {
+  opacity: 0.2;
+  cursor: not-allowed;
+}
+.silk .start {
+  background: linear-gradient(#ac5038, #893524);
+  color: #fffae9;
+  border: 2px solid #ffdf9c;
+  border-radius: 15px;
+  min-height: 56px;
+  font: 750 21px var(--display);
+  box-shadow: 0 4px #622416, 0 8px 20px #30100855;
+  position: sticky;
+  bottom: 8px;
+}
+.silk.guest .setup .card:not(:first-of-type),
+.silk.guest .setup .advanced,
+.silk.guest .setup .start,
+.silk.guest #add-seat {
+  display: none;
+}
+
+/* ---- Players ---- */
+.silk #players button.on-turn {
+  outline: 2px solid var(--c);
+  outline-offset: -1px;
+}
+.silk #players button.on-turn::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.silk #players button.out {
+  opacity: 0.5;
+  filter: grayscale(0.8);
+}
+.silk #players button.winner {
+  outline: 2px solid #d99a1e;
+  background: #fff2c9;
+}
+.silk #players b {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.silk #players small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.silk #players > button > span:first-of-type {
+  min-width: 0;
+}
+.silk .worth .chance {
+  font-style: normal;
+  font-weight: 850;
+  color: var(--c);
+  margin-left: 4px;
+}
+.silk .worth strong {
+  margin-left: 3px;
+}
+.silk .worth {
+  justify-content: flex-start;
+}
+.silk .worth .chance {
+  margin-left: auto;
+  padding-left: 4px;
+}
+.silk .slots em.pawned {
+  background: repeating-linear-gradient(-45deg, var(--set) 0 2px, #fff8 2px 4px);
+}
+.silk .bubble {
+  position: absolute;
+  top: -4px;
+  right: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 850;
+  color: white;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: 0 2px 6px #0003;
+}
+.silk .bubble.gain {
+  background: #13744c;
+}
+.silk .bubble.loss {
+  background: #a3321f;
+}
+
+/* ---- Board: tiles, the moving token ---- */
+.silk #board {
+  position: relative;
+}
+.silk #tiles {
+  display: contents;
+}
+.silk .runner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  translate: -50% -62%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  z-index: 20;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 3px #2c140566);
+}
+.silk .tile[data-count]::before {
+  content: "×" attr(data-count);
+  position: absolute;
+  left: -2px;
+  top: -4px;
+  z-index: 6;
+  background: #ffcd51;
+  color: #3a2208;
+  border-radius: 6px;
+  padding: 0 3px;
+  font-size: 10px;
+  font-weight: 900;
+}
+.silk .swatch {
+  background: var(--set);
+}
+
+/* ---- The centre: turn cards, dice, drawn cards ---- */
+.silk .turn-card p {
+  font-size: clamp(12px, 3.4cqw, 18px);
+  text-align: center;
+  padding: 0 4cqw;
+  text-shadow: 0 1px 3px #351904;
+}
+.silk .turn-card p.news {
+  font-size: clamp(11px, 3cqw, 15px);
+  opacity: 0.9;
+  max-width: 92%;
+}
+.silk .turn-card .row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.silk .turn-card .row button {
+  background: linear-gradient(#ac5038, #893524);
+  border: 1.5px solid #ffdf9c;
+  border-radius: 11px;
+  padding: 2cqw 4cqw;
+  font-size: clamp(12px, 3.4cqw, 17px);
+  box-shadow: 0 3px #622416;
+}
+.silk .turn-card .row .ghost {
+  background: #fff6e2;
+  color: #5a2818;
+  border-color: transparent;
+  box-shadow: 0 2px #0004;
+}
+.silk .turn-card .row .ghost.danger {
+  background: #a3321f;
+  color: white;
+}
+.silk .turn-card .where span {
+  white-space: nowrap;
+}
+.silk .turn-card .hero,
+.silk .turn-card .car.hero {
+  width: 22cqw;
+  height: 22cqw;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 6px #0008);
+}
+.silk .turn-card.over h2 {
+  font-size: clamp(28px, 10cqw, 58px);
+}
+.silk .turn-card.debt h2 {
+  color: #ffd6a8;
+}
+.silk .roll-dice {
+  display: flex;
+  gap: 5cqw;
+}
+.silk .die {
+  width: 17cqw;
+  height: 17cqw;
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  padding: 2.2cqw;
+  gap: 0.6cqw;
+  background: linear-gradient(#fffdf6, #efe2c4);
+  border-radius: 3.4cqw;
+  box-shadow: inset 0 -0.8cqw #d3bd94, 0 1.2cqw 2cqw #2a120588;
+}
+.silk .die i {
+  border-radius: 50%;
+  margin: 12%;
+}
+.silk .die i.on {
+  background: radial-gradient(circle at 35% 35%, #c44a33, #7c2313);
+}
+.silk .total {
+  font-size: clamp(14px, 4.5cqw, 24px);
+  min-height: 1.3em;
+}
+.silk .total b {
+  font: 750 clamp(22px, 8cqw, 44px) var(--display);
+  vertical-align: -0.12em;
+}
+.silk .drawn {
+  width: 74%;
+  min-height: 42%;
+  border-radius: 4cqw;
+  padding: 5cqw;
+  background: #fffaf0;
+  color: #3d2116;
+  border: 3px solid #e3b65c;
+  box-shadow: 0 2cqw 6cqw #0008;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2cqw;
+  text-align: center;
+}
+.silk .drawn.lottery {
+  border-color: #3a8f6a;
+}
+.silk .drawn small {
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  font-size: clamp(10px, 3cqw, 14px);
+  font-weight: 850;
+  color: #a66b13;
+}
+.silk .drawn.lottery small {
+  color: #2a7a55;
+}
+.silk .drawn p {
+  font: 650 clamp(15px, 4.6cqw, 24px) / 1.25 var(--display);
+  text-shadow: none;
+  padding: 0;
+}
+.silk .news-list {
+  display: grid;
+  gap: 3px;
+  font-size: clamp(11px, 3cqw, 15px);
+  color: var(--muted);
+}
+.silk .news-list p:first-child {
+  color: var(--ink);
+}
+.silk .short {
+  text-align: center;
+  color: #a3321f;
+}
+.silk .center-actions button svg {
+  stroke-width: 2.2;
+}
+
+/* ---- Panels: portfolio, sets, trade, offer, auction, tools ---- */
+.silk .bar b {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.silk .bar .car.mini {
+  width: 26px;
+  height: 26px;
+}
+.silk .bar .waiting {
+  flex: 1;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 9px;
+}
+.silk .portfolio .status {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  padding: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--edge);
+}
+.silk .portfolio .status b {
+  color: var(--ink);
+}
+.silk .portfolio .location > span:nth-of-type(2) {
+  text-align: right;
+}
+.silk .portfolio .location strong {
+  margin: 0;
+}
+.silk .portfolio .empty,
+.silk .changes p {
+  text-align: center;
+  padding: 24px 10px;
+  color: var(--muted);
+}
+.silk .changes p small {
+  margin-top: 6px;
+}
+.silk .changes em {
+  font-style: normal;
+  font-weight: 900;
+  color: #a66b13;
+}
+.silk .scroll .sets .pawned {
+  background: repeating-linear-gradient(-45deg, var(--c) 0 3px, #0003 3px 6px);
+}
+.silk .pass-chip {
+  margin-top: 4px;
+  border: 1px dashed #2e9e57;
+  border-radius: 7px;
+  padding: 3px 6px;
+  font-size: 11px;
+  color: #1f6d40;
+}
+.silk .pass-chip[aria-pressed="true"] {
+  background: #d6f3df;
+  border-style: solid;
+}
+.silk .deeds.review .list p {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 0;
+  padding: 6px 3px;
+}
+.silk .deeds.review .list p.deed {
+  box-shadow: inset 4px 0 var(--set);
+  padding-left: 9px;
+}
+.silk .deeds.review .list p.done {
+  border: 0;
+  background: #e0f3da;
+  color: #0b5a38;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 850;
+  margin-top: 4px;
+}
+.silk .deeds.review h3 b {
+  margin-left: 4px;
+}
+.silk .review-note {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+.silk .swing b {
+  color: var(--ink);
+}
+.silk .swing em {
+  font-style: normal;
+  font-weight: 900;
+}
+.silk .swing .up {
+  color: #13744c;
+}
+.silk .swing .down {
+  color: #a3321f;
+}
+.silk .paddle {
+  position: relative;
+}
+.silk .paddle.turn:not(.leading) {
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+.silk .paddle span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.silk .raise {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.silk .raise button {
+  white-space: nowrap;
+  background: white;
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 12px;
+  box-shadow: 0 1px 2px #0002;
+}
+.silk .raise small {
+  margin-left: auto;
+}
+
+/* ---- Under the board ---- */
+.silk .event {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 5px 10px 5px 6px;
+  border-radius: 12px;
+  background: var(--paper);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.silk .event .car {
+  width: 32px;
+  height: 32px;
+}
+.silk .event span {
+  flex: 1;
+  min-width: 0;
+}
+.silk .event b {
+  font-weight: 850;
+  color: #883b2d;
+}
+.silk .event svg {
+  width: 15px;
+  color: var(--muted);
+}
+.silk .balance small {
+  display: inline;
+  margin-left: 6px;
+}
+
+/* ---- Footer ---- */
+.silk footer button {
+  font-size: clamp(9.5px, 2.6vw, 13px);
+  letter-spacing: -0.02em;
+}
+.silk footer button:disabled {
+  opacity: 0.45;
+}
+
+/* ---- Toast ---- */
+.silk .toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(76px, calc(env(safe-area-inset-bottom) + 70px));
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 30px));
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #3a1d12ee;
+  color: #fff6e2;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  z-index: 60;
+  box-shadow: 0 6px 20px #0005;
+  pointer-events: none;
+  animation: toast-in 0.25s ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: -50% 8px;
+  }
+}
+
+/* ---- The sheet ---- */
+.silk dialog header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.silk dialog header h2 {
+  margin-right: auto;
+  font-size: 22px;
+}
+.silk dialog header > button {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 9px;
+  background: var(--soft);
+}
+.silk dialog .actions {
+  display: flex;
+  gap: 8px;
+}
+.silk dialog .actions button {
+  min-height: 44px;
+  border-radius: 11px;
+  background: var(--soft);
+  flex: 1;
+}
+.silk dialog .actions .primary {
+  background: var(--accent);
+  color: var(--on);
+}
+.silk dialog .line {
+  text-align: left;
+  font-weight: 750;
+  gap: 10px;
+}
+.silk dialog .line span {
+  margin-right: auto;
+}
+.silk dialog .line small {
+  margin-top: 2px;
+}
+.silk dialog .line b {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+.silk dialog p.line {
+  margin: 0;
+}
+.silk .switch {
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: #cbbda5;
+  position: relative;
+  flex: none;
+  transition: background 0.2s;
+}
+.silk .switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+  transition: translate 0.2s;
+}
+.silk [aria-checked="true"] .switch {
+  background: var(--accent);
+}
+.silk [aria-checked="true"] .switch::after {
+  translate: 16px 0;
+}
+.silk .log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.silk .log li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--edge);
+  font-size: 13px;
+  font-weight: 650;
+}
+.silk .log .car {
+  width: 28px;
+  height: 28px;
+}
+.silk .rule {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+.silk .rule span {
+  color: var(--muted);
+  font-weight: 650;
+}
+.silk dialog .scroll a {
+  color: var(--accent);
+}
+
+/* ---- The summary ---- */
+.silk dialog.sm-sheet {
+  width: min(520px, calc(100vw - 18px));
+}
+.silk .sm-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 21px;
+}
+.silk .sm-head img {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+}
+.silk .sm-head small {
+  font: 700 11px "Manrope Variable", sans-serif;
+  letter-spacing: 0;
+}
+.silk .sm-head small:first-of-type {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #a66b13;
+}
+.silk .sm-tabs {
+  margin-bottom: 10px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.silk .sm-tabs button {
+  flex: none;
+}
+.silk .sm-standings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.silk .sm-standings li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--edge);
+}
+.silk .sm-standings li.medal.m1 {
+  background: #fff1c6;
+  border-radius: 9px;
+}
+.silk .sm-standings li.gone {
+  opacity: 0.6;
+}
+.silk .sm-place {
+  width: 34px;
+  font-weight: 850;
+  color: var(--muted);
+}
+.silk .sm-chip {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  border-radius: 9px;
+  flex: none;
+}
+.silk .sm-name {
+  margin-right: auto;
+  font-weight: 800;
+}
+.silk .sm-you {
+  font-style: normal;
+  font-size: 10px;
+  text-transform: uppercase;
+  background: var(--accent);
+  color: white;
+  border-radius: 5px;
+  padding: 1px 4px;
+  margin-left: 4px;
+}
+.silk .sm-right {
+  text-align: right;
+}
+.silk .sm-out {
+  color: #a3321f;
+}
+.silk .sm-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  stroke: none;
+  stroke-width: 1;
+}
+.silk .sm-grid {
+  stroke: var(--edge);
+}
+.silk .sm-axis {
+  font-size: 10px;
+  fill: var(--muted);
+  font-weight: 700;
+}
+.silk .sm-end {
+  font-size: 11px;
+  font-weight: 850;
+}
+.silk .sm-caption {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 650;
+}
+.silk .sm-awards {
+  display: grid;
+  gap: 6px;
+}
+.silk .sm-award {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 7px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c) 10%, white);
+  box-shadow: inset 4px 0 var(--c);
+}
+.silk .sm-award b {
+  display: block;
+  font-size: 14px;
+}
+.silk .sm-award span {
+  font-size: 12px;
+}
+.silk .sm-award.place .sm-chip {
+  object-fit: cover;
+}
+.silk .sm-table-wrap {
+  overflow-x: auto;
+}
+.silk .sm-table {
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 100%;
+}
+.silk .sm-table th,
+.silk .sm-table td {
+  padding: 6px 5px;
+  border-bottom: 1px solid var(--edge);
+  text-align: right;
+  white-space: nowrap;
+}
+.silk .sm-table tbody th {
+  text-align: left;
+  color: var(--muted);
+}
+.silk .sm-table thead th {
+  vertical-align: bottom;
+}
+.silk .sm-table thead th span {
+  display: block;
+  max-width: 70px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
+.silk .sm-table thead .sm-chip {
+  width: 28px;
+  height: 28px;
+}

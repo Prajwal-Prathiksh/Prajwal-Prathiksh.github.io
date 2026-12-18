@@ -1,0 +1,77 @@
+---
+// Hexapur, the trading-coast settling game, laid out for a phone held sideways: a setup screen,
+// then the island in the middle with the players down the left and the turn, building, trading
+// and the hand down the right. Phones held upright see a "turn your phone" notice instead. Rules
+// live in rules.ts and the island in board.ts; ui/main.ts draws the state and turns taps into
+// actions, and ui/hexapur.css styles it.
+import Base from '../../layouts/Base.astro';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/fraunces';
+import './ui/hexapur.css';
+---
+
+<Base wide title="Hexapur" description="Hexapur: settle a trading coast from the Thar to Malabar. Grow teak, granite, cotton, rice and spice, trade at the ports, and keep the dacoit away. Play against the computer.">
+  <div id="hx" class="hx" data-mode="setup">
+    <div class="rotate" role="alert">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="15" y="6" width="18" height="32" rx="3" /><path d="M8 30a16 16 0 0 0 12 12m-4 2 4-2-2-4" /></svg>
+      <p>Turn your phone sideways to play Hexapur.</p>
+    </div>
+
+    <form id="setup" class="setup" aria-labelledby="setup-title">
+      <header>
+        <button type="button" data-action="leave" aria-label="Back to Pocket Arcade"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+        <h1 id="setup-title">Hexapur</h1>
+        <p class="lede">Settle a trading coast from the Thar to Malabar. Trade at the ports, and keep the dacoit away.</p>
+      </header>
+      <section class="card players-card">
+        <div class="card-head"><h2>Players</h2><button type="button" class="chip" id="add-seat">+ Add player</button></div>
+        <ol class="seats" id="seats"></ol>
+      </section>
+      <div class="setup-side">
+        <section class="card" id="level-section">
+          <h2>Computers play</h2>
+          <div class="tabs" role="radiogroup" aria-label="How well the computers play">
+            <label><input type="radio" name="level" value="easy" /><span>Easy</span></label>
+            <label><input type="radio" name="level" value="medium" checked /><span>Medium</span></label>
+            <label><input type="radio" name="level" value="hard" /><span>Hard</span></label>
+          </div>
+          <small class="hint-line" id="level-hint"></small>
+        </section>
+        <section class="card brief">
+          <h2>How it goes</h2>
+          <ul>
+            <li>Tiles pay out when their number is rolled: <b>Teak</b>, <b>Granite</b>, <b>Cotton</b>, <b>Rice</b> and <b>Spice</b>.</li>
+            <li>Build <b>tracks</b>, found <b>gaons</b> (1 point) and grow them into <b>nagars</b> (2 points).</li>
+            <li>A <b>7</b> brings the dacoit: big hands lose half to his hoard. Pay him <b>hafta</b> to move on, or send a <b>Sipahi</b> to take the hoard.</li>
+            <li>First to <b>10 points</b> wins.</li>
+          </ul>
+        </section>
+        <button class="start" id="start" type="submit">Start game</button>
+      </div>
+    </form>
+
+    <main id="table" hidden>
+      <aside id="players" aria-label="Players"></aside>
+      <section id="board" aria-label="The island">
+        <svg id="map" role="group" aria-label="Hexapur island"></svg>
+      </section>
+      <aside id="side">
+        <header>
+          <button type="button" data-action="leave" aria-label="Leave the game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+          <h1>Hexapur</h1>
+          <span id="status"></span>
+          <button type="button" data-action="speed" id="speed-button" aria-label="Game speed"></button>
+          <button type="button" data-action="menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h1m6.5 0h1m6.5 0h1" /></svg></button>
+        </header>
+        <section id="panel" aria-live="polite"></section>
+        <section id="hand" aria-label="Your hand"></section>
+      </aside>
+    </main>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+    <div class="toast" id="toast" role="status" hidden></div>
+  </div>
+</Base>
+
+<script>
+  import './ui/main';
+</script>

@@ -73,6 +73,16 @@ npm run silk-board:calibrate   # how honest the win chances are, and the tempera
 
 On the dev server, `/silk-board/?midgame=20` starts the game set up on the page 20 rounds in (computers play every seat until then), so owner plates, buildings and trades can be looked at without playing that far.
 
+## Hexapur
+
+`/hexapur/` is a settling and trading game on an island of 19 hex tiles, laid out for a phone held sideways (an upright phone is asked to turn): the players down the left, the island in the middle, and the turn, building, trading and the hand down the right. Tiles pay Teak, Granite, Cotton, Rice or Spice when their number is rolled; players build tracks, gaons (1 point) and nagars (2 points), trade with each other, the bank and the ports, and buy fortune cards, and the first to 10 points on their own turn wins. A 7 brings the dacoit: hands over seven cards lose half to his hoard (at most 8 cards; the rest go back to the bank), he blocks a tile and loots a card. Paying hafta sends him elsewhere, and a Sipahi drives him off and takes the whole hoard. Three or four players, people or computers on one device; the computers (Easy, Medium, Hard) play by rules of thumb in `src/games/hexapur/ai.ts`. The island's geometry and the game's numbers live in `src/games/hexapur/board.ts`, the rules in `src/games/hexapur/rules.ts` (plain JSON state, seeded and replayable), the page in `src/games/hexapur/ui/`, with the end-of-game view (standings, the points race, the dice, highlights) in `ui/summary.ts`.
+
+```sh
+npm run hexapur:smoke   # rule invariants over 300 computer games, replay, wins by level, speed
+```
+
+On the dev server, `/hexapur/?midgame=12` starts a game 12 turns in (computers play every seat until then), and `?midgame=999` plays one to the end, to look at the summary.
+
 ## The Engines
 
 `/engines/`, The Engines, explains how each game's computer plays, one companion per game. A companion is a Typst document,

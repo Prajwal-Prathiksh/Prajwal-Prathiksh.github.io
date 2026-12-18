@@ -15,6 +15,12 @@ export const games: { slug: string; name: string; blurb: string; meta: string; r
     room: { min: 2, max: 4 },
   },
   {
+    slug: 'hexapur',
+    name: 'Hexapur',
+    blurb: 'Settle a trading coast from the Thar to Malabar. Trade at the ports, and keep the dacoit away.',
+    meta: '3 or 4 players · vs computer or pass and play',
+  },
+  {
     slug: 'chowka-bhara',
     name: 'Chowka Bhara',
     blurb: 'The cowrie-shell race game, chalked on a red-oxide floor. Classic 5×5 or the bigger 7×7 board.',

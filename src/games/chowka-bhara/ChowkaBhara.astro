@@ -408,7 +408,8 @@ const SPEEDS = [
   import { copyTurn, resolveTurn } from './match';
   import { rehearseEndgame } from './endgame';
   import { mountTrajectory, type OutlookSample } from './trajectory';
-  import { loadScores, recordResult, renderRecord, saveScores } from '../../shared/scores';
+  import { recordResult, renderRecord } from '../../shared/scores';
+  import { loadSetup, myName, saveSetup as rememberSetup, setMyName } from '../../shared/saved';
   import { inRoom, roomLink, type RoomLink, type RoomPerson } from '../../multiplayer/room-frame';
 
   /** A player at the table, indexed like `state.players`. */
@@ -895,29 +896,30 @@ const SPEEDS = [
   const startButtonEl = $<HTMLButtonElement>('start-button');
 
   /**
-   * The table this device last started a game with and the last speed chosen, kept in
-   * localStorage under `pp-games:chowka-bhara-setup` (so "Clear saved scores" forgets it too).
-   * Only games on this device save it; a room's setup and a guest's speed are never stored.
+   * The table this device last started a game with and the last speed chosen (see `loadSetup`).
+   * Only games on this device save it; a room's setup and a guest's speed are never stored. The
+   * first person's name is not kept here but in the name shared by every game (`myName`).
    */
   interface SavedSetup {
     board?: BoardSize;
     entry?: EntryMode;
     /** By colour id. */
     seats?: Record<string, { kind: SeatKind; level: Level; style: Style }>;
-    /** Names typed for the people, by colour id. */
+    /** Names typed for the people after the first, by colour id. */
     names?: Record<string, string>;
     /** The Speed menu's pause multiplier, one of its buttons' values. */
     pace?: number;
   }
-  const SETUP_KEY = 'chowka-bhara-setup';
+  const SETUP_GAME = 'chowka-bhara';
 
   /** Saves the New game form's current table, keeping the saved speed. */
   function saveSetup() {
     const f = new FormData(setupEl);
     const seats: NonNullable<SavedSetup['seats']> = {};
     for (const c of COLOURS) seats[c.id] = { kind: seatKinds[c.id], level: seatLevels[c.id], style: seatStyles[c.id] };
-    const names = Object.fromEntries(Object.entries(humanNames).filter(([, name]) => name.trim()));
-    saveScores(SETUP_KEY, { ...loadScores<SavedSetup>(SETUP_KEY, {}), board: chosenBoard(f), entry: f.get('entry') as EntryMode, seats, names });
+    const first = humanColourIds()[0];
+    const names = Object.fromEntries(Object.entries(humanNames).filter(([colour, name]) => colour !== first && name.trim()));
+    rememberSetup(SETUP_GAME, { board: chosenBoard(f), entry: f.get('entry') as EntryMode, seats, names } satisfies SavedSetup);
   }
 
   /**
@@ -927,7 +929,7 @@ const SPEEDS = [
    * @returns the saved speed, or null when none is saved; `setPace` ignores one the menu no longer offers.
    */
   function restoreSetup(): number | null {
-    const saved = loadScores<SavedSetup>(SETUP_KEY, {});
+    const saved = loadSetup<SavedSetup>(SETUP_GAME);
     if (saved.board === 5 || saved.board === 7) {
       setupEl.querySelector<HTMLInputElement>(`input[name="board"][value="${saved.board}"]`)!.checked = true;
     }
@@ -947,6 +949,8 @@ const SPEEDS = [
     for (const [colour, name] of Object.entries(saved.names ?? {})) {
       if (COLOURS.some((c) => c.id === colour) && typeof name === 'string') humanNames[colour] = name.slice(0, 24);
     }
+    const own = myName();
+    if (own) humanNames[humanColourIds()[0]] = own;
     return typeof saved.pace === 'number' ? saved.pace : null;
   }
 
@@ -2671,7 +2675,11 @@ const SPEEDS = [
   });
   setupEl.addEventListener('input', (e) => {
     const input = e.target as HTMLInputElement;
-    if (input.name.startsWith('human-name-')) humanNames[input.name.slice(11)] = input.value;
+    if (!input.name.startsWith('human-name-')) return;
+    const colour = input.name.slice(11);
+    humanNames[colour] = input.value;
+    // The first person is whoever holds this device: their name is the one every game shares.
+    if (colour === humanColourIds()[0]) setMyName(input.value);
   });
   setupEl.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -2730,7 +2738,7 @@ const SPEEDS = [
   rateButtons.forEach((option) => option.addEventListener('click', () => {
     setPace(Number(option.value));
     // A room guest never sees the menu, so only this device's own choice is remembered.
-    saveScores(SETUP_KEY, { ...loadScores<SavedSetup>(SETUP_KEY, {}), pace });
+    rememberSetup(SETUP_GAME, { pace } satisfies SavedSetup);
     showRates(false);
     speedTriggerEl.focus({ preventScroll: true });
   }));

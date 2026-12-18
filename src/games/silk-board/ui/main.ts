@@ -23,6 +23,7 @@ import { winChances } from '../outlook';
 import type { Policy } from '../match';
 import { COMPUTER_NAMES, PLAYER_COLOURS, TOKENS, assignColours, colourById } from '../colours';
 import { recordResult } from '../../../shared/scores';
+import { loadSetup, myName, saveSetup as rememberSetup, setMyName } from '../../../shared/saved';
 import { roomLink, type RoomLink, type RoomPerson } from '../../../multiplayer/room-frame';
 import { ordinal, standings, summaryTab, tabsFor, type SummaryTab, type SummaryView } from './summary';
 
@@ -82,16 +83,33 @@ function toast(text: string) {
   toastTimer = window.setTimeout(() => { el.hidden = true; }, 2600);
 }
 
+// ---- What this device remembers ----
+
+/**
+ * The choices this device made last, saved with `rememberSetup`: the setup form (seats and every
+ * rule), the computers' level, the speed and whether win chances show. The first person seat's
+ * name is not kept here but in the name every game shares (`myName`).
+ */
+interface SavedSetup {
+  seats: Omit<Seat, 'owner'>[];
+  /** The setup form's other fields, by input name. */
+  fields: Record<string, string>;
+  level: Level;
+  /** The pause multiplier, one of `SPEEDS`' values. */
+  speed: number;
+  odds: boolean;
+}
+const SETUP_GAME = 'silk-board';
+const remembered = loadSetup<SavedSetup>(SETUP_GAME);
+
 // ---- Game speed ----
 
 const SPEEDS = [{ v: 1.8, name: 'Slow' }, { v: 1, name: 'Normal' }, { v: 0.4, name: 'Fast' }, { v: 0.2, name: 'Very fast' }, { v: 0.1, name: 'Ultra' }];
-const paceKey = 'silk-board:speed';
 /** Multiplies every pause and animation: 1 is Normal, smaller is faster. */
-let pace = 1;
-try { const saved = Number(localStorage.getItem(paceKey)); if (SPEEDS.some((s) => s.v === saved)) pace = saved; } catch { /* Normal */ }
+let pace = SPEEDS.find((s) => s.v === remembered.speed)?.v ?? 1;
 function setPace(v: number) {
   pace = v;
-  try { localStorage.setItem(paceKey, String(v)); } catch { /* lasts for this visit */ }
+  rememberSetup(SETUP_GAME, { speed: v } satisfies Partial<SavedSetup>);
   $('#speed-button').innerHTML = `${icon('speed')}${SPEEDS.find((s) => s.v === v)!.name}`;
 }
 setPace(pace);
@@ -102,15 +120,11 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, reduceMotion
 // Hard judges with the trained network, a separate download (about 150 KB) fetched only when
 // Hard or the win chances need it; without it Hard plays like Medium and the chances stay hidden.
 
-const levelKey = 'silk-board:level';
-let level: Level = 'hard';
-try { const saved = localStorage.getItem(levelKey); if (saved === 'easy' || saved === 'medium' || saved === 'hard') level = saved; } catch { /* Hard */ }
+let level: Level = remembered.level === 'easy' || remembered.level === 'medium' ? remembered.level : 'hard';
 let netLoad: Promise<NetModel | null> | null = null;
 const loadNet = () => (netLoad ??= import('../data/net.json').then((m) => unpackNet(m.default)).catch(() => null));
 
-const oddsKey = 'silk-board:odds';
-let oddsOn = true;
-try { if (localStorage.getItem(oddsKey) === 'off') oddsOn = false; } catch { /* on */ }
+let oddsOn = remembered.odds !== false;
 let oddsNet: NetModel | null = null;
 let oddsLoading = false;
 /** Every player's chance of winning now; null while the chances are off or the network is loading. */
@@ -1243,7 +1257,7 @@ root.addEventListener('click', (e) => {
     case 'sets': sheet.close(); mode = 'sets'; render(); break;
     case 'credits': dialog('Vehicle credits', $('#credits').innerHTML); break;
     case 'summary': openSummary(state.phase === 'over' ? 'over' : myOut() >= 0 ? `out:${myOut()}` : ''); break;
-    case 'odds': oddsOn = !oddsOn; try { localStorage.setItem(oddsKey, oddsOn ? 'on' : 'off'); } catch { /* this visit */ } render(); openMenu(); break;
+    case 'odds': oddsOn = !oddsOn; rememberSetup(SETUP_GAME, { odds: oddsOn } satisfies Partial<SavedSetup>); render(); openMenu(); break;
     case 'rules': openRules(); break;
     case 'bankrupt':
       dialog('Go bankrupt?', `<p>${esc(state.names[whoActs(state)])} leaves the game. ${state.debtTo >= 0 ? `${esc(state.names[state.debtTo])} takes everything you own.` : 'The bank takes everything you own.'}</p>`,
@@ -1362,7 +1376,6 @@ const seats: Seat[] = [
   { kind: 'off', name: 'Player 5', token: 'sedan', colour: '' },
   { kind: 'off', name: 'Player 6', token: 'bus', colour: '' },
 ];
-const setupKey = 'silk-board:setup';
 const form = $<HTMLFormElement>('#setup');
 const seatsEl = $('#seats');
 const active = () => seats.filter((s) => s.kind !== 'off');
@@ -1460,24 +1473,29 @@ function bankRule(f: FormData): Rules['bank'] {
   return { flats: n('bank-flats', MAX_FLATS), towers: n('bank-towers', MAX_TOWERS) };
 }
 
-/** The setup chosen last on this device (seats and every rule), so the next game starts from it. */
-interface SavedSetup { seats: Seat[]; fields: Record<string, string> }
+/** Saves the setup form as it stands, so the next visit starts from it; a room's setup is never saved. */
 function saveSetup() {
   if (room) return;
   const fields: Record<string, string> = {};
-  for (const [k, v] of new FormData(form)) if (!/^(kind|token|colour|name)-/.test(k)) fields[k] = String(v);
-  try { localStorage.setItem(setupKey, JSON.stringify({ seats: seats.map(({ owner: _, ...s }) => s), fields } satisfies SavedSetup)); } catch { /* not remembered */ }
+  for (const [k, v] of new FormData(form)) if (!/^(kind|token|colour|name)-|^level$/.test(k)) fields[k] = String(v);
+  rememberSetup(SETUP_GAME, { seats: seats.map(({ owner: _, ...s }) => s), fields } satisfies Partial<SavedSetup>);
 }
+/** The first person seat: whoever holds this device, named with the name every game shares. */
+const ownSeat = () => seats.findIndex((s) => s.kind === 'person');
+/** Fills the setup form from the saved setup, skipping values that no longer fit, then gives the first person the shared name. */
 function restoreSetup() {
-  let saved: SavedSetup | null = null;
-  try { saved = JSON.parse(localStorage.getItem(setupKey) ?? 'null'); } catch { /* defaults */ }
-  if (!saved || !Array.isArray(saved.seats) || saved.seats.length !== seats.length) return;
-  saved.seats.forEach((s, i) => {
+  restoreSeats();
+  const own = myName().slice(0, 18);
+  if (own && ownSeat() >= 0) seats[ownSeat()].name = own;
+}
+function restoreSeats() {
+  if (!Array.isArray(remembered.seats) || remembered.seats.length !== seats.length) return;
+  remembered.seats.forEach((s, i) => {
     if (!s || !['person', 'computer', 'off'].includes(s.kind) || !(TOKENS as readonly string[]).includes(s.token)) return;
     seats[i] = { kind: s.kind, name: String(s.name).slice(0, 18), token: s.token, colour: PLAYER_COLOURS.some((c) => c.id === s.colour) ? s.colour : '' };
   });
   if (active().length < 2 || new Set(active().map((s) => s.token)).size !== active().length) return;
-  for (const [k, v] of Object.entries(saved.fields ?? {})) {
+  for (const [k, v] of Object.entries(remembered.fields ?? {})) {
     const el = form.elements.namedItem(k);
     if (el instanceof RadioNodeList) { for (const r of el) if (r instanceof HTMLInputElement && r.value === v) r.checked = true; }
     else if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.value = v;
@@ -1506,15 +1524,18 @@ form.addEventListener('change', (e) => {
     seat.token = input.value;
     renderSeats();
   } else if (field === 'colour') { seats[i].colour = input.value; renderSeats(); }
-  else if (field === 'name') seats[i].name = input.value.trim() || `Player ${i + 1}`;
-  else {
+  else if (field === 'name') {
+    seats[i].name = input.value.trim() || `Player ${i + 1}`;
+    if (i === ownSeat()) setMyName(input.value);
+  } else {
     if (field === 'level') {
       level = input.value as Level;
-      try { localStorage.setItem(levelKey, level); } catch { /* not remembered */ }
+      if (!room) rememberSetup(SETUP_GAME, { level } satisfies Partial<SavedSetup>);
       if (level === 'hard') loadNet();
     }
     showHints();
   }
+  saveSetup();
 });
 $('#add-seat').addEventListener('click', () => {
   const i = seats.findIndex((s) => s.kind === 'off');
@@ -1524,12 +1545,14 @@ $('#add-seat').addEventListener('click', () => {
   if (used.has(seats[i].token)) seats[i].token = TOKENS.find((t) => !used.has(t))!;
   seats[i].name = COMPUTER_NAMES[seats[i].token];
   renderSeats();
+  saveSetup();
 });
 seatsEl.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-remove]');
   if (!b) return;
   seats[Number(b.dataset.remove)].kind = 'off';
   renderSeats();
+  saveSetup();
 });
 
 form.addEventListener('submit', (e) => {
